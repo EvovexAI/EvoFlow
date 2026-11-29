@@ -50,7 +50,7 @@ function phaseStatus(phase: DeptMemberAuditStatus['phase']): Status {
 
 function phaseLabel(phase: DeptMemberAuditStatus['phase']): string {
   if (phase === 'running') return '回复中'
-  if (phase === 'queued') return '排队中'
+  if (phase === 'queued') return '回复中'
   if (phase === 'done') return '已完成'
   if (phase === 'failed') return '失败'
   return '空闲'

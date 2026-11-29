@@ -4,8 +4,8 @@
 import type { WakeJobSnapshot, WakeJobStatus } from './dept-group-wake-queue.js'
 
 export function wakeStatusLabel(status: WakeJobStatus | undefined): string {
-  if (status === 'queued') return '排队中'
-  if (status === 'running') return '回答中'
+  // queued 仅打断换题后的瞬态，对外一律「回答中」，不再提排队
+  if (status === 'queued' || status === 'running') return '回答中'
   if (status === 'done') return '已回'
   if (status === 'failed') return '失败'
   return ''

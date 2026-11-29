@@ -894,6 +894,7 @@ def _assemble_system_prompt(
     xiaomi_mode: bool = False,
     xiaomi_page_context: dict | None = None,
     im_channel: str = "",
+    dept_group_im: bool = False,
     principal_id: str = "",
     affect_agent_code: str = "",
     include_affect: bool = True,
@@ -903,6 +904,7 @@ def _assemble_system_prompt(
     static = get_static_blocks(prompt_language)
     im_ch = str(im_channel or "").strip().lower()
     is_im = im_ch in _IM_CHANNEL_NAMES
+    is_dept_group = bool(dept_group_im)
 
     blocks: list[str] = []
 
@@ -962,7 +964,7 @@ def _assemble_system_prompt(
     # IM 渠道改用 <im_channel>（纯文本），避免与「勿用 Markdown」冲突。
     if not is_im:
         blocks.append(static.ARTIFACT_DISPLAY_BLOCK.strip())
-    # 平台行政：main 默认；IM 进线强制；员工仅在挂载时注入（tools[] / mount_platform_tools）。
+    # 平台行政：main 默认；IM 进线 / 部门群 sticky 强制；员工仅在挂载时注入。
     # 标签 ``<platform_tool>``（勿用 ``<platform>``）。小V 走独立 duty，此分支不跑。
     if getattr(static, "PLATFORM_TOOL_BLOCK", "").strip():
         try:
@@ -981,13 +983,19 @@ def _assemble_system_prompt(
                 mount_platform_tools=bool(_kb.mount_platform_tools),
                 tools_whitelist=_wl,
                 im_channel=im_ch if is_im else None,
+                dept_group_im=is_dept_group,
             )
         except Exception:
-            _show_platform = is_im or str(agent_name or "").strip().lower() in {
-                "main",
-                "lead_agent",
-                "default",
-            }
+            _show_platform = (
+                is_im
+                or is_dept_group
+                or str(agent_name or "").strip().lower()
+                in {
+                    "main",
+                    "lead_agent",
+                    "default",
+                }
+            )
         if _show_platform:
             blocks.append(static.PLATFORM_TOOL_BLOCK.strip())
     # TOOL_CALLING_BLOCK：不再注入；工具 schema / 模型能力已够用。
@@ -2333,6 +2341,16 @@ def apply_prompt_template(
         except Exception:
             employee_ok, emp_identity = False, None
 
+    _dg_im_for_platform = False
+    try:
+        from evoflow.proactive.employee_prompting.dept_group_im import (
+            resolve_dept_group_im_from_session as _resolve_dg_im,
+        )
+
+        _dg_im_for_platform, _, _, _ = _resolve_dg_im(prompt_session_key or session_key)
+    except Exception:
+        _dg_im_for_platform = False
+
     if employee_ok and emp_identity is not None:
         from evoflow.proactive.employee_prompting import assemble_employee_system_prompt
 
@@ -2464,6 +2482,7 @@ def apply_prompt_template(
             # Page UI → ephemeral HumanMessage (XiaomiUiContextLiveFooterMiddleware), not system.
             xiaomi_page_context=None,
             im_channel=im_ch,
+            dept_group_im=bool(_dg_im_for_platform),
             principal_id=str(principal_id or "").strip(),
             affect_agent_code=str(agent_name or "").strip() or "main",
             include_affect=mem_on,

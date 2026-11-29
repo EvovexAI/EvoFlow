@@ -21,7 +21,7 @@ function job(partial) {
 
 describe('dept-group-dispatch-status', () => {
   it('labels known statuses', () => {
-    expect(wakeStatusLabel('queued')).toBe('排队中')
+    expect(wakeStatusLabel('queued')).toBe('回答中')
     expect(wakeStatusLabel('running')).toBe('回答中')
     expect(wakeStatusLabel('done')).toBe('已回')
     expect(wakeStatusLabel('failed')).toBe('失败')

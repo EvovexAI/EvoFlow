@@ -135,7 +135,15 @@ def enqueue_wake_job(
              status, attempts, error, owner,
              enqueued_at, started_at, heartbeat_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', '', ?, '', '', ?)
-        ON CONFLICT(job_id) DO NOTHING
+        ON CONFLICT(job_id) DO UPDATE SET
+            goal = excluded.goal,
+            goal_norm = excluded.goal_norm,
+            source_msg_id = CASE
+                WHEN excluded.source_msg_id != '' THEN excluded.source_msg_id
+                ELSE evoflow_dept_group_wake_jobs.source_msg_id
+            END,
+            updated_at = excluded.updated_at
+        WHERE evoflow_dept_group_wake_jobs.status = 'queued'
         """,
         (
             jid,

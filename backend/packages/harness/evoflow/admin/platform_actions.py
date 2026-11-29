@@ -159,7 +159,7 @@ DOMAIN_GUIDES: dict[str, dict[str, str]] = {
         "title": "IM 渠道",
         "when": (
             "查看/配置/启停飞书·企微·钉钉·微信渠道，扫码注册，查推送目标；"
-            "在 IM 会话里主动推文本/图片/文件回用户通道用 channels.send_message"
+            "往 IM 或部门群推文本/图片/文件用 channels.send_message（部门群当通道，传 dept_id 或在群 sticky 会话里调）"
             "（自动走当前会话来源，无需自选机器人）"
         ),
         "not": "不是模型/联网搜索（用 settings）；不是定时推送任务本身（用 automation）；Panel 内跟岗对话用 employees.chat_send",
@@ -1453,11 +1453,12 @@ def _build_registry() -> dict[str, PlatformAction]:
         _A(
             "channels.send_message",
             "channels",
-            "向当前会话的 IM 来源通道推送文本/图片/文件（自动沿用进线机器人，无需自选）",
+            "向当前会话通道推送文本/图片/文件：IM 进线走飞书/微信等；部门群 sticky 或传 dept_id 则投到部门群时间线（群=通道）",
             "write",
-            "text?, paths?/files?/image_url?/file_path?, title?, confirm=true",
+            "text?, paths?/files?/image_url?/file_path?, title?, dept_id?/target?=dept_group?, confirm=true",
             H.channels_send_message,
-            "把这张图发回飞书",
+            "把这张图发到部门群",
+            "把成品发回飞书",
         ),
         _A(
             "channels.registration_begin",

@@ -5093,15 +5093,23 @@ def channels_push_targets(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def channels_send_message(args: dict[str, Any]) -> dict[str, Any]:
-    """Push text/files to the IM chat+bot that originated this session.
+    """Push text/files to the session's outbound channel.
 
-    Routing is taken from ``evoflow_chat_sessions.context`` (channel /
-    channel_chat_id / account_id / topic_id). Callers must **not** pick a bot —
-    wrong-bot delivery is prevented by ignoring any channel/account overrides.
+    Destinations (same tool):
+    - **IM origin** (飞书/微信/企微/钉钉)：沿用进线 session 的 channel/chat/bot
+    - **部门群**：session 带 ``dept_group_id`` / sticky ``…:chat:dept-…``，或显式
+      ``dept_id`` / ``target=dept_group`` → 写入 ``dept:{id}:chat`` 时间线
+
+    Callers must **not** pick a bot for IM — wrong-bot delivery is prevented by
+    ignoring channel/account overrides. ``dept_id`` is the only explicit route.
     """
     sk = _arg_str(args, "session_key", "sessionKey", "session")
-    if not sk:
-        raise ValidationError("session_key missing（平台会自动注入；请在 IM 会话中调用）")
+    # dept_id alone is enough when agent wants to post into a known department group
+    explicit_dept = _arg_str(args, "dept_id", "deptId", "department_id", "departmentId")
+    if not sk and not explicit_dept:
+        raise ValidationError(
+            "session_key missing（平台会自动注入；部门群也可传 dept_id）"
+        )
 
     text = _arg_str(args, "text", "message", "content", "markdown", "body")
     title = _arg_str(args, "title")
@@ -5144,6 +5152,59 @@ def channels_send_message(args: dict[str, Any]) -> dict[str, Any]:
     if single and single not in paths:
         paths.append(single)
 
+    # Department group = first-class channel when session/args say so.
+    try:
+        from evoflow.proactive.dept_group_outbound import (
+            append_dept_group_outbound,
+            resolve_dept_outbound_target,
+        )
+
+        dept_target = resolve_dept_outbound_target(session_key=sk, args=args)
+    except Exception:
+        dept_target = None
+
+    if dept_target:
+        out = append_dept_group_outbound(
+            dept_id=str(dept_target.get("dept_id") or ""),
+            group_sk=str(dept_target.get("group_sk") or ""),
+            text=text,
+            title=title,
+            paths=paths,
+            agent_code=str(dept_target.get("agent_code") or ""),
+            agent_name=str(dept_target.get("agent_name") or ""),
+            dept_name=str(dept_target.get("dept_name") or ""),
+        )
+        if not out.get("ok"):
+            err = str(out.get("error") or "dept_push_failed")
+            _record_channels_send_audit(
+                session_key=sk,
+                channel="dept_group",
+                receive_id=str(dept_target.get("dept_id") or ""),
+                text=text,
+                paths=paths,
+                agent_code=str(dept_target.get("agent_code") or ""),
+                status="error",
+                error=err,
+            )
+            raise ValidationError(err)
+        _record_channels_send_audit(
+            session_key=sk or str(out.get("session_key") or ""),
+            channel="dept_group",
+            receive_id=str(out.get("dept_id") or ""),
+            text=str(out.get("text") or text),
+            paths=paths,
+            agent_code=str(out.get("agent_code") or dept_target.get("agent_code") or ""),
+            status="ok",
+            message_id=str(out.get("message_id") or ""),
+            extra={"group_session_key": out.get("session_key"), "recorded_in": "dept_group_timeline"},
+        )
+        out["recorded"] = True
+        out["recorded_in"] = ["dept_group_timeline", "channel_push_log"]
+        return out
+
+    if not sk:
+        raise ValidationError("session_key missing（IM 通道推送需要当前会话）")
+
     # Ignore any agent-supplied channel/account — origin session is authoritative.
     try:
         from evoflow.runtime.ports import push_to_inbound_origin
@@ -5172,8 +5233,83 @@ def channels_send_message(args: dict[str, Any]) -> dict[str, Any]:
     if not result.get("ok"):
         err = str(result.get("error") or "push_failed")
         hint = str(result.get("hint") or "").strip()
+        _record_channels_send_audit(
+            session_key=sk,
+            channel=str(result.get("channel") or "im"),
+            receive_id=str(result.get("chat_id") or ""),
+            text=text,
+            paths=paths,
+            agent_code=str(result.get("account_id") or ""),
+            status="error",
+            error=err + (f"：{hint}" if hint else ""),
+        )
         raise ValidationError(f"{err}" + (f"：{hint}" if hint else ""))
+    _record_channels_send_audit(
+        session_key=sk,
+        channel=str(result.get("channel") or "im"),
+        receive_id=str(result.get("chat_id") or ""),
+        text=text,
+        paths=paths,
+        agent_code=str(result.get("account_id") or ""),
+        status="ok",
+        message_id=str(result.get("message_id") or result.get("external_message_id") or ""),
+        extra={"attachments": result.get("attachments"), "recorded_in": "im_outbound"},
+    )
+    result["recorded"] = True
+    result["recorded_in"] = ["channel_push_log", "im_outbound"]
     return result
+
+
+def _record_channels_send_audit(
+    *,
+    session_key: str = "",
+    channel: str = "",
+    receive_id: str = "",
+    text: str = "",
+    paths: list[str] | None = None,
+    agent_code: str = "",
+    status: str = "ok",
+    error: str = "",
+    message_id: str = "",
+    extra: dict[str, Any] | None = None,
+) -> None:
+    """Best-effort trail for channels.send_message → evoflow_channel_push_log (+ chat mirror)."""
+    try:
+        from evoflow.persistence.channel_push_repositories import safe_record_push
+
+        path_list = [str(p).strip() for p in (paths or []) if str(p or "").strip()]
+        summary = str(text or "").strip()
+        if path_list:
+            names = "、".join(path_list[:4])
+            summary = f"{summary} · 附件:{names}".strip(" ·") if summary else f"附件:{names}"
+        ch = str(channel or "").strip() or "unknown"
+        ok = str(status or "ok").strip().lower() in {"ok", "success", "sent"}
+        payload: dict[str, Any] = {
+            "session_key": str(session_key or "").strip() or None,
+            "paths": path_list,
+            "message_id": str(message_id or "").strip() or None,
+        }
+        if isinstance(extra, dict):
+            payload.update(extra)
+        safe_record_push(
+            direction="outbound",
+            channel=ch,
+            kind="platform_send",
+            event="sent" if ok else "send_failed",
+            transport="platform",
+            role_agent_code=str(agent_code or "").strip(),
+            receive_id=str(receive_id or "").strip(),
+            receive_id_type="dept_id" if ch == "dept_group" else "chat_id",
+            title="部门群发送" if ch == "dept_group" else "渠道发送",
+            content_summary=summary,
+            payload=payload,
+            status="ok" if ok else "error",
+            error=str(error or "").strip(),
+            triggered_by="platform",
+            external_message_id=str(message_id or "").strip(),
+        )
+    except Exception:
+        pass
 
 
 def _registration_client(channel: str):

@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.62] - 2026-11-29
+
+相对 **1.3.61**：部门群外发与回执镜像；群聊偏好；唤醒队列/转写与首页群聊 UI。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.62.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Added
+
+- **部门群外发**：主 Agent 可向外发群消息，回执镜像到群时间线
+- **部门群偏好**：群聊偏好落盘
+
+### Fixed
+
+- **唤醒队列 / 转写**：排队、派发状态与转写拼接更准
+- **部门群 UI**：首页群聊、信息栏与样式衔接更顺
+
+### Changed
+
+- **Lead 提示 / platform**：部门群相关工具与动作对齐
+
 ## [1.3.61] - 2026-11-28
 
 相对 **1.3.60**：Agent 配置落盘 SoT；协作回执通知；部门群 UI。

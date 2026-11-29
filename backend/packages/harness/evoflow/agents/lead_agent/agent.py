@@ -1598,7 +1598,7 @@ def make_lead_agent(config: RunnableConfig, runtime: ServerRuntime | None = None
     )
     _setup_phase("resolve_available_tools_ms", _t_tools)
 
-    # ``platform``：main/小V 默认挂；IM 进线强制挂（channels.send_message）；
+    # ``platform``：main/小V 默认挂；IM 进线 / 部门群 sticky 强制挂（channels.send_message）；
     # 员工默认不挂，可在 tools[] 勾选或 mount_platform_tools。
     _mount_platform = False
     try:
@@ -1610,12 +1610,30 @@ def make_lead_agent(config: RunnableConfig, runtime: ServerRuntime | None = None
         )
 
         kb_cfg = get_agent_kb_injection_config(agent_name)
+        _dept_group_im = bool(
+            cfg.get("dept_group_im") in (True, 1, "1", "true", "True")
+            or str(cfg.get("dept_group_id") or "").strip()
+        )
+        if not _dept_group_im:
+            try:
+                from evoflow.proactive.employee_prompting.dept_group_im import (
+                    resolve_dept_group_im_from_session,
+                )
+
+                _sk_for_platform = str(cfg.get("session_key") or "").strip()
+                if _sk_for_platform:
+                    _dept_group_im, _, _, _ = resolve_dept_group_im_from_session(
+                        _sk_for_platform
+                    )
+            except Exception:
+                _dept_group_im = False
         _mount_platform = should_mount_platform_tool(
             agent_name,
             mount_platform_tools=bool(kb_cfg.mount_platform_tools),
             tools_whitelist=list(_tool_whitelist) if _tool_whitelist is not None else None,
             # ChannelManager stamps IM origin on run_context; Panel stays empty.
             im_channel=str(cfg.get("channel") or "").strip() or None,
+            dept_group_im=bool(_dept_group_im),
         )
         if not _mount_platform:
             drop = {canonical_tool_name(n) for n in AGENT_MODE_SYSTEM_TOOL_NAMES}

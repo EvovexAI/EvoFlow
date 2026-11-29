@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   unwrapSpokenReplyJson,
   formatBodyText,
+  stripInlineToolXml,
 } from '../src/react/components/HomeDeptGroupChat.tsx'
 
 describe('dept group formatBodyText / spoken JSON', () => {
@@ -30,5 +31,30 @@ describe('dept group formatBodyText / spoken JSON', () => {
   it('formatBodyText does not swallow unrelated JSON with say field', () => {
     const other = JSON.stringify({ say: 'x', tool: 'bash', id: 1 })
     expect(formatBodyText(other)).toContain('tool')
+  })
+
+  it('strips <platform>/<bash>/<read> tool shells from dept bubbles', () => {
+    const raw = [
+      '明白了。这次保住火锅模板整套，换内容物，人不动。',
+      '',
+      '<platform">',
+      '<action>agents.update</action>',
+      '<title>写入生图前必须确认</title>',
+      '<argsjson>{"agentcode":"manju-director"}</argsjson>',
+      '</platform>',
+      '<bash">',
+      '<command>ls -la</command>',
+      '</bash>',
+      '<read">',
+      '<path>C:/tmp/a.txt</path>',
+      '</read>',
+      '',
+      '我这就铺开。',
+    ].join('\n')
+    const out = formatBodyText(raw)
+    expect(out).toContain('保住火锅模板')
+    expect(out).toContain('我这就铺开')
+    expect(out).not.toMatch(/platform|argsjson|agents\.update|<bash|command>|ls -la/i)
+    expect(stripInlineToolXml(raw)).not.toContain('argsjson')
   })
 })

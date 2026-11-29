@@ -55,6 +55,18 @@ describe('dept-group-steward', () => {
     expect(targets[0].agent_code).toBe('cto')
   })
 
+  it('user empty mentions always wake head (switch does not apply here)', () => {
+    const { targets, viaSteward, viaHeadDefault } = resolveDeptGroupWakeTargets([], {
+      deptName: '研发部',
+      head: { agent_code: 'cto', role_name: '技术总监' },
+      fallback: { agent_code: 'dev-a', role_name: '全栈' },
+    })
+    expect(viaSteward).toBe(false)
+    expect(viaHeadDefault).toBe(true)
+    expect(targets).toHaveLength(1)
+    expect(targets[0].agent_code).toBe('cto')
+  })
+
   it('falls back to roster member when no head — not a forged 小V', () => {
     const { targets, viaSteward, viaHeadDefault } = resolveDeptGroupWakeTargets([], {
       deptName: '研发部',

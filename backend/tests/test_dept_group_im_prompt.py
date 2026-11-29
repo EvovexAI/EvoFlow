@@ -48,6 +48,13 @@ def test_build_dept_group_im_block_mentions_at_rule():
     assert "岗位" in block or "角色名" in block
     assert "agent_code" in block or "内部编码" in block
     assert "旧任务" in block or "站立摘要" in block
+    assert "发图" in block or "发文件" in block
+    assert "function call" in block
+    assert "假工具壳" in block
+    assert "没挂上" in block or "已挂载" in block
+    # 不要点名具体工具名（岗位未必挂载）
+    assert "read_file" not in block
+    assert "channels.send_message" not in block
     # 提示词自身也不要用 Markdown 标题井号
     assert not any(line.lstrip().startswith("# ") for line in block.splitlines())
 
@@ -74,6 +81,10 @@ def test_build_dept_group_im_steward_block():
     assert "employees.dispatch" in block
     assert "同群说话走群聊会话" in block or "群聊 sticky" in block
     assert "chat_send" in block
+    assert "function call" in block
+    assert "假工具壳" in block
+    assert "read_file" not in block
+    assert "channels.send_message" not in block
     assert "被点名" not in block
     assert not any(line.lstrip().startswith("# ") for line in block.splitlines())
 

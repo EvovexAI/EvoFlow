@@ -34,6 +34,16 @@ def test_im_inbound_force_mounts_platform_for_employee():
     assert should_mount_platform_tool("writer", im_channel="") is False
 
 
+def test_dept_group_im_force_mounts_platform_for_employee():
+    # Department group sticky needs platform to post images/files to the timeline.
+    assert (
+        should_auto_mount_agent_mode_system_tools("duty_clerk", dept_group_im=True)
+        is True
+    )
+    assert should_mount_platform_tool("writer", dept_group_im=True) is True
+    assert should_mount_platform_tool("writer", dept_group_im=False) is False
+
+
 def test_employee_opt_in_via_mount_platform_tools():
     assert (
         should_auto_mount_agent_mode_system_tools(

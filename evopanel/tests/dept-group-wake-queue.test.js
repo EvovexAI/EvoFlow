@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   DeptGroupWakeQueue,
+  appendWakeGoal,
+  collapseWakeJobsForRail,
   isWakeBusyError,
   normalizeWakeGoal,
 } from '../src/react/lib/dept-group-wake-queue.ts'
@@ -15,17 +17,76 @@ describe('dept-group-wake-queue helpers', () => {
   it('normalizes goals for merge', () => {
     expect(normalizeWakeGoal('  改  报告  ')).toBe('改 报告')
   })
+
+  it('appends distinct goals and skips contained duplicates', () => {
+    expect(appendWakeGoal('先改封面', '再补旁白')).toContain('先改封面')
+    expect(appendWakeGoal('先改封面', '再补旁白')).toContain('再补旁白')
+    expect(appendWakeGoal('完整事由请查收附件', '请查收附件')).toBe('完整事由请查收附件')
+    expect(appendWakeGoal('同一句', '同一句')).toBe('同一句')
+  })
+
+  it('collapses rail chips: many queued → one; running+queued both kept', () => {
+    const out = collapseWakeJobsForRail([
+      {
+        id: '1',
+        agentCode: 'writer',
+        roleName: '编剧',
+        goal: 'a',
+        status: 'queued',
+        attempts: 0,
+        updatedAt: 1,
+      },
+      {
+        id: '2',
+        agentCode: 'writer',
+        roleName: '编剧',
+        goal: 'longer-goal-b',
+        status: 'queued',
+        attempts: 0,
+        updatedAt: 2,
+      },
+      {
+        id: '3',
+        agentCode: 'writer',
+        roleName: '编剧',
+        goal: 'c',
+        status: 'running',
+        attempts: 1,
+        updatedAt: 3,
+      },
+      {
+        id: '4',
+        agentCode: 'storyboard',
+        roleName: '分镜',
+        goal: 'd',
+        status: 'queued',
+        attempts: 0,
+        updatedAt: 4,
+      },
+    ])
+    expect(out).toHaveLength(3)
+    expect(out.filter((j) => j.agentCode === 'writer')).toHaveLength(2)
+    expect(out.find((j) => j.agentCode === 'writer' && j.status === 'queued')?.goal).toBe(
+      'longer-goal-b',
+    )
+    expect(out.find((j) => j.agentCode === 'storyboard')?.status).toBe('queued')
+  })
 })
 
 describe('DeptGroupWakeQueue', () => {
-  it('runs different agents in parallel, same agent serially', async () => {
+  it('runs different agents in parallel; same agent barge-in keeps only latest', async () => {
     const active = []
     const maxActive = { n: 0 }
+    const maxQueuedA = { n: 0 }
     const order = []
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
     const q = new DeptGroupWakeQueue({
       sleep: async () => {},
+      onChange: (jobs) => {
+        const n = jobs.filter((j) => j.agentCode === 'a' && j.status === 'queued').length
+        maxQueuedA.n = Math.max(maxQueuedA.n, n)
+      },
       run: async (input) => {
         active.push(input.agentCode)
         maxActive.n = Math.max(maxActive.n, active.length)
@@ -36,19 +97,18 @@ describe('DeptGroupWakeQueue', () => {
       },
     })
 
-    await Promise.all([
+    const settled = await Promise.allSettled([
       q.enqueue({ agentCode: 'a', roleName: 'A', goal: 'g1', depth: 0 }),
       q.enqueue({ agentCode: 'a', roleName: 'A', goal: 'g2', depth: 0 }),
+      q.enqueue({ agentCode: 'a', roleName: 'A', goal: 'g2b', depth: 0 }),
       q.enqueue({ agentCode: 'b', roleName: 'B', goal: 'g3', depth: 0 }),
     ])
-
+    expect(settled.filter((s) => s.status === 'fulfilled').length).toBeGreaterThanOrEqual(2)
     expect(maxActive.n).toBeLessThanOrEqual(2)
-    const aStarts = order.filter((x) => x.startsWith('start:a:')).map((x) => x.slice(8))
-    expect(aStarts).toEqual(['g1', 'g2'])
-    const a1end = order.indexOf('end:a:g1')
-    const a2start = order.indexOf('start:a:g2')
-    expect(a1end).toBeGreaterThanOrEqual(0)
-    expect(a2start).toBeGreaterThan(a1end)
+    expect(maxQueuedA.n).toBeLessThanOrEqual(1)
+    const aStarts = order.filter((x) => x.startsWith('start:a:'))
+    expect(aStarts.at(-1)).toContain('g2b')
+    expect(order.some((x) => x.startsWith('start:b:g3'))).toBe(true)
     q.dispose()
   })
 
@@ -90,19 +150,31 @@ describe('DeptGroupWakeQueue', () => {
     q.dispose()
   })
 
-  it('merges similar goals in short window', async () => {
+  it('再说话 = 打断换题，只开跑最新一条（无排队拼接）', async () => {
     const goals = []
+    let release
+    const gate = new Promise((r) => {
+      release = r
+    })
     const q = new DeptGroupWakeQueue({
       sleep: async () => {},
       run: async (input) => {
         goals.push(input.goal)
-        await new Promise((r) => setTimeout(r, 20))
+        if (goals.length === 1) await gate
       },
     })
-    const p1 = q.enqueue({ agentCode: 'x', roleName: 'X', goal: '改报告', depth: 0 })
-    const p2 = q.enqueue({ agentCode: 'x', roleName: 'X', goal: '改报告', depth: 0 })
-    await Promise.all([p1, p2])
-    expect(goals).toEqual(['改报告'])
+    const p1 = q.enqueue({ agentCode: 'x', roleName: 'X', goal: '旧题还在跑', depth: 0 })
+    await new Promise((r) => setTimeout(r, 10))
+    const p2 = q.enqueue({ agentCode: 'x', roleName: 'X', goal: '中间句', depth: 0 })
+    const p3 = q.enqueue({ agentCode: 'x', roleName: 'X', goal: '最新一句', depth: 0 })
+    const pending = q.snapshot().filter((j) => j.status === 'queued')
+    expect(pending).toHaveLength(1)
+    expect(pending[0]?.goal).toBe('最新一句')
+    release()
+    await Promise.allSettled([p1, p2, p3])
+    expect(goals.at(-1)).toBe('最新一句')
+    expect(goals.filter((g) => g === '最新一句')).toHaveLength(1)
+    expect(goals).not.toContain('中间句')
     q.dispose()
   })
 
@@ -205,6 +277,91 @@ describe('DeptGroupWakeQueue', () => {
     expect(snap?.status).toBe('done')
   })
 
+  it('cancelAgent aborts running turn and allows re-enqueue (插话)', async () => {
+    let release
+    const gate = new Promise((r) => {
+      release = r
+    })
+    const seenAbort = []
+    const goals = []
+    const q = new DeptGroupWakeQueue({
+      sleep: async () => {},
+      run: async (input) => {
+        goals.push(input.goal)
+        if (input.goal === 'old') {
+          await gate
+          seenAbort.push(!!input.signal.aborted)
+          return {}
+        }
+        return {}
+      },
+    })
+    const p1 = q.enqueue({ agentCode: 'x', roleName: 'X', goal: 'old', depth: 0 })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(q.hasActive()).toBe(true)
+    expect(q.activeAgentCodes()).toEqual(['x'])
+    q.cancelAgent('x', '已打断')
+    release()
+    await expect(p1).resolves.toBeUndefined()
+    expect(seenAbort[0]).toBe(true)
+    await q.enqueue({ agentCode: 'x', roleName: 'X', goal: 'new-interject', depth: 0 })
+    expect(goals).toEqual(['old', 'new-interject'])
+    q.dispose()
+  })
+
+  it('enqueue 自身换题打断：同文也会弃旧开新', async () => {
+    let release
+    const gate = new Promise((r) => {
+      release = r
+    })
+    const goals = []
+    const q = new DeptGroupWakeQueue({
+      sleep: async () => {},
+      run: async (input) => {
+        goals.push(input.goal)
+        if (goals.length === 1) {
+          await gate
+          return {}
+        }
+        return {}
+      },
+    })
+    const p1 = q.enqueue({ agentCode: 'x', roleName: 'X', goal: '同一句', depth: 0 })
+    await new Promise((r) => setTimeout(r, 10))
+    const p2 = q.enqueue({ agentCode: 'x', roleName: 'X', goal: '同一句', depth: 0 })
+    expect(q.snapshot().filter((j) => j.status === 'queued')).toHaveLength(1)
+    release()
+    await Promise.allSettled([p1, p2])
+    expect(goals).toEqual(['同一句', '同一句'])
+    q.dispose()
+  })
+
+  it('cancelAllActive clears queued for other agents', async () => {
+    let release
+    const gate = new Promise((r) => {
+      release = r
+    })
+    const q = new DeptGroupWakeQueue({
+      sleep: async () => {},
+      run: async (input) => {
+        if (input.agentCode === 'a') {
+          await gate
+          return {}
+        }
+        return {}
+      },
+    })
+    const pA = q.enqueue({ agentCode: 'a', roleName: 'A', goal: 'run', depth: 0 })
+    const pB = q.enqueue({ agentCode: 'b', roleName: 'B', goal: 'queued', depth: 0 })
+    await new Promise((r) => setTimeout(r, 10))
+    q.cancelAllActive('已打断')
+    release()
+    await pA.catch(() => {})
+    await pB.catch(() => {})
+    expect(q.hasActive()).toBe(false)
+    q.dispose()
+  })
+
   it('dispose cancels only queued jobs, not the running salvage path', async () => {
     let release
     const gate = new Promise((r) => {
@@ -220,6 +377,7 @@ describe('DeptGroupWakeQueue', () => {
       },
     })
     const p1 = q.enqueue({ agentCode: 'x', roleName: 'X', goal: 'first', depth: 0 })
+    await new Promise((r) => setTimeout(r, 10))
     const p2 = q.enqueue({ agentCode: 'x', roleName: 'X', goal: 'second', depth: 0 })
     await new Promise((r) => setTimeout(r, 10))
     expect(started).toEqual(['first'])

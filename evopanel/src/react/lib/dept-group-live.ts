@@ -7,7 +7,11 @@ export type DeptMemberLivePhase = 'idle' | 'queued' | 'running'
 
 export type DeptGroupLiveMap = Record<string, DeptMemberLivePhase>
 
+/** 回复中一行工具/正文摘要（右侧名单副标） */
+export type DeptGroupLiveActivityMap = Record<string, string>
+
 const liveByDept = new Map<string, DeptGroupLiveMap>()
+const activityByDept = new Map<string, DeptGroupLiveActivityMap>()
 const listeners = new Set<() => void>()
 
 function notify() {
@@ -50,15 +54,55 @@ export function setDeptGroupLiveMap(deptId: string, next: DeptGroupLiveMap) {
 export function clearDeptGroupLiveMap(deptId: string) {
   const id = String(deptId || '').trim()
   if (!id) return
-  if (!liveByDept.has(id)) return
-  liveByDept.delete(id)
-  notify()
+  let changed = false
+  if (liveByDept.has(id)) {
+    liveByDept.delete(id)
+    changed = true
+  }
+  if (activityByDept.has(id)) {
+    activityByDept.delete(id)
+    changed = true
+  }
+  if (changed) notify()
 }
 
 export function getDeptGroupLiveMap(deptId: string): DeptGroupLiveMap {
   const id = String(deptId || '').trim()
   if (!id) return {}
   return { ...(liveByDept.get(id) || {}) }
+}
+
+export function setDeptGroupLiveActivity(deptId: string, next: DeptGroupLiveActivityMap) {
+  const id = String(deptId || '').trim()
+  if (!id) return
+  const cleaned: DeptGroupLiveActivityMap = {}
+  for (const [code, raw] of Object.entries(next || {})) {
+    const c = String(code || '').trim()
+    const line = String(raw || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (!c || !line) continue
+    cleaned[c] = line.length > 72 ? `${line.slice(0, 72)}…` : line
+  }
+  const prev = activityByDept.get(id) || {}
+  const pk = Object.keys(prev)
+  const ck = Object.keys(cleaned)
+  if (pk.length === ck.length && ck.every((k) => prev[k] === cleaned[k])) return
+  if (!ck.length) activityByDept.delete(id)
+  else activityByDept.set(id, cleaned)
+  notify()
+}
+
+export function getDeptGroupLiveActivity(deptId: string): DeptGroupLiveActivityMap {
+  const id = String(deptId || '').trim()
+  if (!id) return {}
+  return { ...(activityByDept.get(id) || {}) }
+}
+
+export function getDeptMemberLiveActivity(deptId: string, agentCode: string): string {
+  const code = String(agentCode || '').trim()
+  if (!code) return ''
+  return getDeptGroupLiveActivity(deptId)[code] || ''
 }
 
 export function getDeptMemberLivePhase(
@@ -77,7 +121,7 @@ export function subscribeDeptGroupLive(fn: () => void): () => void {
 
 export function deptMemberLiveLabel(phase: DeptMemberLivePhase): string {
   if (phase === 'running') return '回复中'
-  if (phase === 'queued') return '排队中'
+  if (phase === 'queued') return '回复中'
   return ''
 }
 

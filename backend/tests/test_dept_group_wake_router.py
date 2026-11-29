@@ -78,6 +78,18 @@ class DeptGroupWakeRouterTest(unittest.TestCase):
         ).json()["jobs"]
         self.assertEqual(len(jobs), 1, "同一 job_id 重复 enqueue 必须只有一行")
 
+    def test_enqueue_updates_goal_while_still_queued(self) -> None:
+        """前端把后到的点名拼进同一 job 后会再 recordEnqueue，须刷新 goal。"""
+        r1 = self._enqueue(goal="先改封面")
+        self.assertEqual(r1.status_code, 200, r1.text)
+        r2 = self._enqueue(goal="先改封面\n\n——\n\n再补旁白")
+        self.assertEqual(r2.status_code, 200, r2.text)
+        jobs = self.client.get(
+            "/api/dept-groups/wake-jobs/pending", params={"dept_id": "d1"}
+        ).json()["jobs"]
+        self.assertEqual(len(jobs), 1)
+        self.assertIn("再补旁白", jobs[0]["goal"])
+
     # ── 2. 落终态 ────────────────────────────────────────────────────
     def test_status_route_finishes_job(self) -> None:
         self._enqueue()

@@ -391,15 +391,16 @@ export async function runDeptMemberWorkTurn(
     if (st === 'error' || st === 'aborted') {
       streamError = String(p.errorMessage || p.error || '本轮回复已中断')
     }
-    if (st === 'tool' || st === 'tool_result') {
+    if (st === 'tool' || st === 'tool_result' || st === 'tool_call' || st === 'activity') {
       ingestHandoffs(p.data)
       ingestHandoffs(p.result)
       ingestHandoffs(p.output)
       ingestHandoffs(p.content)
       ingestHandoffs(p)
-      if (st === 'tool') {
-        const line = liveToolLineFromChatPayload(p)
-        if (line) opts.onActivity?.({ kind: 'tool', text: line })
+      const line = liveToolLineFromChatPayload(p)
+      if (line) {
+        const suffix = st === 'tool_result' ? ' · 完成' : ''
+        opts.onActivity?.({ kind: 'tool', text: `${line}${suffix}` })
       }
     } else if (st === 'delta') {
       const piece = extractAssistantText(p)
@@ -516,6 +517,16 @@ export async function runDeptMemberWorkTurn(
       }
       if (Date.now() >= deadline) throw new Error('等待本轮回复超时，请查看员工处理过程')
       await new Promise((resolve) => setTimeout(resolve, 750))
+    }
+    if (opts.signal?.aborted) {
+      try {
+        await api.chatAbort(sk, targetRunId || undefined, {
+          userInitiated: true,
+          skipRunIdle: true,
+        })
+      } catch {
+        /* best-effort stop */
+      }
     }
     markPerf('result_ready')
     return {

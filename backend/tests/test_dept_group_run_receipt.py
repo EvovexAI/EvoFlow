@@ -275,9 +275,9 @@ class DeptGroupRunReceiptTest(unittest.TestCase):
             self.assertIn("自动回执", block)
         steward_block = build_dept_group_im_block(dept_name="研发群", steward=True, roster=["开发A"])
         member_block = build_dept_group_im_block(dept_name="研发群", steward=False, roster=["开发A"])
-        # 编号连续：管家块 1-6、成员块 1-6
+        # 编号连续：管家块 / 成员块硬规则 1-8
         for block in (steward_block, member_block):
-            for i in range(1, 7):
+            for i in range(1, 9):
                 self.assertIn(f"{i}. ", block)
 
     # ── 协作任务终态回执（save_task_bundle 差分钩子） ─────────────────────────

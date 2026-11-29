@@ -294,10 +294,61 @@ describe('dedupeMirroredReplies（后端镜像 vs 前端气泡，最多一条）
     expect(out.map((m) => m.id)).toEqual([fe.id, second.id])
   })
 
-  it('两条镜像 id 不同（不同轮次）→ 都留，不误判为同一轮的副本', () => {
-    const a = { ...mirror, id: 'dept-reply-aaa' }
-    const b = { ...mirror, id: 'dept-reply-bbb', ts: ts + 60_000 }
+  it('两条镜像 id 不同且正文不同（不同轮次）→ 都留', () => {
+    const a = { ...mirror, id: 'dept-reply-aaa', text: '第一轮结论完整版内容足够长了' }
+    const b = {
+      ...mirror,
+      id: 'dept-reply-bbb',
+      text: '第二轮完全不同的另一段回复内容',
+      ts: ts + 60_000,
+    }
     expect(dedupeMirroredReplies([a, b])).toHaveLength(2)
+  })
+
+  it('同文两条镜像（重试双写）→ 只留一条', () => {
+    const a = { ...mirror, id: 'dept-reply-aaa' }
+    const b = { ...mirror, id: 'dept-reply-bbb', ts: ts + 1200 }
+    expect(dedupeMirroredReplies([a, b])).toHaveLength(1)
+  })
+
+  it('镜像是前端长文的后半段子串 → 丢掉镜像', () => {
+    const full = {
+      ...fe,
+      text: '方案已经整理好了，核心结论如下。文件又发了一遍，请在群里查收附件并确认版本号无误。',
+    }
+    const frag = {
+      ...mirror,
+      text: '文件又发了一遍，请在群里查收附件并确认版本号无误。',
+      ts: ts + 2000,
+    }
+    expect(frag.text.length).toBeGreaterThanOrEqual(24)
+    const out = dedupeMirroredReplies([full, frag])
+    expect(out).toHaveLength(1)
+    expect(out[0].id).toBe(full.id)
+  })
+
+  it('dept-send 短卡被同人前端长文覆盖 → 丢掉 send', () => {
+    const full = {
+      ...fe,
+      text: '已按你的要求把成片文件再次发送到群里，请查收附件确认。',
+    }
+    const send = {
+      id: 'dept-send-abc',
+      kind: 'agent',
+      agentCode: 'tech-director',
+      agentName: '技术总监',
+      text: '已按你的要求把成片文件再次发送到群里，请查收附件确认。',
+      ts: ts + 800,
+    }
+    expect(dedupeMirroredReplies([full, send])).toHaveLength(1)
+  })
+
+  it('短于 24 字的子串不因包含关系误删', () => {
+    const full = { ...fe, text: '好的，这轮方案已经确认，可以继续推进下一阶段。' }
+    const shortMirror = { ...mirror, text: '可以继续推进下一阶段。', ts: ts + 500 }
+    // 22 chars with spaces normalized — keep both if under threshold
+    expect(shortMirror.text.replace(/\s+/g, ' ').trim().length).toBeLessThan(24)
+    expect(dedupeMirroredReplies([full, shortMirror])).toHaveLength(2)
   })
 
   it('前端那条后到 → 原位替换镜像，时间顺序不被打乱', () => {

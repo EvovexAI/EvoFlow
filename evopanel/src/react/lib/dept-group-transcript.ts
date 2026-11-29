@@ -12,6 +12,12 @@ export const STREAMING_STALE_MS = 15 * 60 * 1000
 export type DeptGroupMsgKind = 'user' | 'agent' | 'system'
 export type DeptGroupStreamState = 'streaming' | 'final' | 'error'
 
+export type DeptGroupAttachment = {
+  path: string
+  name?: string
+  kind?: 'image' | 'file' | string
+}
+
 export type DeptGroupTimelineMsg = {
   id: string
   kind: DeptGroupMsgKind
@@ -25,6 +31,7 @@ export type DeptGroupTimelineMsg = {
   error?: boolean
   workSessionKey?: string
   wakeJobId?: string
+  attachments?: DeptGroupAttachment[]
 }
 
 export type DeptGroupMeta = {
@@ -38,6 +45,7 @@ export type DeptGroupMeta = {
   stream_state?: DeptGroupStreamState
   from_agent_name?: string
   mentions?: string[]
+  attachments?: DeptGroupAttachment[]
 }
 
 function lsKey(deptId: string): string {
@@ -62,6 +70,7 @@ export function buildDeptGroupContentJson(
     stream_state: streamState,
     from_agent_name: msg.fromAgentName,
     mentions: msg.mentions,
+    attachments: Array.isArray(msg.attachments) ? msg.attachments : undefined,
   }
   return {
     content: String(msg.text || ''),
@@ -119,6 +128,28 @@ export function mapApiRowToDeptGroupMsg(row: any): DeptGroupTimelineMsg | null {
     (row.timestamp ? Date.parse(String(row.timestamp)) : 0) ||
     (row.created_at ? Date.parse(String(row.created_at)) : 0) ||
     Date.now()
+  const rawAtt = Array.isArray(dg.attachments) ? dg.attachments : []
+  const attachments: DeptGroupAttachment[] = []
+  for (const item of rawAtt) {
+    if (typeof item === 'string' && item.trim()) {
+      attachments.push({ path: item.trim(), kind: 'file' })
+      continue
+    }
+    if (!item || typeof item !== 'object') continue
+    const path = String(
+      (item as { path?: string; url?: string; file?: string }).path ||
+        (item as { url?: string }).url ||
+        (item as { file?: string }).file ||
+        '',
+    ).trim()
+    if (!path) continue
+    const kindRaw = String((item as { kind?: string }).kind || '').trim().toLowerCase()
+    attachments.push({
+      path,
+      name: String((item as { name?: string }).name || '').trim() || undefined,
+      kind: kindRaw === 'image' ? 'image' : kindRaw || undefined,
+    })
+  }
   return {
     id: mid || `row-${ts}`,
     kind,
@@ -138,6 +169,7 @@ export function mapApiRowToDeptGroupMsg(row: any): DeptGroupTimelineMsg | null {
     error,
     workSessionKey: String(dg.work_session_key || dg.workSessionKey || '').trim() || undefined,
     wakeJobId: String(dg.wake_job_id || dg.wakeJobId || '').trim() || undefined,
+    attachments: attachments.length ? attachments : undefined,
   }
 }
 
@@ -198,22 +230,36 @@ export async function ensureDeptGroupSession(opts: {
 }
 
 const MIRROR_ID_PREFIX = 'dept-reply-'
+const SEND_ID_PREFIX = 'dept-send-'
+/** Contiguous fragment shorter than this is not treated as containment (avoid 「好的」误伤). */
+const CONTAINMENT_MIN_CHARS = 24
 
 function isMirrorMsg(m: DeptGroupTimelineMsg): boolean {
-  return String(m?.id || '').startsWith(MIRROR_ID_PREFIX)
+  const id = String(m?.id || '')
+  return id.startsWith(MIRROR_ID_PREFIX) || id.startsWith(SEND_ID_PREFIX)
+}
+
+function textsFeCoversSecondary(feText: string, secondaryText: string): boolean {
+  const a = String(feText || '')
+  const b = String(secondaryText || '')
+  if (!a || !b) return false
+  if (a === b) return true
+  if (b.length < CONTAINMENT_MIN_CHARS) return false
+  return a.includes(b)
 }
 
 /**
- * 读取侧兜底去重：**只**在「后端镜像条目」与「前端气泡」互为重复时合并。
+ * 读取侧兜底去重：**只**在「后端镜像/工具出站」与「前端气泡」互为重复时合并。
  *
- * 为什么需要：后端镜像（dept-reply-*）与前端气泡（agent-*）是两条独立写入路径。
- * 镜像优先接管前端占位行，但占位行若比镜像晚落库，就会各留一条 → 群里同一句
- * 出现两遍。写入侧已尽力，读取侧再兜一层。
+ * 为什么需要：后端镜像（dept-reply-*）/工具出站（dept-send-*）与前端气泡（agent-*）
+ * 是独立写入路径。镜像优先接管前端占位行，但占位行若已定稿，就会各留一条 →
+ * 群里同一句出现两遍。写入侧已尽力，读取侧再兜一层。
  *
  * 判据的边界（故意收窄，宁可少删不可多删）：
- * - 只有「一条带 dept-reply- 前缀、另一条不带」才算同一句的两份拷贝；
+ * - 只有「一条 secondary（dept-reply-/dept-send-）、另一条前端」才算同一句的两份拷贝；
+ * - 正文相等，或 secondary 是前端正文的连续子串（≥24 字，现网后半段镜像）；
  * - 两条都是前端气泡（同一 Agent 两轮都回「收到」）→ **都留**，那是两次真实发言；
- * - 两条都是镜像、id 不同 → 也留，确定性键不同说明是不同轮次；
+ * - 两条都是 secondary、id 不同 → 也留（除非一条文字被另一条完整包含且同窗，则丢短的）；
  * - 窗口 10 分钟；命中时保留非镜像那条（带 wakeJobId/workSessionKey，交互信息更全），
  *   并且**原位替换**，不打乱时间顺序。
  *
@@ -230,33 +276,52 @@ export function dedupeMirroredReplies(
   const windowMs = opts?.windowMs ?? 10 * 60 * 1000
   const norm = (t: string) => String(t || '').replace(/\s+/g, ' ').trim()
   const kept: DeptGroupTimelineMsg[] = []
-  const seen = new Map<string, number[]>()
+  const agentIdxs: number[] = []
   for (const m of msgs) {
     const text = m.kind === 'agent' ? norm(m.text) : ''
     if (!text) {
       kept.push(m)
       continue
     }
-    const key = `${m.agentCode || ''}::${text}`
-    const idxs = seen.get(key) || []
-    const mirror = isMirrorMsg(m)
-    const dupIdx = idxs.find((idx) => {
+    const secondary = isMirrorMsg(m)
+    const dupIdx = agentIdxs.find((idx) => {
       const other = kept[idx]
-      if (Math.abs((other?.ts || 0) - (m.ts || 0)) > windowMs) return false
-      // 只有「镜像 ↔ 前端」这一对才算重复；同类条目一律各留
-      return isMirrorMsg(other) !== mirror
+      if (!other || other.kind !== 'agent') return false
+      if ((other.agentCode || '') !== (m.agentCode || '')) return false
+      if (Math.abs((other.ts || 0) - (m.ts || 0)) > windowMs) return false
+      const otherSecondary = isMirrorMsg(other)
+      // 只有「secondary ↔ 前端」这一对才算重复；同类条目下面再处理
+      if (otherSecondary === secondary) {
+        if (!secondary) return false
+        // 两条 secondary：短文被长文包含 → 丢短的
+        const ot = norm(other.text)
+        if (ot === text) return true
+        if (text.length >= CONTAINMENT_MIN_CHARS && ot.includes(text)) return true
+        if (ot.length >= CONTAINMENT_MIN_CHARS && text.includes(ot)) return true
+        return false
+      }
+      const feText = secondary ? norm(other.text) : text
+      const secText = secondary ? text : norm(other.text)
+      return textsFeCoversSecondary(feText, secText)
     })
-    if (mirror && dupIdx !== undefined) {
-      // 镜像让位
+    if (secondary && dupIdx !== undefined) {
+      // secondary 让位（或两条 secondary 时丢当前这条）
+      const other = kept[dupIdx]
+      if (other && isMirrorMsg(other)) {
+        const ot = norm(other.text)
+        // 当前更长：原位替换已有短 secondary
+        if (text.length > ot.length && text.includes(ot)) {
+          kept[dupIdx] = m
+        }
+      }
       continue
     }
-    if (!mirror && dupIdx !== undefined) {
-      // 前端那条后到：原位替换镜像条目（顺序不变，信息更全）
+    if (!secondary && dupIdx !== undefined) {
+      // 前端那条后到：原位替换 secondary（顺序不变，信息更全）
       kept[dupIdx] = m
       continue
     }
-    idxs.push(kept.length)
-    seen.set(key, idxs)
+    agentIdxs.push(kept.length)
     kept.push(m)
   }
 

@@ -328,6 +328,7 @@ export default defineConfig({
       'tests/platform-tool-title.test.ts',
       'tests/dept-group-handoff.test.js',
       'tests/dept-group-steward.test.js',
+      'tests/dept-group-prefs.test.js',
       'tests/dept-group-wake-queue.test.js',
       'tests/dept-group-nest-policy.test.js',
       'tests/dept-group-dispatch-status.test.js',

@@ -102,6 +102,45 @@ def _load_session_ctx(session_key: str) -> dict[str, Any]:
         return {}
 
 
+_INLINE_TOOL_TAG_NAMES = (
+    "platform",
+    "platform_tool",
+    "bash",
+    "read",
+    "write",
+    "edit",
+    "search",
+    "grep",
+    "browser",
+    "str_replace",
+    "apply_patch",
+)
+
+
+def strip_inline_tool_xml(text: str) -> str:
+    """剥模型误写进正文的 ``<platform>`` / ``<bash>`` / ``<read>`` 等工具壳。
+
+    群时间线只给人看口播；这些壳若原样落库，前端气泡会露出 JSON/命令原文。
+    兼容 ``<platform">`` 这类标签名后多引号的笔误。
+    """
+    import re
+
+    t = str(text or "")
+    if not t:
+        return ""
+    for name in _INLINE_TOOL_TAG_NAMES:
+        t = re.sub(rf"<{name}[^>]*>[\s\S]*?</{name}>", "", t, flags=re.IGNORECASE)
+        t = re.sub(rf"<{name}[^>]*>[\s\S]*$", "", t, flags=re.IGNORECASE)
+        t = re.sub(rf"</{name}>", "", t, flags=re.IGNORECASE)
+    t = re.sub(
+        r"</?(?:action|argsjson|args_json|command|title|path|content|old_string|new_string)[^>]*>",
+        "",
+        t,
+        flags=re.IGNORECASE,
+    )
+    return re.sub(r"\n{3,}", "\n\n", t).strip()
+
+
 def normalize_reply_text(content: Any) -> str:
     """正文归一：AIMessage 的 content 可能是 list[block]，直接 str() 会把
     列表字面量写进群（``[{'type': 'text', ...}]``）。这里只取文本块。
@@ -111,7 +150,7 @@ def normalize_reply_text(content: Any) -> str:
     if content is None:
         return ""
     if isinstance(content, str):
-        return content.strip()
+        return strip_inline_tool_xml(content)
     if isinstance(content, list):
         parts: list[str] = []
         for p in content:
@@ -121,10 +160,10 @@ def normalize_reply_text(content: Any) -> str:
                 t = p.get("text") or p.get("content")
                 if isinstance(t, str):
                     parts.append(t)
-        return "".join(parts).strip()
+        return strip_inline_tool_xml("".join(parts))
     if isinstance(content, dict):
         t = content.get("text") or content.get("content")
-        return t.strip() if isinstance(t, str) else ""
+        return strip_inline_tool_xml(t) if isinstance(t, str) else ""
     return ""
 
 
@@ -202,56 +241,111 @@ def _is_fresh_placeholder(created_at: Any) -> bool:
     return any(0 <= age <= _PLACEHOLDER_ADOPT_WINDOW_S for age in candidates)
 
 
+def _norm_overlap_text(text: str) -> str:
+    return " ".join(str(text or "").split()).strip()
+
+
+def _fe_covers_mirror_text(existing: str, new_text: str, *, min_short: int = 24) -> bool:
+    """True when FE bubble already displays this mirror payload.
+
+    Skip only when equal, or mirror text is a contiguous fragment of the FE text.
+    Do NOT skip merely because an older FE reply contains a short new reply as a
+    substring in the reverse direction alone — that would hide intentional re-@
+    turns when the FE path is offline.
+    """
+    na = _norm_overlap_text(existing)
+    nb = _norm_overlap_text(new_text)
+    if not na or not nb:
+        return False
+    if na == nb:
+        return True
+    if len(nb) < min_short:
+        return False
+    return nb in na
+
+
+def _payload_speaker_match(
+    content_json: Any, *, speaker_code: str, work_session_key: str
+) -> tuple[bool, str]:
+    """Return (matched, existing_text)."""
+    try:
+        payload = json.loads(str(content_json or "{}"))
+    except Exception:
+        return False, ""
+    if not isinstance(payload, dict):
+        return False, ""
+    dg = payload.get("dept_group")
+    if not isinstance(dg, dict):
+        return False, ""
+    if str(dg.get("speaker_code") or "").strip() != speaker_code:
+        return False, ""
+    wsk = str(dg.get("work_session_key") or "").strip()
+    if wsk and work_session_key and wsk != work_session_key:
+        return False, ""
+    body = payload.get("content")
+    if isinstance(body, str):
+        return True, body
+    return True, normalize_reply_text(body)
+
+
 def _adopt_frontend_placeholder(
-    group_sk: str, *, speaker_code: str, work_session_key: str
-) -> str:
-    """前端在场时群里已有一条同发言人的 streaming 占位行（id ``agent-*``）。
+    group_sk: str, *, speaker_code: str, work_session_key: str, new_text: str = ""
+) -> tuple[str, str]:
+    """Resolve how to write against an in-flight / just-finalized FE bubble.
 
-    直接接管它（用它的 message_id 写定稿）→ 群里始终只有一条气泡；
-    前端随后自己 finalize 同一个 id，走 upsert 覆盖，不会多出第二条。
-    前端不在场（关页面/断线/占位行已陈旧）时查不到可用占位行 → 返回 ""，
-    由镜像自己 append。
+    Returns ``(action, message_id)``:
+    - ``("adopt", id)`` — write final onto that id (streaming empty placeholder)
+    - ``("skip", id)`` — FE already has overlapping final text; do not append
+    - ``("none", "")`` — no usable FE row; caller mints ``dept-reply-*``
 
-    【self-evolution-bot · 2026-11-20 · 第88轮 · 模型:deepseek-v4.1-flash-1017】
+    现网缺陷：镜像跑在工具后段时，前端气泡往往已 ``turn_state=final`` 且正文更长；
+    旧逻辑只扫 streaming → 接管失败 → 再落 ``dept-reply-*``，群里同一句变两遍。
     """
     if not group_sk or not speaker_code:
-        return ""
+        return "none", ""
     try:
         from evoflow.persistence.db import get_db
 
+        # streaming first, then recent finals (FE often finalizes before mirror).
         rows = get_db().execute(
-            "SELECT message_id, content_json, created_at FROM evoflow_chat_messages "
-            "WHERE session_key = ? AND turn_state = 'streaming' "
-            "ORDER BY seq DESC LIMIT 20",
+            "SELECT message_id, content_json, created_at, turn_state FROM evoflow_chat_messages "
+            "WHERE session_key = ? AND turn_state IN ('streaming', 'final') "
+            "ORDER BY seq DESC LIMIT 40",
             (group_sk,),
         ).fetchall()
     except Exception:
         logger.debug("dept reply mirror: placeholder scan failed g=%s", group_sk, exc_info=True)
-        return ""
+        return "none", ""
+
+    streaming_hit = ""
     for row in rows:
         try:
             mid = str(row[0] or "").strip()
+            turn_state = str(row[3] or "").strip().lower() if len(row) > 3 else ""
         except Exception:
             continue
-        if not mid or mid.startswith(MIRROR_ID_PREFIX):
+        if not mid or mid.startswith(MIRROR_ID_PREFIX) or mid.startswith("dept-send-"):
             continue
-        # 陈旧占位行不接管（否则新回复会写进几天前的旧气泡）
         if not _is_fresh_placeholder(row[2] if len(row) > 2 else None):
             continue
-        try:
-            payload = json.loads(str(row[1] or "{}"))
-        except Exception:
+        matched, existing_text = _payload_speaker_match(
+            row[1], speaker_code=speaker_code, work_session_key=work_session_key
+        )
+        if not matched:
             continue
-        dg = payload.get("dept_group") if isinstance(payload, dict) else None
-        if not isinstance(dg, dict):
+        existing_norm = _norm_overlap_text(existing_text)
+        if turn_state == "streaming" and not existing_norm:
+            if not streaming_hit:
+                streaming_hit = mid
             continue
-        if str(dg.get("speaker_code") or "").strip() != speaker_code:
-            continue
-        wsk = str(dg.get("work_session_key") or "").strip()
-        if wsk and work_session_key and wsk != work_session_key:
-            continue
-        return mid
-    return ""
+        if existing_norm and _fe_covers_mirror_text(existing_norm, new_text):
+            # FE already shows this turn (often the full concatenated reply).
+            return "skip", mid
+        if turn_state == "streaming" and not streaming_hit:
+            streaming_hit = mid
+    if streaming_hit:
+        return "adopt", streaming_hit
+    return "none", ""
 
 
 def mirror_reply_to_dept_group(
@@ -303,11 +397,24 @@ def mirror_reply_to_dept_group(
 
     mid = str(message_id or "").strip()
     if not mid:
-        # 前端在场：接管它已写下的 streaming 占位行 → 群里只有一条气泡。
-        # 前端不在场：占位行不存在，用确定性幂等键自己 append。
-        mid = _adopt_frontend_placeholder(
-            group_sk, speaker_code=agent_code, work_session_key=sk
+        # 前端在场：streaming 占位 → adopt；已定稿且正文重叠 → skip（勿再 append）。
+        # 前端不在场：用确定性幂等键自己 append。
+        action, adopted = _adopt_frontend_placeholder(
+            group_sk,
+            speaker_code=agent_code,
+            work_session_key=sk,
+            new_text=text,
         )
+        if action == "skip":
+            logger.info(
+                "dept reply mirror skip (fe already has text) group=%s from=%s mid=%s",
+                group_sk,
+                sk,
+                adopted or "-",
+            )
+            return True
+        if action == "adopt" and adopted:
+            mid = adopted
     if not mid:
         mid = build_mirror_message_id(session_key=sk, run_id=run_id, turn_key=turn_key)
 

@@ -1,8 +1,8 @@
 /**
- * 部门群聊：按人串行的轻量叫醒队列。
+ * 部门群聊：按人串行的轻量叫醒。
  * - 多人可并行；同一 agent 同时只跑一轮
  * - busy/409 入队重试，不丢
- * - 短窗口内同人近似目标合并
+ * - **无排队语义**：同人再被点名 → 打断当前轮，只接最新一条对话
  */
 import { logDeptGroupWake } from './dept-group-wake-log.js'
 
@@ -65,7 +65,8 @@ export type WakeRunResult = {
 
 const MAX_ATTEMPTS = 4
 const BUSY_BACKOFF_MS = [1500, 3000, 6000, 10000]
-const MERGE_WINDOW_MS = 8000
+/** Soft cap so endless @ spam doesn't blow the next turn prompt. */
+const MERGED_GOAL_MAX_CHARS = 4000
 
 export function isWakeBusyError(err: unknown): boolean {
   const msg = String((err as { message?: string })?.message || err || '')
@@ -82,6 +83,63 @@ export function normalizeWakeGoal(goal: string): string {
     .slice(0, 160)
 }
 
+/** 把后到的点名事由拼进已有排队目标（去重 / 包含关系时不堆第二份）。 */
+export function appendWakeGoal(existing: string, next: string): string {
+  const a = String(existing || '').trim()
+  const b = String(next || '').trim()
+  if (!b) return a
+  if (!a) return b
+  if (a === b) return a
+  if (normalizeWakeGoal(a) === normalizeWakeGoal(b)) {
+    return a.length >= b.length ? a : b
+  }
+  if (a.includes(b)) return a
+  if (b.includes(a)) return b
+  const merged = `${a}\n\n——\n\n${b}`
+  if (merged.length <= MERGED_GOAL_MAX_CHARS) return merged
+  const keep = MERGED_GOAL_MAX_CHARS - b.length - 12
+  if (keep < 80) return b.slice(0, MERGED_GOAL_MAX_CHARS)
+  return `${a.slice(0, keep).trimEnd()}\n\n——\n\n${b}`
+}
+
+/**
+ * 「本轮待回复」轨：同人最多「回复中 + 一条排队中」两态；多条排队压成一座。
+ * 队列侧已一人一座；此函数兜住历史多 job / 恢复竞态的多余芯片。
+ */
+export function collapseWakeJobsForRail(jobs: WakeJobSnapshot[]): WakeJobSnapshot[] {
+  const runningBy = new Map<string, WakeJobSnapshot>()
+  const queuedBy = new Map<string, WakeJobSnapshot>()
+  for (const j of jobs || []) {
+    const code = String(j?.agentCode || '').trim()
+    if (!code) continue
+    if (j.status === 'running') {
+      const prev = runningBy.get(code)
+      if (!prev || (j.updatedAt || 0) >= (prev.updatedAt || 0)) runningBy.set(code, j)
+      continue
+    }
+    if (j.status !== 'queued') continue
+    const prev = queuedBy.get(code)
+    if (!prev) {
+      queuedBy.set(code, j)
+      continue
+    }
+    const prevLen = String(prev.goal || '').length
+    const nextLen = String(j.goal || '').length
+    if (nextLen > prevLen || (nextLen === prevLen && (j.updatedAt || 0) >= (prev.updatedAt || 0))) {
+      queuedBy.set(code, j)
+    }
+  }
+  const codes = new Set([...runningBy.keys(), ...queuedBy.keys()])
+  const out: WakeJobSnapshot[] = []
+  for (const code of codes) {
+    const run = runningBy.get(code)
+    const queued = queuedBy.get(code)
+    if (run) out.push(run)
+    if (queued) out.push(queued)
+  }
+  return out.sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0))
+}
+
 type InternalJob = WakeEnqueueInput & {
   id: string
   status: WakeJobStatus
@@ -89,6 +147,8 @@ type InternalJob = WakeEnqueueInput & {
   error?: string
   enqueuedAt: number
   updatedAt: number
+  /** cancelAgent 已点名打断：禁止再被同文 merge 吃掉新的插话 */
+  interrupted?: boolean
   resolve: () => void
   reject: (e: unknown) => void
 }
@@ -133,6 +193,8 @@ export class DeptGroupWakeQueue {
   private readonly all = new Map<string, InternalJob>()
   private aborted = false
   private seq = 0
+  /** 按人打断代数：running 的 signal 看到代数变大即停，随后仍可再入队 */
+  private readonly agentCancelGen = new Map<string, number>()
 
   constructor(opts: DeptGroupWakeQueueOpts) {
     this.run = opts.run
@@ -147,6 +209,7 @@ export class DeptGroupWakeQueue {
     this.pumping.clear()
     this.nestSeen.clear()
     this.all.clear()
+    this.agentCancelGen.clear()
     this.emit()
   }
 
@@ -166,6 +229,77 @@ export class DeptGroupWakeQueue {
     this.queues.clear()
     this.pumping.clear()
     this.emit()
+  }
+
+  /** 是否有排队中或回复中的任务（给停止钮） */
+  hasActive(): boolean {
+    for (const j of this.all.values()) {
+      if (j.status === 'queued' || j.status === 'running') return true
+    }
+    return false
+  }
+
+  activeAgentCodes(): string[] {
+    const out: string[] = []
+    const seen = new Set<string>()
+    for (const j of this.all.values()) {
+      if (j.status !== 'queued' && j.status !== 'running') continue
+      const code = String(j.agentCode || '').trim()
+      if (!code || seen.has(code)) continue
+      seen.add(code)
+      out.push(code)
+    }
+    return out
+  }
+
+  /**
+   * 打断某人：清掉排队 + 让正在跑的一轮看到 signal.aborted。
+   * 队列保持可用，随后可立刻再 @ 入队（插话）。
+   */
+  cancelAgent(agentCode: string, reason = '已打断'): string[] {
+    const code = String(agentCode || '').trim()
+    if (!code) return []
+    const gen = (this.agentCancelGen.get(code) || 0) + 1
+    this.agentCancelGen.set(code, gen)
+    const cancelledIds: string[] = []
+    const now = this.now()
+    for (const job of this.all.values()) {
+      if (job.agentCode !== code) continue
+      if (job.status === 'queued') {
+        if (job.chainKey) this.nestSeen.delete(job.chainKey)
+        job.status = 'failed'
+        job.error = reason
+        job.updatedAt = now
+        cancelledIds.push(job.id)
+        try {
+          job.reject(new Error(reason))
+        } catch {
+          /* ignore */
+        }
+        this.drop(job)
+      } else if (job.status === 'running') {
+        // running：execute 循环读 signal；标记 interrupted，避免插话再 @ 同文被 merge 进垂死轮
+        cancelledIds.push(job.id)
+        job.interrupted = true
+        job.updatedAt = now
+        if (job.chainKey) this.nestSeen.delete(job.chainKey)
+      }
+    }
+    // 清掉该人排队列表里已 failed 的残留引用
+    const list = (this.queues.get(code) || []).filter((j) => j.status === 'queued' || j.status === 'running')
+    this.queues.set(code, list)
+    this.emit()
+    return cancelledIds
+  }
+
+  /** 打断当前所有排队/回复中的人；不关闭队列 */
+  cancelAllActive(reason = '已打断'): string[] {
+    const codes = this.activeAgentCodes()
+    const ids: string[] = []
+    for (const code of codes) {
+      ids.push(...this.cancelAgent(code, reason))
+    }
+    return ids
   }
 
   snapshot(): WakeJobSnapshot[] {
@@ -234,81 +368,57 @@ export class DeptGroupWakeQueue {
       return Promise.resolve()
     }
 
-    const norm = normalizeWakeGoal(goal)
     const now = this.now()
-    const q = this.queues.get(agentCode) || []
-    // 合并：同人、近似目标、仍在排队/执行中且落在合并窗口。
-    // 执行中的一轮（LLM 回合）常态远超 8s，期间重复 @ 必须并入本轮，
-    // 否则前一 job 一完成就会再完整跑一轮（重复回复、重复计费）。
-    const mergeHit = q.find((j) => {
-      if (j.status !== 'queued' && j.status !== 'running') return false
-      if (normalizeWakeGoal(j.goal) !== norm) return false
-      if (j.status === 'running') return true
-      return now - j.enqueuedAt <= MERGE_WINDOW_MS
-    })
-    if (mergeHit) {
-      // 保留更长目标（仅排队中可改；执行中已发出），并刷新合并窗口起点
-      if (mergeHit.status === 'queued') {
-        if (goal.length > mergeHit.goal.length) {
-          mergeHit.goal = goal
-        }
-        mergeHit.enqueuedAt = now
-      }
-      mergeHit.updatedAt = now
+
+    // 无排队：同人已有执行中/待开跑 → 一律打断，只认本条最新对话。
+    // （status=queued 只是「打断后等旧轮收尾」的瞬态，不对外承诺排队座。）
+    const prior = (this.queues.get(agentCode) || []).filter(
+      (j) => j.status === 'queued' || (j.status === 'running' && !j.interrupted),
+    )
+    if (prior.length) {
+      this.cancelAgent(agentCode, '已换题')
       logDeptGroupWake({
         event: 'enqueue_skip',
-        zh: `入队合并 · @${input.roleName || agentCode} → 既有任务 ${mergeHit.status}`,
+        zh: `换题打断 · @${input.roleName || agentCode} → 接最新一条`,
         agentCode,
         roleName: input.roleName,
-        jobId: mergeHit.id,
-        sourceMsgId: input.sourceMsgId || mergeHit.sourceMsgId,
+        sourceMsgId: input.sourceMsgId,
         detail: {
-          reason: 'merge_window',
-          mergeStatus: mergeHit.status,
+          reason: 'barge_in_latest',
           depth: input.depth,
+          cancelled: prior.map((j) => j.id),
           goal: goal.slice(0, 160),
         },
-      })
-      this.emit()
-      return new Promise((resolve, reject) => {
-        const prevResolve = mergeHit.resolve
-        const prevReject = mergeHit.reject
-        mergeHit.resolve = () => {
-          prevResolve()
-          resolve()
-        }
-        mergeHit.reject = (e) => {
-          prevReject(e)
-          reject(e)
-        }
       })
     }
 
     const reuseId = String(input.id || '').trim()
     if (reuseId && this.all.has(reuseId)) {
-      // 同 id 已在队列：并入既有 Promise，勿再 mint / 再跑
       const existing = this.all.get(reuseId)!
-      logDeptGroupWake({
-        event: 'enqueue_skip',
-        zh: `入队跳过·同 id · @${input.roleName || agentCode}`,
-        agentCode,
-        roleName: input.roleName,
-        jobId: reuseId,
-        sourceMsgId: input.sourceMsgId || existing.sourceMsgId,
-        detail: { reason: 'same_job_id', status: existing.status },
-      })
-      return new Promise((resolve, reject) => {
-        const prevResolve = existing.resolve
-        const prevReject = existing.reject
-        existing.resolve = () => {
-          prevResolve()
-          resolve()
-        }
-        existing.reject = (e) => {
-          prevReject(e)
-          reject(e)
-        }
-      })
+      // 终态同 id：允许恢复路径再挂；仍在跑则并入 Promise
+      if (existing.status === 'queued' || existing.status === 'running') {
+        logDeptGroupWake({
+          event: 'enqueue_skip',
+          zh: `入队跳过·同 id · @${input.roleName || agentCode}`,
+          agentCode,
+          roleName: input.roleName,
+          jobId: reuseId,
+          sourceMsgId: input.sourceMsgId || existing.sourceMsgId,
+          detail: { reason: 'same_job_id', status: existing.status },
+        })
+        return new Promise((resolve, reject) => {
+          const prevResolve = existing.resolve
+          const prevReject = existing.reject
+          existing.resolve = () => {
+            prevResolve()
+            resolve()
+          }
+          existing.reject = (e) => {
+            prevReject(e)
+            reject(e)
+          }
+        })
+      }
     }
 
     return new Promise((resolve, reject) => {
@@ -326,12 +436,14 @@ export class DeptGroupWakeQueue {
         reject,
       }
       this.all.set(id, job)
-      const list = this.queues.get(agentCode) || []
+      const list = (this.queues.get(agentCode) || []).filter(
+        (j) => j.status === 'queued' || j.status === 'running',
+      )
       list.push(job)
       this.queues.set(agentCode, list)
       logDeptGroupWake({
         event: 'enqueue',
-        zh: `已入队 · @${input.roleName || agentCode}（depth=${input.depth}）`,
+        zh: `开跑 · @${input.roleName || agentCode}（depth=${input.depth}）`,
         agentCode,
         roleName: input.roleName,
         jobId: id,
@@ -341,7 +453,6 @@ export class DeptGroupWakeQueue {
           stewardMode: !!input.stewardMode,
           headDefaultCatcher: !!input.headDefaultCatcher,
           fromAgentName: input.fromAgentName || undefined,
-          queueLen: list.length,
           goal: goal.slice(0, 160),
         },
       })
@@ -376,10 +487,13 @@ export class DeptGroupWakeQueue {
   private async execute(job: InternalJob) {
     // 活视图：aborted 每次读取都取当前值。快照对象会在 execute 开始时定格，
     // run 回调里的「重挂/切部门即停」分支将永远不触发。
+    // 另：cancelAgent 抬高代数 → 本轮 signal 变 true，下一轮 enqueue 用新代数不受影响。
     const queue = this
+    const startCancelGen = this.agentCancelGen.get(job.agentCode) || 0
     const signal: { aborted: boolean } = {
       get aborted() {
-        return queue.aborted
+        if (queue.aborted) return true
+        return (queue.agentCancelGen.get(job.agentCode) || 0) > startCancelGen
       },
     }
     // 开始执行时占坑，防止并行重复叫醒；失败再释放

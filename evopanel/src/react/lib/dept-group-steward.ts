@@ -1,8 +1,11 @@
 /**
- * 部门群聊默认承接：
+ * 部门群聊默认承接（用户发消息）：
  * - 有 @ 员工 → 叫醒被点名的人
- * - 无人 @ → **部门负责人**承接
+ * - 无人 @ → **部门负责人**承接（始终；与「员工说话也接」开关无关）
  * - 无负责人 → 花名册里第一个真人成员（不再伪造注入小V）
+ *
+ * 「员工说话也接」开关只管员工发言后的嵌套兜底（见 HomeDeptGroupChat nest 路径），
+ * 不进本函数。
  *
  * 小V **不再**默认塞进每个部门群。她只出现在真正所属部门的 members 里；
  * 只有用户在那个群里 @ 到她时，才走管家模式。
@@ -87,13 +90,14 @@ function normalizePerson(
  * 用户消息点名目标：
  * - 有 @ 员工 → 那些人
  * - 只 @ 小V（且她在本群花名册里）→ 小V 管家
- * - 无人 @ → 部门负责人；无负责人 → fallback 成员；再没有 → 空
+ * - 无人 @ → 部门负责人（始终）；无负责人 → fallback 成员；再没有 → 空
  */
 export function resolveDeptGroupWakeTargets<T extends { agent_code: string; role_name: string }>(
   mentioned: T[],
   opts?: string | ResolveDeptGroupWakeOpts,
 ): { targets: T[]; viaSteward: boolean; viaHeadDefault: boolean } {
-  const { head, fallback } = normalizeOpts(opts)
+  const resolved = normalizeOpts(opts)
+  const { head, fallback } = resolved
   const hits = Array.isArray(mentioned) ? mentioned : []
   const employees = hits.filter((m) => !isDeptGroupStewardCode(m.agent_code))
   if (employees.length > 0) {
@@ -110,6 +114,7 @@ export function resolveDeptGroupWakeTargets<T extends { agent_code: string; role
     }
   }
 
+  // 用户未 @：始终给负责人（开关只管员工嵌套兜底，不挡用户）
   const headPerson = normalizePerson(head)
   if (headPerson && !isDeptGroupStewardCode(headPerson.agent_code)) {
     return {

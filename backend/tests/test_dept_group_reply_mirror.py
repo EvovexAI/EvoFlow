@@ -307,6 +307,27 @@ class DeptGroupReplyMirrorTest(unittest.TestCase):
         self.assertEqual(payload.get("content"), "第一段第二段", "列表块必须拼成纯文本")
         self.assertNotIn("{'type'", payload.get("content"), "不得把列表字面量写进群")
 
+    def test_strip_inline_tool_xml_from_mirror_body(self) -> None:
+        from evoflow.proactive.dept_group_reply_mirror import normalize_reply_text
+
+        raw = (
+            "明白了，我这就铺开。\n"
+            '<platform">\n'
+            "<action>agents.update</action>\n"
+            '<argsjson>{"agentcode":"manju-director"}</argsjson>\n'
+            "</platform>\n"
+            "<bash>\n"
+            "<command>ls -la</command>\n"
+            "</bash>\n"
+            "只换食材和锅。"
+        )
+        out = normalize_reply_text(raw)
+        self.assertIn("明白了", out)
+        self.assertIn("只换食材和锅", out)
+        self.assertNotIn("argsjson", out)
+        self.assertNotIn("agents.update", out)
+        self.assertNotIn("ls -la", out)
+
     # ── 5. 前端在场：接管占位行，不产生第二条气泡 ──────────────────────
     def test_adopts_frontend_placeholder_message_id(self) -> None:
         """前端已写 streaming 占位行时，镜像必须写同一个 id（覆盖），
@@ -370,6 +391,74 @@ class DeptGroupReplyMirrorTest(unittest.TestCase):
             str(rows[0][0]), "agent-bot-1710000000000", "镜像必须写前端占位行的 id"
         )
         self.assertEqual(str(rows[0][1]), "final", "占位行必须被定稿")
+
+    def test_skips_when_frontend_final_already_covers_text(self) -> None:
+        """前端已定稿且正文覆盖镜像片段时，不再 append dept-reply-*。
+
+        现网：工具后段才镜像时 FE 气泡已 final，旧逻辑只扫 streaming → 再落一条
+        后半段碎片，群里同一句显示两遍。
+        """
+        os.environ["EVOFLOW_DEPT_GROUP_REPLY_MIRROR"] = "1"
+        import json
+
+        from evoflow.persistence.db import get_db
+        from evoflow.proactive.dept_group_reply_mirror import mirror_reply_to_dept_group
+
+        group_sk = "dept:d9:chat"
+        work_sk = "proactive:bot:chat:dept-d9"
+        self._mk_session(group_sk, {"dept_group_id": "d9"})
+        self._mk_session(
+            work_sk,
+            {
+                "dept_group_id": "d9",
+                "dept_group_timeline_session": group_sk,
+                "proactive_agent_code": "bot",
+                "agent_name": "测试岗",
+            },
+        )
+        full = (
+            "方案已经整理好了，核心结论如下。"
+            "文件又发了一遍，请在群里查收附件并确认版本号无误。"
+        )
+        fragment = "文件又发了一遍，请在群里查收附件并确认版本号无误。"
+        conn = get_db()
+        conn.execute(
+            """
+            INSERT INTO evoflow_chat_messages
+                (session_key, seq, role, message_id, content_json, created_at, updated_at, turn_state)
+            VALUES (?, 1, 'assistant', 'agent-bot-1710000099000', ?, datetime('now'), datetime('now'), 'final')
+            """,
+            (
+                group_sk,
+                json.dumps(
+                    {
+                        "content": full,
+                        "dept_group": {
+                            "dept_id": "d9",
+                            "msg_kind": "agent",
+                            "speaker_code": "bot",
+                            "speaker_name": "测试岗",
+                            "work_session_key": work_sk,
+                            "stream_state": "final",
+                        },
+                    },
+                    ensure_ascii=False,
+                ),
+            ),
+        )
+        conn.commit()
+
+        ok = mirror_reply_to_dept_group(
+            session_key=work_sk, content=fragment, run_id="r-late", turn_key="m-late"
+        )
+        self.assertTrue(ok)
+        rows = get_db().execute(
+            "SELECT message_id FROM evoflow_chat_messages WHERE session_key = ?",
+            (group_sk,),
+        ).fetchall()
+        mids = [str(r[0]) for r in rows]
+        self.assertEqual(len(mids), 1, f"不得再 append 镜像条，实际 {mids}")
+        self.assertEqual(mids[0], "agent-bot-1710000099000")
 
     def test_stale_placeholder_not_adopted(self) -> None:
         """陈旧占位行不接管（现网实测缺陷）。

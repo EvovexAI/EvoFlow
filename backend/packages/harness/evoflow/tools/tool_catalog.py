@@ -105,7 +105,8 @@ _OPTIONAL_TOOL_NAMES: frozenset[str] = frozenset(
 # 原独立 ``panel_set`` 已并入 platform ``ui.*``，不再单独挂载。
 # 自动挂载范围见 ``should_auto_mount_agent_mode_system_tools``：
 #   main / 小V 默认带；普通员工与其它角色默认不带（``mount_platform_tools`` opt-in）；
-#   IM 进线（ChannelManager 打标 channel）强制带，否则无法 channels.send_message。
+#   IM 进线（ChannelManager 打标 channel）强制带；
+#   部门群 sticky（dept_group_im）强制带——否则无法 channels.send_message 发图/文件到群。
 AGENT_MODE_SYSTEM_TOOL_NAMES: frozenset[str] = frozenset({"platform"})
 
 # Keep in sync with app.channels.manager.IM_CHANNEL_NAMES /
@@ -184,6 +185,7 @@ def should_auto_mount_agent_mode_system_tools(
     *,
     mount_platform_tools: bool = False,
     im_channel: str | None = None,
+    dept_group_im: bool = False,
 ) -> bool:
     """Whether ``platform`` should be auto-injected (no tools[] checkbox needed).
 
@@ -191,12 +193,16 @@ def should_auto_mount_agent_mode_system_tools(
     - 小V (``xiaomi``): always (also force-merged in xiaomi tool_policy)
     - IM inbound (ChannelManager stamps ``channel``): always — need
       ``channels.send_message`` to push text/files back to the origin chat
+    - department group sticky (``dept_group_im``): always — same send tool posts
+      images/files onto the group timeline
     - employees / custom / subagent: only when ``mount_platform_tools=True``
       (or when ``platform`` is explicitly checked in ``agent.tools`` — see callers)
     """
     if mount_platform_tools:
         return True
     if is_im_inbound_channel(im_channel):
+        return True
+    if dept_group_im:
         return True
     code = str(agent_name or "").strip().lower()
     if code in {"main", "lead_agent", "default"}:
@@ -224,12 +230,14 @@ def should_mount_platform_tool(
     mount_platform_tools: bool = False,
     tools_whitelist: list[str] | tuple[str, ...] | None = None,
     im_channel: str | None = None,
+    dept_group_im: bool = False,
 ) -> bool:
-    """Runtime: mount ``platform`` for main/小V/IM inbound, kb opt-in, or tools[] check."""
+    """Runtime: mount ``platform`` for main/小V/IM/dept-group, kb opt-in, or tools[] check."""
     if should_auto_mount_agent_mode_system_tools(
         agent_name,
         mount_platform_tools=mount_platform_tools,
         im_channel=im_channel,
+        dept_group_im=dept_group_im,
     ):
         return True
     return tools_whitelist_requests_platform(tools_whitelist)

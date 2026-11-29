@@ -21,10 +21,12 @@ import {
 } from '../lib/dept-group-steward.js'
 import {
   deptMemberLiveLabel,
+  getDeptGroupLiveActivity,
   getDeptGroupLiveMap,
   getDeptMemberLivePhase,
   requestDeptGroupInsertMention,
   subscribeDeptGroupLive,
+  type DeptGroupLiveActivityMap,
   type DeptGroupLiveMap,
   type DeptMemberLivePhase,
 } from '../lib/dept-group-live.js'
@@ -1925,6 +1927,9 @@ export function DeptGroupPane({ sessionKey }: { sessionKey: string }) {
   const [liveMap, setLiveMap] = useState<DeptGroupLiveMap>(() =>
     deptId ? getDeptGroupLiveMap(deptId) : {},
   )
+  const [liveActivity, setLiveActivity] = useState<DeptGroupLiveActivityMap>(() =>
+    deptId ? getDeptGroupLiveActivity(deptId) : {},
+  )
   const [selectedCode, setSelectedCode] = useState('')
 
   useEffect(() => {
@@ -1941,11 +1946,14 @@ export function DeptGroupPane({ sessionKey }: { sessionKey: string }) {
   useEffect(() => {
     if (!deptId) {
       setLiveMap({})
+      setLiveActivity({})
       return
     }
     setLiveMap(getDeptGroupLiveMap(deptId))
+    setLiveActivity(getDeptGroupLiveActivity(deptId))
     return subscribeDeptGroupLive(() => {
       setLiveMap(getDeptGroupLiveMap(deptId))
+      setLiveActivity(getDeptGroupLiveActivity(deptId))
     })
   }, [deptId])
 
@@ -2054,15 +2062,20 @@ export function DeptGroupPane({ sessionKey }: { sessionKey: string }) {
             {live.map((m) => {
               const code = String(m.agent_code || '').trim()
               const phase = liveMap[code] || 'idle'
+              const act = String(liveActivity[code] || '').trim()
               return (
                 <button
                   key={code}
                   type="button"
                   className={`react-chat-dept-pane-livechip is-${phase}`}
                   onClick={() => openProcess(code, m.role_name, true)}
+                  title={act || undefined}
                 >
                   {m.role_name}
-                  <em>{phase === 'running' ? '回复中' : '排队中'}</em>
+                  <em>回复中</em>
+                  {phase === 'running' && act && !/^回复中/.test(act) ? (
+                    <span className="react-chat-dept-pane-livechip-act">{act}</span>
+                  ) : null}
                 </button>
               )
             })}
@@ -2070,7 +2083,7 @@ export function DeptGroupPane({ sessionKey }: { sessionKey: string }) {
         )
       })()}
       <p className="react-chat-dept-pane-hint">
-        单击看信息；双击或「实时过程」看对话；群里 @ 点名派活。上方「回复中/排队中」= 本轮该他说话（不进群聊气泡）。
+        单击看信息；双击或「实时过程」看对话；群里 @ 点名派活。上方「回复中」会同步到群气泡实时行。
       </p>
       <ul className="react-chat-dept-pane-roster" role="list" aria-label="群成员">
         {roster.map((m) => {
@@ -2134,9 +2147,20 @@ export function DeptGroupPane({ sessionKey }: { sessionKey: string }) {
                   </span>
                   <span
                     className={`react-chat-dept-pane-state${liveBusy ? ' is-live' : ''}`}
-                    title={liveBusy ? '双击成员或下方「实时过程」查看对话' : undefined}
+                    title={
+                      liveBusy
+                        ? String(liveActivity[code] || '').trim() ||
+                          '双击成员或下方「实时过程」查看对话'
+                        : undefined
+                    }
                   >
-                    {state}
+                    {(() => {
+                      const actLine = String(liveActivity[code] || '').trim()
+                      if (phase === 'running' && actLine && !/^回复中/.test(actLine)) {
+                        return actLine
+                      }
+                      return state
+                    })()}
                   </span>
                 </span>
               </button>
