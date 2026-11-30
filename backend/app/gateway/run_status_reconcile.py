@@ -270,11 +270,11 @@ async def ensure_session_run_active(
         rid = await discover_active_run_id(client, tid, preferred_run_id=run_id)
 
     try:
-        from evoflow.persistence.session_repositories import get_session_row_for_ui
+        from evoflow.persistence.session_repositories import get_session_run_status_fields
 
-        # 本函数在 run attach 热路径上、跑在事件循环线程——同步 DB 会在写路径持锁时
-        # 把 loop 冻 0.5s（0.5s fail-fast），必须 offload 到 worker 线程。
-        row = (await asyncio.to_thread(get_session_row_for_ui, sk)) or {}
+        # Cheap run-status SELECT only — get_session_row_for_ui re-derives tool
+        # bindings and contends with execution_state under multi-worker load.
+        row = (await asyncio.to_thread(get_session_run_status_fields, sk)) or {}
     except Exception:
         row = {}
     db_st = str(row.get("run_status") or row.get("runStatus") or "idle").strip().lower()
@@ -492,9 +492,9 @@ async def reconcile_session_run_row(
         return "skipped"
     if active:
         try:
-            from evoflow.persistence.session_repositories import get_session_row_for_ui
+            from evoflow.persistence.session_repositories import get_session_run_status_fields
 
-            row = (await asyncio.to_thread(get_session_row_for_ui, sk)) or {}
+            row = (await asyncio.to_thread(get_session_run_status_fields, sk)) or {}
             db_st = str(row.get("run_status") or row.get("runStatus") or "idle").strip().lower()
             if is_user_stop_terminal_status(db_st):
                 logger.info(

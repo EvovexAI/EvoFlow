@@ -156,11 +156,11 @@ async def end_session_turn(
 
     if not tid:
         try:
-            from evoflow.persistence.session_repositories import get_session_row_for_ui
+            from evoflow.persistence.session_repositories import get_session_run_status_fields
 
             sk = str(session_key or "").strip()
             if sk:
-                row = get_session_row_for_ui(sk) or {}
+                row = get_session_run_status_fields(sk) or {}
                 tid = str(row.get("thread_id") or row.get("threadId") or "").strip() or None
         except Exception:
             tid = None

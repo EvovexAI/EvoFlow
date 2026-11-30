@@ -12,12 +12,63 @@ session+scenario pair (``ORDER BY id DESC LIMIT 1``).
 from __future__ import annotations
 
 import json
+import os
+import threading
+import time
 from typing import Any
 
 from evoflow.persistence.db import get_db
 from evoflow.timeutil import beijing_now_iso
 
 _TRAJECTORY_TABLE = "evoflow_session_scenario_trajectory"
+
+# Short-TTL cache for tool-field derivation. ``_session_row_to_api`` (detail path)
+# re-derives bindings on every single-row read — several SQLite lookups (+ optional
+# debug prints) that queue on the shared connection and push ``execution_state``
+# past its 4s hard timeout under multi-worker load (GitHub issue #120).
+try:
+    _DERIVE_FIELDS_CACHE_TTL_S = float(os.getenv("EVOFLOW_DERIVE_FIELDS_CACHE_TTL_S", "2") or "2")
+except ValueError:
+    _DERIVE_FIELDS_CACHE_TTL_S = 2.0
+_DERIVE_FIELDS_CACHE_TTL_S = max(0.0, min(30.0, _DERIVE_FIELDS_CACHE_TTL_S))
+_DERIVE_FIELDS_CACHE: dict[tuple[str, str], tuple[float, dict[str, list[str]]]] = {}
+_DERIVE_FIELDS_CACHE_LOCK = threading.Lock()
+_DERIVE_FIELDS_CACHE_MAX = 256
+
+
+def invalidate_derive_tool_fields_cache(session_key: str | None = None) -> None:
+    """Drop cached derive results (call after binding / snapshot writes)."""
+    sk = str(session_key or "").strip()
+    with _DERIVE_FIELDS_CACHE_LOCK:
+        if not sk:
+            _DERIVE_FIELDS_CACHE.clear()
+            return
+        doomed = [k for k in _DERIVE_FIELDS_CACHE if k[0] == sk]
+        for k in doomed:
+            _DERIVE_FIELDS_CACHE.pop(k, None)
+
+
+def _seed_derive_tool_fields_cache(
+    session_key: str,
+    mode: str,
+    derived: dict[str, list[str]],
+) -> None:
+    """Store a just-computed derive result (avoids an immediate re-derive miss)."""
+    if _DERIVE_FIELDS_CACHE_TTL_S <= 0:
+        return
+    from evoflow.agents.lead_agent.intent_tool_profile import normalize_session_mode
+
+    sk = str(session_key or "").strip()
+    if not sk:
+        return
+    key = (sk, normalize_session_mode(mode))
+    stored = {k: list(v) for k, v in derived.items()}
+    with _DERIVE_FIELDS_CACHE_LOCK:
+        if len(_DERIVE_FIELDS_CACHE) >= _DERIVE_FIELDS_CACHE_MAX:
+            ordered = sorted(_DERIVE_FIELDS_CACHE.items(), key=lambda kv: kv[1][0])
+            for old_key, _ in ordered[: max(1, _DERIVE_FIELDS_CACHE_MAX // 4)]:
+                _DERIVE_FIELDS_CACHE.pop(old_key, None)
+        _DERIVE_FIELDS_CACHE[key] = (time.monotonic(), stored)
 
 
 def _ensure_binding_schema() -> None:
@@ -221,6 +272,7 @@ def upsert_scenario_binding(
         ),
     )
     get_db().commit()
+    invalidate_derive_tool_fields_cache(sk)
     return {"eager_tools": eager, "loaded_deferred": deferred}
 
 
@@ -261,6 +313,7 @@ def delete_bindings_for_session(session_key: str) -> None:
         (sk,),
     )
     conn.commit()
+    invalidate_derive_tool_fields_cache(sk)
 
 
 def _derive_tool_fields_for_mode(session_key: str, mode: str) -> dict[str, list[str]]:
@@ -296,6 +349,38 @@ def _derive_tool_fields_for_mode(session_key: str, mode: str) -> dict[str, list[
     }
 
 
+def _cached_derive_tool_fields_for_mode(session_key: str, mode: str) -> dict[str, list[str]]:
+    """Return derived tool fields, reusing a short-TTL in-process cache.
+
+    TTL 0 disables caching (always compute). Cache values are shallow-copied so
+    callers cannot mutate the stored lists.
+    """
+    from evoflow.agents.lead_agent.intent_tool_profile import normalize_session_mode
+
+    sk = str(session_key or "").strip()
+    m = normalize_session_mode(mode)
+    if not sk or _DERIVE_FIELDS_CACHE_TTL_S <= 0:
+        return _derive_tool_fields_for_mode(sk, m)
+
+    key = (sk, m)
+    now = time.monotonic()
+    with _DERIVE_FIELDS_CACHE_LOCK:
+        hit = _DERIVE_FIELDS_CACHE.get(key)
+        if hit is not None and (now - hit[0]) < _DERIVE_FIELDS_CACHE_TTL_S:
+            return {k: list(v) for k, v in hit[1].items()}
+
+    derived = _derive_tool_fields_for_mode(sk, m)
+    stored = {k: list(v) for k, v in derived.items()}
+    with _DERIVE_FIELDS_CACHE_LOCK:
+        if len(_DERIVE_FIELDS_CACHE) >= _DERIVE_FIELDS_CACHE_MAX:
+            # Drop oldest ~25% by timestamp (cheap enough at this size).
+            ordered = sorted(_DERIVE_FIELDS_CACHE.items(), key=lambda kv: kv[1][0])
+            for old_key, _ in ordered[: max(1, _DERIVE_FIELDS_CACHE_MAX // 4)]:
+                _DERIVE_FIELDS_CACHE.pop(old_key, None)
+        _DERIVE_FIELDS_CACHE[key] = (now, stored)
+    return {k: list(v) for k, v in stored.items()}
+
+
 def sync_chat_session_tool_snapshot(
     session_key: str,
     *,
@@ -309,6 +394,8 @@ def sync_chat_session_tool_snapshot(
     mode = str(current_mode or "ask").strip().lower()
     if not sk:
         return {}
+    # Fresh derive on write, then seed the short-TTL cache so subsequent UI
+    # reads do not immediately re-hit SQLite for the same (session, mode).
     derived = _derive_tool_fields_for_mode(sk, mode)
     active = _normalize_tool_names(active_tools if active_tools is not None else derived["active_tools"])
     pending = _normalize_tool_names(pending_tools if pending_tools is not None else derived["pending_tools"])
@@ -321,6 +408,8 @@ def sync_chat_session_tool_snapshot(
         (_dump_names(active), _dump_names(pending), mode, sk),
     )
     get_db().commit()
+    invalidate_derive_tool_fields_cache(sk)
+    _seed_derive_tool_fields_cache(sk, mode, derived)
     return {
         "session_key": sk,
         "current_mode": mode,
@@ -354,9 +443,9 @@ def get_chat_session_tool_snapshot(session_key: str) -> dict[str, Any] | None:
     if not row:
         return None
     mode = str(row[0] or "ask").strip().lower() or "ask"
-    # Columns are a write-through cache; always re-derive so a stale main-mode
+    # Columns are a write-through cache; re-derive (cached) so a stale main-mode
     # snapshot cannot outrank the session's current agent allowlist.
-    derived = _derive_tool_fields_for_mode(sk, mode)
+    derived = _cached_derive_tool_fields_for_mode(sk, mode)
     return {
         "session_key": sk,
         "current_mode": mode,

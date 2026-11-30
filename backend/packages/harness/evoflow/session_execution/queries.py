@@ -230,9 +230,33 @@ def _load_execution_state_db(session_key: str) -> dict[str, Any]:
     return {"key": key, "db_row": db_row, "db_path": db_path, "child_works": child_works}
 
 
-def _degraded_execution_state(session_key: str, *, reason: str) -> dict[str, Any]:
-    """Soft fail for FE polls — never leave the request hanging for minutes."""
+def _degraded_execution_state(
+    session_key: str,
+    *,
+    reason: str,
+    db_row: dict[str, str | None] | None = None,
+) -> dict[str, Any]:
+    """Soft fail for FE polls — never leave the request hanging for minutes.
+
+    When ``db_row`` is available (cheap fallback after a full-path timeout),
+    preserve run_status / executing so a SQLite lock storm does not look like
+    an idle session — false idle drops FE heartbeats and lets the zombie
+    sweeper cancel healthy workers (issue #120).
+    """
     key = str(session_key or "").strip()
+    thread_id = None
+    run_id = None
+    run_status_raw = ""
+    turn_started = None
+    turn_ended = None
+    if db_row:
+        thread_id = db_row.get("thread_id")
+        run_id = db_row.get("current_run_id")
+        run_status_raw = str(db_row.get("run_status") or "").strip().lower()
+        turn_started = db_row.get("current_turn_started_at")
+        turn_ended = db_row.get("current_turn_ended_at")
+    executing = derive_executing(run_status=run_status_raw) if run_status_raw else False
+    phase = derive_execution_phase(run_status_raw) if run_status_raw else "idle"
     return {
         "ok": False,
         "degraded": True,
@@ -240,20 +264,20 @@ def _degraded_execution_state(session_key: str, *, reason: str) -> dict[str, Any
         "schemaVersion": EXECUTION_STATE_SCHEMA_VERSION,
         "dbPath": "",
         "sessionKey": key,
-        "threadId": None,
-        "runId": None,
-        "runStatus": "",
-        "runStatusRaw": "",
-        "currentTurnStartedAt": None,
-        "currentTurnEndedAt": None,
-        "phase": "idle",
-        "executing": False,
-        "stopAllowed": False,
-        "attachRecommended": False,
+        "threadId": thread_id,
+        "runId": run_id,
+        "runStatus": run_status_raw,
+        "runStatusRaw": run_status_raw,
+        "currentTurnStartedAt": turn_started,
+        "currentTurnEndedAt": turn_ended,
+        "phase": phase,
+        "executing": executing,
+        "stopAllowed": executing,
+        "attachRecommended": bool(thread_id and executing),
         "streamResumeRecommended": False,
         "goalActive": False,
         "awaitingToolApproval": False,
-        "langgraphActive": False,
+        "langgraphActive": executing,
         "gatewayStreamActive": False,
         "snapshotAvailable": False,
         "latestPartialText": "",
@@ -358,7 +382,12 @@ async def _build_session_execution_state_inner(session_key: str) -> dict[str, An
 
 
 async def build_session_execution_state(session_key: str) -> dict[str, Any]:
-    """Public entry: hard-timeout wrapper around the SQLite + heal path."""
+    """Public entry: hard-timeout wrapper around the SQLite + heal path.
+
+    Timeout is configurable via ``EVOFLOW_EXECUTION_STATE_TIMEOUT_S`` (1–30s,
+    default 4). On timeout, try one cheap run-row read before claiming idle so
+    lock contention does not cascade into zombie cancels (issue #120).
+    """
     try:
         return await asyncio.wait_for(
             _build_session_execution_state_inner(session_key),
@@ -370,6 +399,21 @@ async def build_session_execution_state(session_key: str) -> dict[str, Any]:
             _EXECUTION_STATE_TIMEOUT_S,
             str(session_key or "")[:80],
         )
-        return _degraded_execution_state(session_key, reason="timeout")
+        fallback_row: dict[str, str | None] | None = None
+        try:
+            # Single-table SELECT only — no child_works / heal / tool derive.
+            fallback_row = await asyncio.wait_for(
+                _run_db(_read_chat_session_run_row, str(session_key or "").strip()),
+                timeout=min(1.0, max(0.25, _EXECUTION_STATE_TIMEOUT_S * 0.25)),
+            )
+        except Exception:
+            logger.debug(
+                "execution_state timeout fallback read failed session=%s",
+                str(session_key or "")[:80],
+                exc_info=True,
+            )
+        return _degraded_execution_state(
+            session_key, reason="timeout", db_row=fallback_row
+        )
     except asyncio.CancelledError:
         raise

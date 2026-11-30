@@ -391,12 +391,17 @@ def _session_row_to_api(
     pending_tools = stored_pending
     # Prefer live agent∩mode derivation so UI/DB readers never trust a stale
     # main-mode snapshot after an in-session role switch — but never on list.
+    # Use the short-TTL cache: uncached derive does 4–5 SQLite lookups per row
+    # and under multi-worker polls wedges the shared connection past the
+    # execution_state 4s timeout (issue #120).
     if not for_list:
         try:
-            from evoflow.persistence.session_tool_binding_repositories import _derive_tool_fields_for_mode
+            from evoflow.persistence.session_tool_binding_repositories import (
+                _cached_derive_tool_fields_for_mode,
+            )
 
             mode = str(d.get("session_mode") or "agent").strip().lower() or "agent"
-            derived = _derive_tool_fields_for_mode(sk, mode) if sk else {}
+            derived = _cached_derive_tool_fields_for_mode(sk, mode) if sk else {}
             if derived:
                 # Do not use ``or`` — empty pending [] is valid for narrow allowlists.
                 active_tools = list(derived.get("active_tools", stored_active))
@@ -459,7 +464,8 @@ def _session_row_to_api(
 
 
 def _session_row_to_map_entry(d: dict[str, Any]) -> dict[str, Any]:
-    api = _session_row_to_api(d)
+    # Map entries never expose tool bindings — skip derive / policy walks.
+    api = _session_row_to_api(d, for_list=True)
     return {
         "threadId": api["threadId"],
         "title": api["title"],
@@ -467,6 +473,52 @@ def _session_row_to_map_entry(d: dict[str, Any]) -> dict[str, Any]:
         "updatedAt": api["updatedAt"],
         "messageCount": api["messageCount"],
         "context": api["context"],
+    }
+
+
+def get_session_run_status_fields(session_key: str) -> dict[str, Any] | None:
+    """Cheap run-status / thread_id read for reconcile & heal paths.
+
+    Callers that only need ``run_status`` / ``current_run_id`` / ``thread_id``
+    must not go through :func:`get_session_row_for_ui` — that re-derives tool
+    bindings and contends with ``execution_state`` on the shared SQLite lock.
+    """
+    sk = str(session_key or "").strip()
+    if not sk:
+        return None
+    row = (
+        get_db()
+        .execute(
+            """
+            SELECT thread_id, run_status, current_run_id,
+                   current_turn_started_at, current_turn_ended_at, updated_at
+            FROM evoflow_chat_sessions
+            WHERE session_key = ? AND is_deleted = 0
+            """,
+            (sk,),
+        )
+        .fetchone()
+    )
+    if not row:
+        return None
+    from evoflow.persistence.session_run_state import normalize_run_status
+
+    tid = str(row[0] or "").strip() or None
+    status = normalize_run_status(str(row[1] or ""))
+    rid = str(row[2] or "").strip() or None
+    return {
+        "threadId": tid,
+        "thread_id": tid,
+        "runStatus": status,
+        "run_status": status,
+        "currentRunId": rid,
+        "current_run_id": rid,
+        "currentTurnStartedAt": str(row[3] or "").strip() or None,
+        "current_turn_started_at": str(row[3] or "").strip() or None,
+        "currentTurnEndedAt": str(row[4] or "").strip() or None,
+        "current_turn_ended_at": str(row[4] or "").strip() or None,
+        "updatedAt": iso_z_to_ms(row[5]),
+        "updated_at": str(row[5] or "").strip() or None,
     }
 
 

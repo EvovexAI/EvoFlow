@@ -183,9 +183,9 @@ def patch_session_current_run_id(
     tid = str(thread_id or "").strip() or None
     if not tid:
         try:
-            from evoflow.persistence.session_repositories import get_session_row_for_ui
+            from evoflow.persistence.session_repositories import get_session_run_status_fields
 
-            row = get_session_row_for_ui(sk) or {}
+            row = get_session_run_status_fields(sk) or {}
             tid = str(row.get("thread_id") or row.get("threadId") or "").strip() or None
         except Exception:
             tid = None
