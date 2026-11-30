@@ -104,6 +104,33 @@ describe('V4 turn fold: ZCode-style one visible closing text per segment', () =>
     expect(visible?.kind === 'assistantText' && visible.row.text).toBe('最终答复')
   })
 
+  it('结束后：正文后晚到的工具/思考收进 history，并排在结论前（侧栏错乱）', () => {
+    // soft catchup/remint 偶发：最终答复先落盘，思考/终端 rowId 更大排在后面
+    const orderedRows: ConversationRow[] = [
+      textRow(10, '最终核对结果：判断成立', 'complete'),
+      toolRow(11, 'think-1'),
+      toolRow(12, 'bash-1'),
+    ]
+    const [segment] = buildConversationTurnWorkSegments({
+      key: 'turn-1',
+      orderedRows,
+      assistantTailRows: [],
+      isRunning: false,
+      isLastTurn: true,
+      isInterrupted: false,
+      forceOpenHistory: false,
+      timelineOnly: false,
+    })
+    expect(segment).toBeTruthy()
+    expect(segment!.assistantFollowingRows.map((r) => r.rowId)).toEqual([])
+    expect(segment!.assistantHistoryRows.map((r) => r.rowId)).toEqual([11, 12])
+    const kinds = segment!.flowItems.map((item) => item.kind)
+    expect(kinds[0]).toBe('assistantHistory')
+    expect(kinds[1]).toBe('assistantText')
+    const visible = segment!.flowItems.find((item) => item.kind === 'assistantText')
+    expect(visible?.kind === 'assistantText' && visible.row.text).toBe('最终核对结果：判断成立')
+  })
+
   it('运行中优先跟流式正文（即使后面已有 complete），避免先流出的字闪没', () => {
     const orderedRows: ConversationRow[] = [
       textRow(1, '正在流', 'streaming'),

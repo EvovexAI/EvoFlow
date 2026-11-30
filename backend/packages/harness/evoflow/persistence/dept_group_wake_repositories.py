@@ -11,7 +11,8 @@
 - 执行到一半的流式中断 → 该轮正文只剩半句，无法续跑；
 - 没有任何持久记录，事后无法回答「这条消息到底叫醒了谁、为什么没回」。
 
-落库后，页面重开可以从表里恢复未完成任务，进程崩溃也能靠心跳超时回收。
+落库后可审计「叫醒了谁、卡在哪」；心跳超时的 running 落成 failed 解开队头。
+**不再**在页面重开时自动续跑——那会导致每次打开客户端莫名点名员工。
 
 ## 三条判据（都是踩过坑才写下的）
 
@@ -235,9 +236,10 @@ def is_alive(job: dict[str, Any] | None, *, stale_after_s: int = DEFAULT_STALE_A
 def reclaim_stale_running(
     *, stale_after_s: int = DEFAULT_STALE_AFTER_S, limit: int = 200
 ) -> int:
-    """把心跳超时的 running 行退回 queued（可重跑），返回回收条数。
+    """把心跳超时的 running 行落成 failed（解开队头，**不**退回 queued）。
 
-    这是崩溃恢复的唯一入口：进程死了没人来改状态，只能靠这条把队头解开。
+    旧行为退回 queued 再被前端挂载恢复 → 每次打开客户端自动点名员工。
+    产品上用户点停/关客户端后不应复活点名；队头堵死只要终态即可解开。
     """
     from evoflow.persistence.db import get_db
 
@@ -257,12 +259,12 @@ def reclaim_stale_running(
             "UPDATE evoflow_dept_group_wake_jobs "
             "SET status = ?, error = ?, owner = '', heartbeat_at = '', updated_at = ? "
             "WHERE job_id = ? AND status = ?",
-            (STATUS_QUEUED, "心跳超时回收", ts, job["job_id"], STATUS_RUNNING),
+            (STATUS_FAILED, "心跳超时作废（不自动续跑）", ts, job["job_id"], STATUS_RUNNING),
         )
         reclaimed += 1
     if reclaimed:
         conn.commit()
-        logger.info("dept wake: reclaimed %d stale running job(s)", reclaimed)
+        logger.info("dept wake: failed %d stale running job(s)", reclaimed)
     return reclaimed
 
 

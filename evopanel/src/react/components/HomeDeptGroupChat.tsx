@@ -61,9 +61,8 @@ import {
   headCatcherNestDepth,
   shouldAutoNestWake,
 } from '../lib/dept-group-nest-policy.js'
-// 【self-evolution-bot · 2026-11-20 · 第88轮 · 模型:deepseek-v4.1-flash-1017】
-// 叫醒队列旁路持久化：刷新/断线/崩溃后仍能捡回未完成任务。
-// 旁路=失败静默，编排语义仍在前端 DeptGroupWakeQueue 内，不改变现有行为。
+// 叫醒队列旁路持久化：审计 + 打断落终态；冷启动只作废残留，不自动续跑。
+// 旁路=失败静默，编排语义仍在前端 DeptGroupWakeQueue 内。
 import { DeptGroupWakePersist } from '../lib/dept-group-wake-persist.js'
 import {
   mergeWakeJobSnapshots,
@@ -178,6 +177,22 @@ function streamingToolLiveLine(msg: { liveTool?: string }): string {
   const tool = oneLineLiveTool(msg.liveTool)
   if (!tool || /^回复中/.test(tool) || /^正在输出/.test(tool)) return ''
   return tool
+}
+
+/**
+ * 空「回复中」占位：无正文、无真实工具行。
+ * 主群顶部「本轮待回复」已标谁在回；时间线再画一条会叠两层名字，
+ * 且占位 ts 早于 channels.send 正文时，会排在真发言上面（顺序错乱）。
+ */
+function isEmptyLivePlaceholder(msg: {
+  kind?: string
+  streaming?: boolean
+  text?: string
+  liveTool?: string
+}): boolean {
+  if (msg.kind !== 'agent' || !msg.streaming) return false
+  if (String(msg.text || '').trim()) return false
+  return !streamingToolLiveLine(msg)
 }
 
 function looksLikeAgentCode(name: string, code = ''): boolean {
@@ -782,6 +797,7 @@ export function HomeDeptGroupChat({
   const msgsRef = useRef<GroupChatMsg[]>([])
   const aliveRef = useRef(true)
   const wakeQueueRef = useRef<DeptGroupWakeQueue | null>(null)
+  const persistWakeRef = useRef<DeptGroupWakePersist | null>(null)
   const bubbleByJobRef = useRef(new Map<string, string>())
   const threadReqRef = useRef(0)
   const [wakeJobs, setWakeJobs] = useState<WakeJobSnapshot[]>([])
@@ -1984,65 +2000,41 @@ export function HomeDeptGroupChat({
       },
     })
     wakeQueueRef.current = q
-    // 【self-evolution-bot · 2026-11-20 · 第88轮 · 模型:deepseek-v4.1-flash-1017】
-    // 恢复上次未完成的任务（刷新/断线/崩溃后）。三条纪律：
-    // 1) 必须走后端 claim，不能直接重排——否则每开一次页面就重跑一轮（重复回复+计费）；
-    // 2) 整个恢复是 best-effort，后端未升级/不可用时什么都不做，行为退化成今天；
-    // 3) 只恢复 queued（已终态的不该再跑）。
-    let restoreCancelled = false
+    persistWakeRef.current = persistWake
+    // 冷启动 / 重挂：只作废旁路残留，绝不 claim+enqueue。
+    // 旧逻辑把心跳超时回收的 running→queued 再自动重跑，表现为
+    // 「每次打开客户端就莫名其妙给某人发消息、对方开始干活」。
+    // 用户点停/关客户端后不应在下次打开时复活点名。
+    let abandonCancelled = false
     void (async () => {
       try {
         const pending = await persistWake.loadPending(dept.id)
-        if (restoreCancelled || !pending.length) return
+        if (abandonCancelled || !pending.length) return
         const seenAgents = new Set<string>()
         for (const p of pending) {
-          if (restoreCancelled) return
-          // 同一个人只恢复一条（后端本来就按人串行，多取无益）
-          if (seenAgents.has(p.agent_code)) continue
-          seenAgents.add(p.agent_code)
-          const claimed = await persistWake.claim(dept.id, p.agent_code, 'evopanel')
-          if (!claimed || restoreCancelled) continue
-          const person = membersRef.current.find((m) => m.agent_code === claimed.agent_code)
-          if (!person) {
-            // 成员已不在本部门：任务作废，别让它永远卡在 queued
-            void persistWake.recordStatus({
-              jobId: claimed.job_id,
-              status: 'failed',
-              error: '成员已不在本部门，恢复时作废',
-            })
-            continue
-          }
-          try {
-            // 必须复用 claim 的 job_id。mint 新 id 会让认领行永远卡在 running，
-            // 心跳超时回收后每次切进群聊又重跑一遍（用户感知：自动给某人发消息）。
-            await q.enqueue({
-              id: claimed.job_id,
-              agentCode: person.agent_code,
-              roleName: person.role_name || claimed.role_name,
-              goal: claimed.goal,
-              depth: claimed.depth,
-              fromAgentName: claimed.from_agent_name || undefined,
-              stewardMode: claimed.steward_mode,
-              sourceMsgId: claimed.source_msg_id || undefined,
-              chainKey: claimed.chain_key || undefined,
-            })
-          } catch (err) {
-            console.warn('[dept-group] restore enqueue failed', claimed.job_id, err)
-            void persistWake.recordStatus({
-              jobId: claimed.job_id,
-              status: 'failed',
-              error: `恢复入队失败：${String((err as { message?: string })?.message || err || '失败')}`,
-            })
-          }
+          if (abandonCancelled) return
+          const code = String(p.agent_code || '').trim()
+          if (!code || seenAgents.has(code)) continue
+          seenAgents.add(code)
+          // 先 claim 再 failed：占住队头，避免并发标签页又领走重跑
+          const claimed = await persistWake.claim(dept.id, code, 'evopanel-abandon')
+          const jobId = String(claimed?.job_id || p.job_id || '').trim()
+          if (!jobId) continue
+          void persistWake.recordStatus({
+            jobId,
+            status: 'failed',
+            error: '客户端打开，未自动续跑',
+          })
         }
       } catch (err) {
-        console.warn('[dept-group] wake restore failed', err)
+        console.warn('[dept-group] wake abandon-on-open failed', err)
       }
     })()
     return () => {
-      restoreCancelled = true
+      abandonCancelled = true
       q.dispose()
       if (wakeQueueRef.current === q) wakeQueueRef.current = null
+      if (persistWakeRef.current === persistWake) persistWakeRef.current = null
     }
     // 只跟部门 id：persistMsg/name 变化不得重建队列，否则进行中点名会被 dispose→「已取消」
   }, [dept.id])
@@ -2084,6 +2076,18 @@ export function HomeDeptGroupChat({
       if (!code) return
       const q = wakeQueueRef.current
       const ids = q?.cancelAgent(code, '已打断') || []
+      // running 轮次要等 execute 收尾才变 failed；先旁路落 failed，
+      // 避免关客户端后心跳超时再被当成「可恢复」任务。
+      const persist = persistWakeRef.current
+      if (persist && ids.length) {
+        for (const jobId of ids) {
+          void persist.recordStatus({
+            jobId,
+            status: 'failed',
+            error: '已打断',
+          })
+        }
+      }
       const sk = workSessionKeyForSpeaker(dept.id, code)
       if (sk) {
         try {
@@ -2726,7 +2730,9 @@ export function HomeDeptGroupChat({
                       busy={j.status === 'running'}
                     />
                     <span className="dept-im__wake-rail-who">{j.roleName || j.agentCode}</span>
-                    <span className="dept-im__wake-rail-st">回复中</span>
+                    <span className="dept-im__wake-rail-st">
+                      {j.status === 'queued' ? '排队中' : '回复中'}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -2763,7 +2769,9 @@ export function HomeDeptGroupChat({
               .filter(
                 (msg) =>
                   !(isMain && isNoiseSystemMsg(msg)) &&
-                  String(msg.text || '').trim() !== '（已打断）',
+                  String(msg.text || '').trim() !== '（已打断）' &&
+                  // 主群：空「回复中」交给顶部轨；有正文/工具行再进时间线
+                  !(isMain && isEmptyLivePlaceholder(msg)),
               )
               .flatMap((msg, idx, list) => {
                 const speakerName = resolveMsgAgentName(msg, roster)

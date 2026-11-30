@@ -91,6 +91,44 @@ function isAssistantWorkRow(row: ConversationRow): row is AssistantWorkRow {
   return row.kind !== "turnHeader" && row.kind !== "userInput";
 }
 
+/**
+ * 终态：把「可见正文之后」的非正文 row（思考/终端等）抽到正文前。
+ *
+ * soft catchup / remint 偶发把工具行排到结论后面，侧栏就会出现
+ * 「已处理 → 最终答复 → 思考/终端」的错乱顺序。运行中保留 following，避免长轮闪动。
+ */
+function reorderSettledStrayWorkBeforeVisibleText(options: {
+  orderedRows: readonly ConversationRow[];
+  visibleAssistantTextRow?: AssistantTextRow;
+  pullRowIds: ReadonlySet<number>;
+}): ConversationRow[] {
+  const visibleId = options.visibleAssistantTextRow?.rowId;
+  if (visibleId == null || options.pullRowIds.size === 0) {
+    return [...options.orderedRows];
+  }
+  const head: ConversationRow[] = [];
+  const pulled: ConversationRow[] = [];
+  const rest: ConversationRow[] = [];
+  let pastVisible = false;
+  for (const row of options.orderedRows) {
+    if (isAssistantTextRow(row) && row.rowId === visibleId) {
+      pastVisible = true;
+      rest.push(row);
+      continue;
+    }
+    if (!pastVisible) {
+      head.push(row);
+      continue;
+    }
+    if (isAssistantWorkRow(row) && options.pullRowIds.has(row.rowId)) {
+      pulled.push(row);
+      continue;
+    }
+    rest.push(row);
+  }
+  return [...head, ...pulled, ...rest];
+}
+
 function splitVisualWorkSegments(rows: readonly ConversationRow[]): DraftVisualWorkSegment[] {
   const segments: DraftVisualWorkSegment[] = [];
   let current: DraftVisualWorkSegment = { orderedRows: [] };
@@ -199,13 +237,33 @@ export function buildConversationTurnWorkSegments(options: {
     const visibleAssistantIndex = visibleAssistantTextRow
       ? segmentFlowRows.findIndex((row) => row.rowId === visibleAssistantTextRow.rowId)
       : -1;
-    const segmentHistoryRows = options.timelineOnly
+    let segmentHistoryRows = options.timelineOnly
       ? []
       : visibleAssistantIndex < 0
         ? segmentFlowRows
         : segmentFlowRows.slice(0, visibleAssistantIndex);
-    const segmentFollowingRows =
+    let segmentFollowingRows =
       visibleAssistantIndex < 0 ? [] : segmentFlowRows.slice(visibleAssistantIndex + 1);
+    // 终态：正文后的思考/工具收进 history，避免侧栏「结论在上、终端在下」
+    if (!segmentRunning && !options.timelineOnly && segmentFollowingRows.length > 0) {
+      const strayAfter = segmentFollowingRows.filter((row) => !isAssistantTextRow(row));
+      if (strayAfter.length > 0) {
+        segmentHistoryRows = [...segmentHistoryRows, ...strayAfter];
+        segmentFollowingRows = segmentFollowingRows.filter(isAssistantTextRow);
+      }
+    }
+    const orderedRowsForFlow =
+      !segmentRunning && !options.timelineOnly && visibleAssistantTextRow
+        ? reorderSettledStrayWorkBeforeVisibleText({
+            orderedRows: segment.orderedRows,
+            visibleAssistantTextRow,
+            pullRowIds: new Set(
+              segmentHistoryRows
+                .filter((row) => !isAssistantTextRow(row))
+                .map((row) => row.rowId),
+            ),
+          })
+        : segment.orderedRows;
     const segmentUserStartedAt = segment.orderedRows.find(isUserInputRow)?.createdAt;
     const segmentDurationMs = resolveSegmentDurationMs({
       header: options.header,
@@ -229,7 +287,7 @@ export function buildConversationTurnWorkSegments(options: {
         ? options.key
         : `${options.key}:guide:${segment.triggerRow?.entityId ?? segment.triggerRow?.rowId ?? segmentIndex}`;
     const flowItems = buildConversationFlowItems({
-      orderedRows: segment.orderedRows,
+      orderedRows: orderedRowsForFlow,
       assistantHistoryRows: segmentHistoryRows,
       assistantFollowingRows: segmentFollowingRows,
       assistantTailRows: segmentTailRows,

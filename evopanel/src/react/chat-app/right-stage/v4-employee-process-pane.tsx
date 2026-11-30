@@ -89,9 +89,9 @@ const V4_CATCHUP_SOFT_MS = POLL_ACTIVE_MS
 const SETTLE_DELAY_MS = 2500
 /**
  * 派发/唤醒常先开右栏、会话行稍后才入库。若首轮 meta 误绑旧「done」会话会立刻停刷。
- * 打开后宽限内即使看起来已结束也继续轮询，好换到真正在跑的 thread。
+ * 打开后 30s 宽限内即使看起来已结束也继续轮询，好换到真正在跑的 thread。
  */
-const OPEN_GRACE_MS = 45_000
+const OPEN_GRACE_MS = 30_000
 
 const RUNNING = new Set(['running', 'busy', 'active', 'in_progress', 'queued', 'pending'])
 

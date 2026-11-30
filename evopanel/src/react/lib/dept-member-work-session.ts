@@ -334,9 +334,11 @@ export async function runDeptMemberWorkTurn(
     hints.push({
       kind: 'behavior',
       text:
-        '把该你说的说完即可。打招呼/报到不要再 @ 同事或小V；'
+        '本会话是本部门群聊的多轮 sticky：用户或同事再 @ 你是在接着聊，不是换场。'
+        + '先承接本会话上文与已交付内容，不要当成新开的独立对话。'
+        + '把该你说的说完即可。打招呼/报到不要再 @ 同事或小V；'
         + '只有本轮明确要推进的新活才 @，且不要重复点名已经出过面的人。'
-        + '同群说话优先正文 @；若用 employees.chat_send 会进对方群聊会话（不是 1:1 私聊）。'
+        + '同群说话优先正文 @；若用 employees.chat_send 会进对方同一条群聊 sticky（不是 1:1 私聊）。'
         + '禁止再用 dispatch / wake 开私有值班轮。'
         + '对用户说话用岗位名，不要写 agent_code / 内部编码。',
     })

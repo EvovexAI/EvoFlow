@@ -214,11 +214,11 @@ export class DeptGroupWakePersist {
   }
 
   /**
-   * 取回未完成任务（刷新/重开后恢复）。
+   * 取回未完成任务（queued / 尚存活的 running）。
    *
-   * 后端会在读路径顺手把心跳超时的 running 退回 queued，
-   * 所以这里拿到的 `queued` 可能是「进程崩溃后被回收」的，
-   * 恢复时要照常重排——不重排就等于永远不跑。
+   * 后端读路径会把心跳超时的 running 落成 failed（不解回 queued）。
+   * 前端挂载时只应用来**作废**残留，不要再自动 claim+enqueue，
+   * 否则每次打开客户端都会再点名一次。
    */
   async loadPending(deptId: string): Promise<PersistedWakeJob[]> {
     if (!this.enabled) return []

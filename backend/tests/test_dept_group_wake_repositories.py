@@ -121,11 +121,15 @@ class DeptGroupWakeRepoTest(unittest.TestCase):
         from evoflow.persistence.dept_group_wake_repositories import reclaim_stale_running
 
         n = reclaim_stale_running()
-        self.assertEqual(n, 1, "心跳超时的 running 必须被退回 queued")
+        self.assertEqual(n, 1, "心跳超时的 running 必须落成 failed 解开队头")
 
-        # 回收后能继续领到下一条（j1 已退回队列且更老，所以先领 j1）
+        from evoflow.persistence.dept_group_wake_repositories import get_wake_job
+
+        self.assertEqual(get_wake_job("j1")["status"], "failed")
+        # 回收后应能领到下一条（j1 已终态，不再堵队头）
         nxt = claim_next(dept_id="d1", agent_code="a", owner="pod-2")
         self.assertIsNotNone(nxt, "回收后队头必须解开")
+        self.assertEqual(nxt["job_id"], "j2")
 
     # ── 5. 心跳续期能阻止回收 ──────────────────────────────────────────
     def test_heartbeat_keeps_job_alive(self) -> None:

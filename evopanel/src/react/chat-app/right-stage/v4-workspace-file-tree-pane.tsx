@@ -181,6 +181,9 @@ export function V4WorkspaceFileTreePane(props: {
                   // 对话点目录：用 revealPath 展开祖先+自身并滚动选中；不要只靠 activePreviewPath（那是文件预览定位）
                   revealPath={activePreviewPath ?? undefined}
                   activePreviewPath={activePreviewPath ?? undefined}
+                  // 已挂 createEvoflowLocalRevealPlatform：本机路径可「在资源管理器中打开」
+                  // （默认 false 时顶栏「更多」与行右键该项会一直 disabled）
+                  canOpenLocalFileManager
                   onClose={onClose}
                   onOpenPreview={(source) => onOpenCodeViewer?.(source)}
                 />

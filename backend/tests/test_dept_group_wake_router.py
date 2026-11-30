@@ -152,8 +152,11 @@ class DeptGroupWakeRouterTest(unittest.TestCase):
         self.assertEqual(
             data["reclaimed"], 1, "读路径必须回收心跳超时的 running，否则刷新后队头仍堵死"
         )
-        self.assertEqual(len(data["jobs"]), 1)
-        self.assertEqual(data["jobs"][0]["status"], "queued")
+        # 作废为 failed，不再以 queued 形式出现在 pending（避免打开客户端自动续跑）
+        self.assertEqual(len(data["jobs"]), 0)
+        from evoflow.persistence.dept_group_wake_repositories import get_wake_job
+
+        self.assertEqual(get_wake_job("wake-a-1-1000")["status"], "failed")
 
     # ── 5. 心跳续期 ──────────────────────────────────────────────────
     def test_heartbeat_route(self) -> None:
@@ -198,8 +201,14 @@ class DeptGroupWakeRouterTest(unittest.TestCase):
             "同一任务不能被两个标签页各跑一遍（会重复回复+重复计费）",
         )
 
-    def test_claim_recovers_after_crash(self) -> None:
+    def test_claim_abandons_stale_after_crash(self) -> None:
+        """心跳超时后作废，不退回 queued 再被自动续跑。
+
+        旧语义是崩溃恢复可 claim 重跑；产品上会导致「每次打开客户端
+        莫名其妙给某人发消息」。现在 reclaim → failed，队头解开且不复活。
+        """
         from evoflow.persistence.db import get_db
+        from evoflow.persistence.dept_group_wake_repositories import get_wake_job
 
         self._enqueue()
         self.client.post(
@@ -218,9 +227,11 @@ class DeptGroupWakeRouterTest(unittest.TestCase):
             json={"dept_id": "d1", "agent_code": "a", "owner": "new-tab"},
         )
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertIsNotNone(
-            r.json()["job"], "崩溃后重开页面必须能把任务捡回来，否则用户永远等不到回复"
+        self.assertIsNone(
+            r.json()["job"],
+            "心跳超时任务应作废，不能再被 claim 自动续跑",
         )
+        self.assertEqual(get_wake_job("wake-a-1-1000")["status"], "failed")
 
     def test_claim_nothing_when_empty(self) -> None:
         r = self.client.post(

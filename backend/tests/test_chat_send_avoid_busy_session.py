@@ -104,6 +104,58 @@ def test_explicit_session_key_still_wins_even_if_running():
     assert "ignored_caller_session_key" not in out
 
 
+DEPT_BUSY = "proactive:douyin-analyst:chat:dept-aaaa1111"
+DEPT_IDLE = "proactive:douyin-analyst:chat:dept-bbbb2222"
+
+
+def test_busy_dept_sticky_is_reused_not_minted():
+    """群 sticky 在忙也必须钉回，禁止另开 timestamp 平行对话。
+
+    否则群里「用户 @ 分镜师」与「导演 @ 分镜师」会落到不同会话，
+    两边都像失忆、右栏也不是同一条对话。
+    """
+    with (
+        patch.object(emp.ProactiveRepository, "get_role", return_value=_role()),
+        patch(
+            "evoflow.proactive.chat_session.list_employee_conversation_sessions",
+            return_value=[
+                {"session_key": DEPT_BUSY, "kind": "chat", "run_status": "running"},
+            ],
+        ),
+        patch(
+            "evoflow.proactive.chat_session.proactive_chat_session_key",
+            return_value="proactive:douyin-analyst:chat:SHOULD-NOT-MINT",
+        ) as mint,
+    ):
+        out = emp.chat_send("douyin-analyst", "群里接着问一句")
+
+    mint.assert_not_called()
+    assert out["session_key"] == DEPT_BUSY
+    assert "busy_avoided_session_key" not in out
+
+
+def test_prefers_idle_dept_sticky_over_idle_timestamp_chat():
+    """有空闲群 sticky 时优先续它，不要随便捡一条 timestamp chat。"""
+    with (
+        patch.object(emp.ProactiveRepository, "get_role", return_value=_role()),
+        patch(
+            "evoflow.proactive.chat_session.list_employee_conversation_sessions",
+            return_value=[
+                {"session_key": IDLE, "kind": "chat", "run_status": "idle"},
+                {"session_key": DEPT_IDLE, "kind": "chat", "run_status": "idle"},
+            ],
+        ),
+        patch(
+            "evoflow.proactive.chat_session.proactive_chat_session_key",
+            return_value="proactive:douyin-analyst:chat:SHOULD-NOT-MINT",
+        ) as mint,
+    ):
+        out = emp.chat_send("douyin-analyst", "群里再说一句")
+
+    mint.assert_not_called()
+    assert out["session_key"] == DEPT_IDLE
+
+
 def test_busy_and_idle_both_present_picks_idle():
     """最关键的一条反证：busy 与 idle 并存时，旧代码挑 busy（插进正在跑的回合），
     新代码必须挑 idle。

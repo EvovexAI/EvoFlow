@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.63] - 2026-11-30
+
+相对 **1.3.62**：忙会话避让；部门群唤醒持久化；V4 工作段交错；员工右栏衔接。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.63.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **忙会话避让**：发消息时避开正在忙的会话
+- **部门群唤醒**：持久化与仓库查询更稳
+- **V4 工作段**：运行中文本交错与回合工作段拼接更准
+
+### Changed
+
+- **员工右栏 / 工作区**：进程面板与文件树衔接
+- **部门群 UI**：首页群聊与成员工作会话同步
+
 ## [1.3.62] - 2026-11-29
 
 相对 **1.3.61**：部门群外发与回执镜像；群聊偏好；唤醒队列/转写与首页群聊 UI。

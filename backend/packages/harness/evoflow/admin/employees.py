@@ -2986,20 +2986,52 @@ def chat_send(
             in {"running", "busy", "active", "in_progress"}
             and _employee_owns_session_key(str(c.get("session_key") or ""), code)
         }
-        idle_chat = next(
+
+        def _owned_chat(c: dict[str, Any]) -> bool:
+            return (
+                str(c.get("kind") or "") == "chat"
+                and _employee_owns_session_key(str(c.get("session_key") or ""), code)
+            )
+
+        def _is_dept_sticky(c: dict[str, Any]) -> bool:
+            return ":chat:dept-" in str(c.get("session_key") or "")
+
+        # 部门群 sticky（…:chat:dept-…）必须优先续聊：
+        # 用户/导演在群里多次 @ 同一人，若因 busy 另开 timestamp chat，
+        # 群时间线与右栏会看起来像「不是同一个对话」。
+        idle_dept = next(
             (
                 c
                 for c in convs
-                if str(c.get("kind") or "") == "chat"
-                and _employee_owns_session_key(str(c.get("session_key") or ""), code)
+                if _owned_chat(c)
+                and _is_dept_sticky(c)
                 and str(c.get("session_key") or "").strip() not in busy_keys
             ),
             None,
         )
-        if idle_chat and idle_chat.get("session_key"):
+        any_dept = next(
+            (c for c in convs if _owned_chat(c) and _is_dept_sticky(c)),
+            None,
+        )
+        idle_chat = next(
+            (
+                c
+                for c in convs
+                if _owned_chat(c)
+                and not _is_dept_sticky(c)
+                and str(c.get("session_key") or "").strip() not in busy_keys
+            ),
+            None,
+        )
+        if idle_dept and idle_dept.get("session_key"):
+            sk = str(idle_dept["session_key"]).strip()
+        elif any_dept and any_dept.get("session_key"):
+            # 群 sticky 在忙也钉回去（等同显式 pin），禁止 mint 平行对话
+            sk = str(any_dept["session_key"]).strip()
+        elif idle_chat and idle_chat.get("session_key"):
             sk = str(idle_chat["session_key"]).strip()
         else:
-            # 没有空闲 chat 可继聊（对方正在跑 / 一条都没有）→ 新开一条独立会话。
+            # 没有空闲非群 chat、也没有群 sticky → 新开一条独立会话。
             sk = proactive_chat_session_key(code, utc_now_iso_z())
         # 【self-evolution-bot · 2026-11-22 · 第125轮 · 模型:deepseek-v4.1-flash】
         # 两种情况都要回执「避开了哪条 busy 会话」：
@@ -3007,6 +3039,7 @@ def chat_send(
         #   否则调用方会以为话进了对方正在跑的对话（第112轮「回执虚报 sk」同型）。
         # 判据（本轮自撞）：初版只在「新开」分支写这个字段，于是「改投 idle」时回执沉默，
         #   新补的 busy+idle 并存用例当场 KeyError —— 沉默本身就是缺陷，不是测试写错。
+        # 例外：主动钉回忙碌的群 sticky 不算「避开」——那是续聊，不是换桶。
         if busy_keys and sk not in busy_keys:
             busy_avoided_sk = next(iter(sorted(busy_keys)), "")
 
