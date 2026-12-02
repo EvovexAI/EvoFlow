@@ -1,9 +1,12 @@
 """Middleware to detect and break repetitive tool call loops.
 
 When repetition exceeds thresholds, duplicate tool executions are blocked
-(synthetic ToolMessage) and a HumanMessage hint is injected — the run keeps
-going so the model can change strategy. We do not strip all tool_calls to END
-the graph.
+(synthetic ToolMessage). Soft warns append onto the next real ToolMessage —
+never as a HumanMessage (tool→user role break collapses provider prompt-cache
+to system+tools only; observed ~60% hit with identical message prefix).
+
+The run keeps going so the model can change strategy. We do not strip all
+tool_calls to END the graph.
 """
 
 import hashlib
@@ -22,7 +25,7 @@ except ImportError:
 
 from langchain.agents import AgentState
 from langchain.agents.middleware import AgentMiddleware
-from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages import ToolMessage
 from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.runtime import Runtime
 from langgraph.types import Command
@@ -159,6 +162,15 @@ _ACT_OR_PROGRESS_TOOLS = frozenset(
 )
 _EXPLORE_STREAK_WARN_MSG = "[探索过久] 本轮已连续多次只读探索且未落地修改。若用户要求改代码/修 UI/修 bug：立即 replace/write 或 ask_clarification。若仅调研则收口总结。"
 _EXPLORE_STREAK_BLOCK_MSG = "[探索过久·已拦截] 连续探索未改代码已达上限，本次探索工具未执行。请立即 replace/write，或 ask_clarification，或根据已有结果总结。"
+
+# Soft warns → append to ToolMessage. Hard blocks already surface as synthetic ToolMessage.
+_BLOCK_HINT_MSGS = frozenset(
+    {
+        _BLOCK_MSG,
+        _EXPLORE_BLOCK_MSG,
+        _EXPLORE_STREAK_BLOCK_MSG,
+    }
+)
 
 # Search / discovery — never hard-blocked by explore streak or explore-loop limits.
 _SEARCH_DISCOVERY_TOOLS = frozenset(
@@ -863,6 +875,8 @@ class LoopDetectionMiddleware(AgentMiddleware[AgentState]):
         self._explore_streak: dict[str, int] = defaultdict(int)
         self._explore_streak_warned: dict[str, bool] = defaultdict(bool)
         self._block_explore_streak_msg: dict[str, bool] = defaultdict(bool)
+        # Soft loop/explore warns: append once onto the next ToolMessage (cache-safe).
+        self._pending_tool_hints: dict[str, str] = {}
 
     def _thread_id_from_tool_request(self, request: ToolCallRequest) -> str:
         rt = getattr(request, "runtime", None)
@@ -940,6 +954,7 @@ class LoopDetectionMiddleware(AgentMiddleware[AgentState]):
             self._explore_streak.pop(evicted_id, None)
             self._explore_streak_warned.pop(evicted_id, None)
             self._block_explore_streak_msg.pop(evicted_id, None)
+            self._pending_tool_hints.pop(evicted_id, None)
             logger.debug("Evicted loop tracking for thread %s (LRU)", evicted_id)
 
     def _error_result_fingerprint(self, tool_name: str, content: str, args: dict) -> str | None:
@@ -1288,10 +1303,48 @@ class LoopDetectionMiddleware(AgentMiddleware[AgentState]):
         return _EXPLORE_STREAK_WARN_MSG
 
     def _apply(self, state: AgentState, runtime: Runtime) -> dict | None:
+        """Track loops after model; queue soft warns for tool-append (no HumanMessage).
+
+        Always returns ``None`` for state updates: injecting a fake user turn after
+        tool results breaks chat role order and collapses provider prefix cache.
+        Hard-block text already rides on the synthetic error ToolMessage.
+        """
         warning = self._track_and_check(state, runtime)
-        if warning:
-            return {"messages": [HumanMessage(content=warning)]}
+        if not warning:
+            return None
+        if warning in _BLOCK_HINT_MSGS:
+            return None
+        thread_id = self._get_thread_id(runtime)
+        with self._lock:
+            self._pending_tool_hints.setdefault(thread_id, warning)
         return None
+
+    def _maybe_attach_pending_hint(
+        self,
+        request: ToolCallRequest,
+        result: ToolMessage | Command,
+    ) -> ToolMessage | Command:
+        if not isinstance(result, ToolMessage):
+            return result
+        thread_id = self._thread_id_from_tool_request(request)
+        with self._lock:
+            hint = self._pending_tool_hints.pop(thread_id, None)
+        if not hint:
+            return result
+        content = result.content
+        text = content if isinstance(content, str) else str(content or "")
+        if hint in text:
+            return result
+        new_content = f"{text}\n\n{hint}" if text else hint
+        try:
+            return result.model_copy(update={"content": new_content})
+        except Exception:
+            logger.debug("loop hint tool-append model_copy failed", exc_info=True)
+            try:
+                result.content = new_content
+            except Exception:
+                pass
+            return result
 
     @override
     def after_model(self, state: AgentState, runtime: Runtime) -> dict | None:
@@ -1317,7 +1370,7 @@ class LoopDetectionMiddleware(AgentMiddleware[AgentState]):
         self._track_tool_result_errors(request, result)
         # 【self-evolution-bot · 2026-11-16 · 第20轮】成功写盘后作废探索账本，见 _MUTATION_TOOLS 说明。
         self._reset_explore_after_mutation(request, result)
-        return result
+        return self._maybe_attach_pending_hint(request, result)
 
     @override
     async def awrap_tool_call(
@@ -1335,7 +1388,7 @@ class LoopDetectionMiddleware(AgentMiddleware[AgentState]):
         self._track_tool_result_errors(request, result)
         # 【self-evolution-bot · 2026-11-16 · 第20轮】成功写盘后作废探索账本，见 _MUTATION_TOOLS 说明。
         self._reset_explore_after_mutation(request, result)
-        return result
+        return self._maybe_attach_pending_hint(request, result)
 
     def reset(self, thread_id: str | None = None) -> None:
         with self._lock:
@@ -1352,6 +1405,7 @@ class LoopDetectionMiddleware(AgentMiddleware[AgentState]):
                 self._explore_streak.pop(thread_id, None)
                 self._explore_streak_warned.pop(thread_id, None)
                 self._block_explore_streak_msg.pop(thread_id, None)
+                self._pending_tool_hints.pop(thread_id, None)
             else:
                 self._history.clear()
                 self._warned.clear()
@@ -1365,3 +1419,4 @@ class LoopDetectionMiddleware(AgentMiddleware[AgentState]):
                 self._explore_streak.clear()
                 self._explore_streak_warned.clear()
                 self._block_explore_streak_msg.clear()
+                self._pending_tool_hints.clear()

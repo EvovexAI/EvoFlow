@@ -1357,7 +1357,19 @@ def list_model_invocations(
             if not isinstance(row, dict):
                 continue
             enrich_model_row_cost(row)
+            sys_t = tools_t = None
+            raw_u = row.get("usage_json")
+            if raw_u:
+                try:
+                    u = json.loads(raw_u) if isinstance(raw_u, str) else raw_u
+                    oh = (u or {}).get("prompt_overhead") if isinstance(u, dict) else None
+                    if isinstance(oh, dict):
+                        sys_t = oh.get("system_tokens")
+                        tools_t = oh.get("tools_tokens")
+                except (json.JSONDecodeError, TypeError, ValueError):
+                    pass
             # 单条调用记录：命中率 + 偏低原因（运维观测列表/详情排查用）
+            # 列表不 SELECT request_json；结构风险靠 overhead（cache_read≈system+tools）
             diag = diagnose_cache_hit(
                 cache_read_tokens=row.get("usage_cache_read_tokens")
                 if row.get("usage_cache_read_tokens") is not None
@@ -1372,6 +1384,8 @@ def list_model_invocations(
                 message_count=row.get("message_count"),
                 invocation_kind=row.get("invocation_kind"),
                 prompt_tokens=row.get("usage_input_tokens"),
+                system_tokens=sys_t,
+                tools_tokens=tools_t,
             )
             row["cache_hit_rate"] = diag.get("hit_rate")
             row["cache_hit_rate_pct"] = diag.get("hit_rate_pct")
@@ -1415,11 +1429,43 @@ def get_model_invocation_detail(row_id: str) -> dict[str, Any] | None:
         return None
     out = _row_to_dict(conn, row)
     enrich_model_row_thinking(out)
-    from evoflow.observability.cache_metrics import enrich_model_row_cost
+    from evoflow.observability.cache_metrics import diagnose_cache_hit, enrich_model_row_cost
 
     enrich_model_row_cost(out)
     # Enrich total_cycle_ms: wall-clock to the next model call in the same thread.
     _enrich_total_cycle_ms([out])
+    # Detail 带 request_json：补 role 断裂 / 假 user / system+tools 贴边等结构风险
+    sys_t = tools_t = None
+    raw_u = out.get("usage_json")
+    if raw_u:
+        try:
+            u = json.loads(raw_u) if isinstance(raw_u, str) else raw_u
+            oh = (u or {}).get("prompt_overhead") if isinstance(u, dict) else None
+            if isinstance(oh, dict):
+                sys_t = oh.get("system_tokens")
+                tools_t = oh.get("tools_tokens")
+        except (json.JSONDecodeError, TypeError, ValueError):
+            pass
+    if out.get("message_count") is None and out.get("request_json") is not None:
+        out["message_count"] = _message_count_from_request_raw(out.get("request_json"))
+    diag = diagnose_cache_hit(
+        cache_read_tokens=out.get("cache_read_tokens") or out.get("usage_cache_read_tokens"),
+        cache_miss_tokens=out.get("cache_miss_tokens") or out.get("usage_cache_miss_tokens"),
+        cache_creation_tokens=out.get("cache_creation_tokens")
+        or out.get("usage_cache_creation_tokens"),
+        model_call_seq=out.get("model_call_seq"),
+        message_count=out.get("message_count"),
+        invocation_kind=out.get("invocation_kind"),
+        prompt_tokens=out.get("usage_input_tokens") or out.get("prompt_tokens"),
+        system_tokens=sys_t,
+        tools_tokens=tools_t,
+        request_json=out.get("request_json"),
+    )
+    out["cache_hit_rate"] = diag.get("hit_rate")
+    out["cache_hit_rate_pct"] = diag.get("hit_rate_pct")
+    out["cache_hit_status"] = diag.get("status")
+    out["cache_hit_notes"] = diag.get("notes") or []
+    out["cache_risk_notes"] = diag.get("risk_notes") or []
     return out
 
 

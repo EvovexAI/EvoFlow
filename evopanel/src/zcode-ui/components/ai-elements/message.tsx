@@ -1166,7 +1166,7 @@ function MessageExternalLink({
           title={href}
           {...props}
           // markdown 外链之前被统一降级成 span，用户看得到链接却点不开。
-          // 这里仍阻断原生 a 标签跳转，但不再把所有 http/https 都默认送进内置浏览器。
+          // 左键 → 右栏应用内浏览器；Ctrl/Cmd 或右键「系统浏览器」→ openExternal。
           onClick={handleClick}
         >
           {children}

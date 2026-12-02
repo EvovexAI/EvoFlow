@@ -11,7 +11,7 @@ function domainLabel(domain?: string): string {
     knowledge: '知识库',
     workflow: '工作流',
     settings: '设置',
-    agents: '智能体',
+    agents: 'BOT',
     employees: 'BOT',
     tasks: '协作任务',
     items: '待办',

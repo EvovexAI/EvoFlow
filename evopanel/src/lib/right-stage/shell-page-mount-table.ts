@@ -94,9 +94,9 @@ function normalizePath(raw: string): string {
   if (!p.startsWith('/')) p = `/${p}`
   // 挂载匹配忽略 query；query 仍可从完整 path 传给页面（若需要）
   p = p.split('?')[0].replace(/\/+$/, '') || '/'
-  // 别名：/employees ↔ /proactive（旧 CTA / 口语路由）
-  if (p === '/employees') return '/proactive'
-  const emp = p.match(/^\/employees\/([^/]+)$/)
+  // 别名：/employees|/agents ↔ /proactive（BOT 统一；旧 CTA / 退役页）
+  if (p === '/employees' || p === '/agents') return '/proactive'
+  const emp = p.match(/^\/(?:employees|agents)\/([^/]+)$/)
   if (emp) return `/proactive/${emp[1]}`
   return p
 }

@@ -1715,10 +1715,6 @@ export const BrowserPanel = memo(function BrowserPanel({
     if (livePageUrl && isSameBrowserLoad(livePageUrl, tabPageUrl)) return livePageUrl
     return tabPageUrl
   })()
-  const effectiveThreadId = String(streamThreadId || runtime.streamThreadId || '').trim()
-  const effectiveMode = browserMode || runtime.browserMode
-  const effectiveShared = sharedBrowser || runtime.sharedBrowser
-  const operating = runtime.operating
   const [zoom, setZoom] = useState<ZoomOption>(() => readStoredEmbedZoom())
   /** WebView 实际比例（Ctrl+滚轮 / 工具栏写入都会更新）。 */
   const [liveZoomPercent, setLiveZoomPercent] = useState<number | null>(null)
@@ -1735,6 +1731,17 @@ export const BrowserPanel = memo(function BrowserPanel({
   const [embedSupported, setEmbedSupported] = useState(() => browserEmbedSupportedSync())
   const [embedReady, setEmbedReady] = useState(false)
   const [embedFailed, setEmbedFailed] = useState(false)
+  // 桌面端有 WebView2 时：缺 streamThreadId（ui.show web-embed）仍走原生嵌入，
+  // 避免 iframe 撞 X-Frame-Options（即梦「拒绝连接」现场 2026-12-02）。
+  const effectiveThreadId = String(
+    streamThreadId ||
+      runtime.streamThreadId ||
+      (embedSupported ? NATIVE_EMBED_THREAD_ID : '') ||
+      '',
+  ).trim()
+  const effectiveMode = browserMode || runtime.browserMode
+  const effectiveShared = sharedBrowser || runtime.sharedBrowser
+  const operating = runtime.operating
   // iframe 回退：原生嵌入链路（Tauri invoke）挂起或失败时，面板直接用 iframe
   // 显示网页内容——零后端依赖，保证「打开就有内容」。
   const [iframeFallback, setIframeFallback] = useState(false)

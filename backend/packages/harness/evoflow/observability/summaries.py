@@ -889,6 +889,17 @@ def enrich_recent_request_row(row: dict[str, Any]) -> dict[str, Any]:
     row["usage_cache_creation_tokens"] = cache_creation
     row["usage_cache_miss_tokens"] = cache_miss
     enrich_model_row_cost(row)
+    sys_t = tools_t = None
+    raw_u = row.get("usage_json")
+    if raw_u:
+        try:
+            u = json.loads(raw_u) if isinstance(raw_u, str) else raw_u
+            oh = (u or {}).get("prompt_overhead") if isinstance(u, dict) else None
+            if isinstance(oh, dict):
+                sys_t = oh.get("system_tokens")
+                tools_t = oh.get("tools_tokens")
+        except (TypeError, ValueError, json.JSONDecodeError):
+            pass
     cache_diag = diagnose_cache_hit(
         cache_read_tokens=int(cache_read) if cache_read is not None else None,
         cache_miss_tokens=int(cache_miss) if cache_miss is not None else None,
@@ -897,6 +908,9 @@ def enrich_recent_request_row(row: dict[str, Any]) -> dict[str, Any]:
         message_count=message_count,
         invocation_kind=kind,
         prompt_tokens=prompt,
+        system_tokens=sys_t,
+        tools_tokens=tools_t,
+        request_json=row.get("request_json"),
     )
     return {
         "id": str(row.get("id") or ""),
@@ -916,6 +930,7 @@ def enrich_recent_request_row(row: dict[str, Any]) -> dict[str, Any]:
         "cache_hit_rate_pct": cache_diag.get("hit_rate_pct"),
         "cache_hit_status": cache_diag.get("status"),
         "cache_hit_notes": cache_diag.get("notes") or [],
+        "cache_risk_notes": cache_diag.get("risk_notes") or [],
         "estimated_cost_cny": row.get("estimated_cost_cny"),
         "cost_usd": None,
         "occurred_at": str(row.get("requested_at") or ""),

@@ -9,6 +9,7 @@ import { XiaomiRightStagePane } from './kinds/XiaomiRightStagePane.js'
 import { ShellPageKind } from './kinds/ShellPageKind.js'
 import { BrowserPanel } from '../components/BrowserPanel.js'
 import { closeBrowserStage } from '../../lib/browser-panel-store.js'
+import { NATIVE_EMBED_THREAD_ID } from '../../lib/browser-embed-surface.js'
 import { V4EmployeeProcessPane } from '../chat-app/right-stage/v4-employee-process-pane.js'
 
 let registered = false
@@ -137,11 +138,14 @@ export function ensureRightStageKindsRegistered() {
       // 自带 ``react-chat-browser-panel`` 壳，重复壳会叠出双背景 + 双边框 + 50% 宽度。
       if (!extensionId) {
         const tabUrl = String(data.pageUrl || data.url || data.href || '').trim()
+        // 钉死原生 WebView2 thread：缺 tid 时 BrowserPanel 会走 iframe，
+        // 即梦等站 X-Frame-Options: SAMEORIGIN → 面板显示「拒绝连接」。
         return (
           <BrowserPanel
             isOpen
             stageId={surface.id || 'primary'}
             surfaceActive={active !== false}
+            streamThreadId={NATIVE_EMBED_THREAD_ID}
             pageUrl={tabUrl || undefined}
             onClose={() => {
               closeBrowserStage(surface.id || 'primary')

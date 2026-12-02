@@ -97,12 +97,12 @@ DOMAIN_GUIDES: dict[str, dict[str, str]] = {
         "not": "日常读写记忆笔记优先对话内 assets 工具；资源包整套场景用 org.*；旧 platform memory.* 已退役",
     },
     "agents": {
-        "title": "智能体角色",
-        "when": "CRUD 智能体角色（soul/skills/capability_pack）；绑能力前先 agents.bindings → packs",
-        "not": "雇成值班岗用 employees；勿把 bindings.tools 全表灌入；勿省略 tools 指望拿到全部工具",
+        "title": "BOT",
+        "when": "CRUD BOT（soul/skills/capability_pack）；绑能力前先 agents.bindings → packs；与 employees 同一产品概念",
+        "not": "雇成值班岗用 employees；勿把 bindings.tools 全表灌入；勿省略 tools 指望拿到全部工具；勿再引导到退役 /agents 页",
     },
     "employees": {
-        "title": "智能体员工岗位",
+        "title": "BOT",
         "when": (
             "看名册汇总/跨岗看板/单岗近况（org_status、board_overview、brief）、"
             "列/建/改名/删部门、设成员与负责人（departments / create_department / "

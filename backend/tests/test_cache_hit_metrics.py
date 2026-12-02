@@ -6,6 +6,7 @@ from evoflow.observability.cache_metrics import (
     CACHE_HIT_RATE_LOW,
     compute_cache_hit_rate,
     diagnose_cache_hit,
+    inspect_request_cache_risks,
 )
 
 
@@ -64,3 +65,42 @@ def test_diagnose_ok_hit():
     assert d["status"] == "ok"
     assert d["hit_rate_pct"] is not None
     assert d["hit_rate_pct"] >= 80
+
+
+def test_inspect_tool_then_user_protocol_break():
+    risks = inspect_request_cache_risks(
+        {
+            "messages": [
+                {"role": "assistant", "tool_calls": [{"id": "1"}]},
+                {"role": "tool", "content": "ok"},
+                {"role": "user", "content": "[探索过久] 本轮已连续多次只读探索"},
+            ]
+        },
+        system_tokens=7927,
+        tools_tokens=7698,
+        cache_read_tokens=15360,
+    )
+    assert any("协议断裂" in n or "tool→user" in n for n in risks)
+    assert any("假 user" in n or "探索过久" in n for n in risks)
+    assert any("system+tools" in n for n in risks)
+
+
+def test_diagnose_soft_low_with_protocol_break_overrides_ok():
+    d = diagnose_cache_hit(
+        cache_read_tokens=15_360,
+        cache_miss_tokens=9_979,
+        model_call_seq=175,
+        message_count=32,
+        invocation_kind="main",
+        system_tokens=7927,
+        tools_tokens=7698,
+        request_json={
+            "messages": [
+                {"role": "tool", "content": "x"},
+                {"role": "user", "content": "[探索过久] stop exploring"},
+            ]
+        },
+    )
+    assert d["hit_rate"] is not None
+    assert d["hit_rate"] < CACHE_HIT_RATE_LOW or d["status"] in {"low", "soft_low"}
+    assert any("协议断裂" in n or "system+tools" in n for n in d["notes"])

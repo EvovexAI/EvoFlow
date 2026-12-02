@@ -209,7 +209,7 @@ def test_employees_create_without_task_has_no_progress_cta():
     ui = build_platform_ui_feedback(entry, {"agent_code": "duty-ops"}, result)
     assert ui is not None
     assert not any(a.get("label") == "查看进度" for a in ui["actions"])
-    view = next(a for a in ui["actions"] if a.get("label") == "查看员工")
+    view = next(a for a in ui["actions"] if a.get("label") == "查看 BOT")
     assert view["autoOpen"] is True
     assert view["openStage"]["kind"] == "shell-page"
     assert view["openStage"]["data"]["path"] == "/proactive/duty-ops"
@@ -227,14 +227,14 @@ def test_employees_update_shell_page_auto_open():
     }
     ui = build_platform_ui_feedback(entry, {"agent_code": "duty-ops"}, result)
     assert ui is not None
-    view = next(a for a in ui["actions"] if a.get("label") == "查看员工")
+    view = next(a for a in ui["actions"] if a.get("label") == "查看 BOT")
     assert view["autoOpen"] is True
     assert view["openStage"]["kind"] == "shell-page"
     assert view["openStage"]["data"]["path"] == "/proactive/duty-ops"
 
 
 def test_employees_get_shell_page_no_auto_open():
-    """查看员工详情（read）→ 出可点卡片，不自动展开右栏。
+    """查看 BOT详情（read）→ 出可点卡片，不自动展开右栏。
 
     【self-evolution-bot · 2026-11-20 · 第88轮 · 模型:deepseek-v4.1-flash-1017】
     改了什么：断言从 autoOpen is True 反转为不开。
@@ -252,7 +252,7 @@ def test_employees_get_shell_page_no_auto_open():
     ui = build_platform_ui_feedback(entry, {"agent_code": "duty-ops"}, result)
     assert ui is not None
     assert "值班" in ui["title"]
-    view = next(a for a in ui["actions"] if a.get("label") == "查看员工")
+    view = next(a for a in ui["actions"] if a.get("label") == "查看 BOT")
     assert not view.get("autoOpen")
     assert view["openStage"]["kind"] == "shell-page"
     assert view["openStage"]["data"]["path"] == "/proactive/duty-ops"
@@ -260,7 +260,7 @@ def test_employees_get_shell_page_no_auto_open():
 
 
 def test_employees_list_shell_page_no_auto_open():
-    """查看员工列表 → 只出可点通知卡，**不自动展开右栏**。
+    """查看 BOT列表 → 只出可点通知卡，**不自动展开右栏**。
 
     【self-evolution-bot · 2026-11-20 · 第87轮 · 模型:deepseek-v4.1-flash-1017】
     改了什么：断言从 autoOpen is True 反转为不开。
@@ -276,7 +276,7 @@ def test_employees_list_shell_page_no_auto_open():
     ui = build_platform_ui_feedback(entry, {}, result)
     assert ui is not None
     assert ui["title"] == "员工列表"
-    view = next(a for a in ui["actions"] if a.get("label") == "打开员工")
+    view = next(a for a in ui["actions"] if a.get("label") == "打开 BOT")
     assert not view.get("autoOpen")
     assert view["openStage"]["kind"] == "shell-page"
     assert view["openStage"]["data"]["path"] == "/proactive"
@@ -304,7 +304,7 @@ def test_employees_brief_shell_page_no_auto_open():
     ui = build_platform_ui_feedback(entry, {"agent_code": "duty-ops"}, result)
     assert ui is not None
     assert "值班" in ui["title"]
-    view = next(a for a in ui["actions"] if a.get("label") == "查看员工")
+    view = next(a for a in ui["actions"] if a.get("label") == "查看 BOT")
     assert not view.get("autoOpen")
     assert view["openStage"]["kind"] == "shell-page"
     assert view["openStage"]["data"]["path"] == "/proactive/duty-ops"
@@ -317,7 +317,7 @@ def test_employees_board_overview_shell_page_no_auto_open():
     result = {"ok": True, "action": "employees.board_overview", "cards": []}
     ui = build_platform_ui_feedback(entry, {}, result)
     assert ui is not None
-    view = next(a for a in ui["actions"] if a.get("label") == "打开员工")
+    view = next(a for a in ui["actions"] if a.get("label") == "打开 BOT")
     assert not view.get("autoOpen")
     assert view["openStage"]["data"]["path"] == "/proactive"
 
@@ -336,13 +336,13 @@ def test_employees_create_with_task_prefers_progress_auto_open():
     assert ui is not None
     progress = next(a for a in ui["actions"] if a.get("label") == "查看进度")
     assert progress["autoOpen"] is True
-    view = next(a for a in ui["actions"] if a.get("label") == "查看员工")
+    view = next(a for a in ui["actions"] if a.get("label") == "查看 BOT")
     assert view.get("autoOpen") is not True
     assert view["openStage"]["kind"] == "shell-page"
 
 
 def test_employees_delete_notifies_without_view_employee_cta():
-    """删除后实体已不存在：仍有平台通知，但不挂「查看员工」。"""
+    """删除后实体已不存在：仍有平台通知，但不挂「查看 BOT」。"""
     entry = _entry("employees.delete", "employees", risk="destructive")
     result = {
         "ok": True,
@@ -356,7 +356,7 @@ def test_employees_delete_notifies_without_view_employee_cta():
     assert ui["kind"] == "warning"
     assert "删除" in ui["title"] or "已删除" in ui["title"]
     assert ui["actions"] == []
-    assert not any(a.get("label") == "查看员工" for a in ui["actions"])
+    assert not any(a.get("label") == "查看 BOT" for a in ui["actions"])
 
 
 def test_workflow_run_open_stage_auto_open():

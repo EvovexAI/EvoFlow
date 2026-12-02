@@ -41,6 +41,145 @@ def compute_cache_hit_rate(
 # 偏低阈值：低于此比例标成 low（运维观测列表/详情可着色）
 CACHE_HIT_RATE_LOW = 0.30
 
+# soft-low：已过冷启动但仍明显偏低（用于 thread 深挖 / skill）
+CACHE_HIT_RATE_SOFT_LOW = 0.75
+
+# 夹在工具环里的假 user（打穿消息体缓存）
+_FAKE_USER_LOOP_MARKERS = (
+    "[探索过久]",
+    "[探索过久·已拦截]",
+    "[重复探索]",
+    "[重复调用·已拦截]",
+    "[LOOP DETECTED]",
+    "[重复失败·已拦截]",
+)
+# 摘要类 Human：会重建前缀，但不算协议 bug
+_SUMMARY_USER_MARKERS = (
+    "[CONTEXT COMPACTION",
+    "[上下文摘要",
+    "[深度压缩摘要",
+    "Here is a summary of the conversation to date",
+    "Here's a summary of the conversation to date",
+)
+_VOLATILE_SYSTEM_MARKERS = (
+    "<affect>",
+    "<context_usage>",
+    "<user_profile>",
+    "<standing_memory>",
+)
+
+
+def _msg_role(msg: dict[str, Any]) -> str:
+    return str(msg.get("role") or msg.get("type") or "").strip().lower()
+
+
+def _msg_text(msg: dict[str, Any]) -> str:
+    content = msg.get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for p in content:
+            if isinstance(p, str):
+                parts.append(p)
+            elif isinstance(p, dict) and str(p.get("type") or "") == "text":
+                parts.append(str(p.get("text") or ""))
+        return "".join(parts)
+    return str(content or "")
+
+
+def inspect_request_cache_risks(
+    request_payload: dict[str, Any] | str | None,
+    *,
+    system_tokens: int | None = None,
+    tools_tokens: int | None = None,
+    cache_read_tokens: int | None = None,
+) -> list[str]:
+    """从落库 request_json 抓「会打碎前缀缓存」的结构问题。
+
+    不替代供应商侧 TTL/块对齐；专门抓我们自己注入/协议错误。
+    """
+    notes: list[str] = []
+    payload: dict[str, Any] | None = None
+    if isinstance(request_payload, str):
+        try:
+            parsed = json.loads(request_payload)
+            payload = parsed if isinstance(parsed, dict) else None
+        except (json.JSONDecodeError, TypeError, ValueError):
+            payload = None
+    elif isinstance(request_payload, dict):
+        payload = request_payload
+
+    messages = payload.get("messages") if payload else None
+    if not isinstance(messages, list):
+        messages = []
+
+    # tool → user：假 user 夹在工具环里 → 消息体前缀常整段 miss（只剩 system+tools）
+    protocol_breaks = 0
+    for i, msg in enumerate(messages):
+        if not isinstance(msg, dict):
+            continue
+        if _msg_role(msg) != "user" or i <= 0:
+            continue
+        prev = messages[i - 1]
+        if isinstance(prev, dict) and _msg_role(prev) == "tool":
+            protocol_breaks += 1
+            text = _msg_text(msg).strip()
+            preview = " ".join(text.split())[:80]
+            notes.append(
+                f"role 协议断裂：messages[{i}] user 紧跟 tool"
+                + (f"（{preview}）" if preview else "")
+            )
+    if protocol_breaks:
+        notes.append(
+            f"共 {protocol_breaks} 处 tool→user：供应商常只命中 system+tools，对话史整段 miss"
+        )
+
+    # 运行时注入标记（假 user / 摘要 user / 挥发性 system）
+    for msg in messages:
+        if not isinstance(msg, dict):
+            continue
+        text = _msg_text(msg).strip()
+        role = _msg_role(msg)
+        if role == "user":
+            for marker in _FAKE_USER_LOOP_MARKERS:
+                if text.startswith(marker):
+                    notes.append(f"假 user 注入：以 {marker} 开头（应挂 tool 结果，勿做人消息）")
+                    break
+            else:
+                for marker in _SUMMARY_USER_MARKERS:
+                    if text.startswith(marker) or text.lower().startswith(marker.lower()):
+                        notes.append(
+                            f"摘要 user（{marker[:24]}…）：前缀会重建，后续 seq 应回升；勿与 tool→user 混淆"
+                        )
+                        break
+        elif role in {"system", "developer"}:
+            for marker in _VOLATILE_SYSTEM_MARKERS:
+                if marker in text[:200]:
+                    notes.append(f"挥发性 system 段含 {marker}（数字一变即打穿前缀缓存）")
+                    break
+
+    # mid-conversation system（除首条外）
+    mid_system = sum(
+        1
+        for i, msg in enumerate(messages)
+        if i > 0 and isinstance(msg, dict) and _msg_role(msg) == "system"
+    )
+    if mid_system:
+        notes.append(f"对话中段另有 {mid_system} 条 system：易导致前缀相对上轮漂移")
+
+    # cache_read ≈ system+tools → 消息体未吃到缓存
+    read = int(cache_read_tokens or 0)
+    sys_t = int(system_tokens or 0)
+    tools_t = int(tools_tokens or 0)
+    base = sys_t + tools_t
+    if read > 0 and base > 0 and abs(read - base) <= 400:
+        notes.append(
+            f"cache_read({read})≈system+tools({base})：静态前缀命中、消息历史未命中"
+        )
+
+    return notes
+
 
 def diagnose_cache_hit(
     *,
@@ -51,12 +190,15 @@ def diagnose_cache_hit(
     message_count: int | None = None,
     invocation_kind: str | None = None,
     prompt_tokens: int | None = None,
+    system_tokens: int | None = None,
+    tools_tokens: int | None = None,
+    request_json: dict[str, Any] | str | None = None,
 ) -> dict[str, Any]:
     """单次模型调用的缓存命中诊断（给人看的短句，便于异常排查）。
 
     返回字段：
     - ``hit_rate`` / ``hit_rate_pct``
-    - ``status``: unknown | none | write | low | ok
+    - ``status``: unknown | none | write | low | soft_low | ok
     - ``notes``: 中文原因列表（为何低 / 是什么情况）
     """
     read = max(0, int(cache_read_tokens or 0))
@@ -102,9 +244,28 @@ def diagnose_cache_hit(
             notes.append(f"消息条数 {msgs}：检查是否每轮把大段工具输出塞进前缀附近")
         if seq is not None and seq >= 2 and read < miss:
             notes.append("同 run 已非首轮仍未命中占主导：更像前缀不稳定，而非冷启动")
+    elif hit_rate < CACHE_HIT_RATE_SOFT_LOW and seq is not None and seq >= 3:
+        status = "soft_low"
+        notes.append(
+            f"命中率 {hit_rate * 100:.1f}% 偏软（<{CACHE_HIT_RATE_SOFT_LOW * 100:.0f}% 且 seq≥3）："
+            f"命中 {read} / 未命中 {miss} — 值得对照上轮 request 前缀"
+        )
     else:
         status = "ok"
         notes.append(f"命中率 {hit_rate * 100:.1f}%（命中 {read} / 未命中 {miss}）")
+
+    # 结构风险（有 request / overhead 时追加；ok 时也附上，便于「明明不低但结构脏」）
+    risk_notes = inspect_request_cache_risks(
+        request_json,
+        system_tokens=system_tokens,
+        tools_tokens=tools_tokens,
+        cache_read_tokens=read,
+    )
+    for n in risk_notes:
+        if n not in notes:
+            notes.append(n)
+            if status == "ok" and ("协议断裂" in n or "假 user" in n or "system+tools" in n):
+                status = "soft_low"
 
     return {
         "hit_rate": hit_rate,
@@ -114,6 +275,7 @@ def diagnose_cache_hit(
         "cache_read_tokens": read,
         "cache_miss_tokens": miss,
         "cache_creation_tokens": create,
+        "risk_notes": risk_notes,
     }
 
 

@@ -800,6 +800,11 @@ export function HomeDeptGroupChat({
   const wakeQueueRef = useRef<DeptGroupWakeQueue | null>(null)
   const persistWakeRef = useRef<DeptGroupWakePersist | null>(null)
   const bubbleByJobRef = useRef(new Map<string, string>())
+  /** 正在跑的 sticky（含 :rN），打断时必须 abort 这个键，不能只打逻辑键 */
+  const liveWorkSessionByAgentRef = useRef(new Map<string, string>())
+  const interruptAgentRef = useRef<
+    (agentCode: string, opts?: { silent?: boolean }) => Promise<void>
+  >(async () => {})
   const threadReqRef = useRef(0)
   const [wakeJobs, setWakeJobs] = useState<WakeJobSnapshot[]>([])
   /** 重挂后从审计事件回灌，避免历史 @ 全显示「未入队」 */
@@ -1398,7 +1403,8 @@ export function HomeDeptGroupChat({
           busy: false,
           summary: '',
         }
-      const workSessionKey = workSessionKeyForSpeaker(dept.id, person.agent_code)
+      const agentLc = String(person.agent_code || '').trim().toLowerCase()
+      let workSessionKey = workSessionKeyForSpeaker(dept.id, person.agent_code)
       let bubbleId = bubbleByJobRef.current.get(input.jobId)
       if (!bubbleId) {
         bubbleId = `agent-${person.agent_code}-${Date.now()}`
@@ -1471,6 +1477,10 @@ export function HomeDeptGroupChat({
               }))
             : undefined,
           signal: input.signal,
+          onSessionKey: (sk) => {
+            workSessionKey = sk
+            if (agentLc && sk) liveWorkSessionByAgentRef.current.set(agentLc, sk)
+          },
           onDelta: (t) => {
             // 即使 UI 已 aborted，仍把增量写库，避免重挂后只剩空占位
             const body = formatBodyText(t)
@@ -1770,24 +1780,34 @@ export function HomeDeptGroupChat({
               goal: String(item.goal || '').slice(0, 160),
             },
           })
-          void q
-            .enqueue({
-              agentCode: item.person.agent_code,
-              roleName: item.person.role_name,
-              goal: item.goal,
-              depth: nestDepth,
-              fromAgentName: person.role_name,
-              contextSummary: ctx,
-              sourceMsgId: mentionMsgId,
-              headDefaultCatcher: isHeadCatch,
-              chainKey: isHeadCatch
-                ? `${rootId || bubbleId}|head-catch|${person.agent_code}->${item.person.agent_code}`
-                : deptGroupWakeChainKey(rootId || bubbleId, item.person.agent_code, {
-                    fromAgentCode: person.agent_code,
-                    goal: item.goal,
-                  }),
-            })
-            .catch((err: unknown) => {
+          // 嵌套换题也要先 chatAbort：仅靠队列 signal 等不到 chatSend 结束，旧轮会继续跑
+          void (async () => {
+            const nestCode = String(item.person.agent_code || '').trim()
+            if (nestCode) {
+              try {
+                await interruptAgentRef.current(nestCode, { silent: true })
+              } catch {
+                /* best-effort */
+              }
+            }
+            try {
+              await q.enqueue({
+                agentCode: item.person.agent_code,
+                roleName: item.person.role_name,
+                goal: item.goal,
+                depth: nestDepth,
+                fromAgentName: person.role_name,
+                contextSummary: ctx,
+                sourceMsgId: mentionMsgId,
+                headDefaultCatcher: isHeadCatch,
+                chainKey: isHeadCatch
+                  ? `${rootId || bubbleId}|head-catch|${person.agent_code}->${item.person.agent_code}`
+                  : deptGroupWakeChainKey(rootId || bubbleId, item.person.agent_code, {
+                      fromAgentCode: person.agent_code,
+                      goal: item.goal,
+                    }),
+              })
+            } catch (err: unknown) {
               logDeptGroupWake({
                 event: 'enqueue_fail',
                 level: 'error',
@@ -1799,7 +1819,8 @@ export function HomeDeptGroupChat({
                 roleName: item.person.role_name,
                 sourceMsgId: mentionMsgId,
               })
-            })
+            }
+          })()
         }
         return {}
       } catch (e: unknown) {
@@ -1840,6 +1861,13 @@ export function HomeDeptGroupChat({
         })
         toast(`点名失败：${msg}`, 'error')
         return { error: msg }
+      } finally {
+        if (agentLc) {
+          const cur = liveWorkSessionByAgentRef.current.get(agentLc)
+          if (cur && workSessionKey && cur === workSessionKey) {
+            liveWorkSessionByAgentRef.current.delete(agentLc)
+          }
+        }
       }
     },
     [appendMsg, dept.id, dept.name, patchMsg, shellSessionKey, streamBodyIntoBubble],
@@ -2098,14 +2126,33 @@ export function HomeDeptGroupChat({
           })
         }
       }
-      const sk = workSessionKeyForSpeaker(dept.id, code)
-      if (sk) {
-        try {
-          await api.chatAbort(sk, undefined, { userInitiated: true, skipRunIdle: true })
-        } catch {
-          /* best-effort */
-        }
+      // 优先 abort 正在跑的代际 sticky；再兜底逻辑键 / ensure 指针
+      const abortKeys = new Set<string>()
+      const live = liveWorkSessionByAgentRef.current.get(code.toLowerCase())
+      if (live) abortKeys.add(live)
+      const logical = workSessionKeyForSpeaker(dept.id, code)
+      if (logical) abortKeys.add(logical)
+      try {
+        const ensured = await ensureDeptMemberWorkSessionKey(dept.id, code, {
+          maybeRollover: false,
+        })
+        if (ensured.sessionKey) abortKeys.add(ensured.sessionKey)
+      } catch {
+        /* ignore */
       }
+      await Promise.all(
+        [...abortKeys].map(async (sk) => {
+          try {
+            await api.chatAbort(sk, undefined, {
+              userInitiated: true,
+              skipRunIdle: true,
+            })
+          } catch {
+            /* best-effort */
+          }
+        }),
+      )
+      const sk = live || logical
       if (ids.length) {
         const dropPlaceholder = (text: string) => {
           const t = String(text || '').trim()
@@ -2139,6 +2186,7 @@ export function HomeDeptGroupChat({
     },
     [dept.id],
   )
+  interruptAgentRef.current = interruptAgent
 
   const interruptAllActive = useCallback(async () => {
     const codes = wakeQueueRef.current?.activeAgentCodes() || []

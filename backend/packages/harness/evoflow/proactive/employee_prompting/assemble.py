@@ -154,16 +154,7 @@ def assemble_employee_system_prompt(
 
             if is_xiaomi_agent(role.agent_code):
                 text = build_xiaomi_duty_system_prompt(role)
-                # Same memory/assets gate as main/employee: inject <affect> when on.
-                if _resolve_include_memory(include_memory, role):
-                    try:
-                        from evoflow.agents.lead_agent.prompt import get_agent_affect_block
-
-                        blk = get_agent_affect_block(str(role.agent_code or "").strip())
-                        if blk and blk.strip():
-                            text = f"{str(text or '').rstrip()}\n\n{blk.strip()}\n"
-                    except Exception:
-                        pass
+                # <affect> 已停注（见 get_agent_affect_block）
                 return text
         except Exception:
             pass
@@ -267,17 +258,7 @@ def assemble_employee_system_prompt(
             )
         )
 
-    # <affect> rides the memory/assets switch (main / 小微 / employee share this).
-    if mem_on:
-        try:
-            from evoflow.agents.lead_agent.prompt import get_agent_affect_block
-
-            code = str(info.get("code") or agent_code or "").strip()
-            affect_blk = get_agent_affect_block(code) if code else ""
-            if affect_blk and affect_blk.strip():
-                parts.append(affect_blk.strip())
-        except Exception:
-            pass
+    # <affect> 已停注（见 get_agent_affect_block）
 
     if EMPLOYEE_V2_CLOSE:
         parts.append(EMPLOYEE_V2_CLOSE)

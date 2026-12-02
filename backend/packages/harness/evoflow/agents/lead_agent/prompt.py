@@ -2037,19 +2037,13 @@ def get_agent_soul(agent_name: str | None, *, include_employee_posting: bool = F
 
 
 def get_agent_affect_block(agent_name: str | None, *, principal_id: str = "") -> str:
-    """心境（<affect>）块——供 _assemble_system_prompt 追加到提示词最末尾。
+    """心境（<affect>）块——**已停注**。
 
-    主智能体读用户资产 ``profile/affect.md``；员工读自己的 affect.md。
-    易变块靠后，避免打碎厂商前缀缓存。
+    默认「平稳 / 尚无显著触动」对模型几乎无信息量，却每轮出现在提示词尾或
+    turn-tail HumanMessage，纯噪声。情感镜像仍可写 ``profile/affect.md`` /
+    ``[AFFECT: …]`` 落盘，但不再自动塞进对话上下文。
     """
-    try:
-        from evoflow.person_kernel import format_affect_brief
-
-        brief = format_affect_brief(agent_name, principal_id=principal_id)
-        if brief:
-            return f"\n<affect>\n{brief}\n</affect>\n"
-    except Exception:
-        logger.debug("get_agent_affect_block: inject skipped", exc_info=True)
+    _ = agent_name, principal_id
     return ""
 
 def _is_lead_agent_code(agent_name: str | None) -> bool:

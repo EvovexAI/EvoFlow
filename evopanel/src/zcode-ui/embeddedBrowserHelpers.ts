@@ -245,24 +245,15 @@ function isLocalDevelopmentHost(host: string): boolean {
   );
 }
 
-function isLocalDevelopmentBrowserUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return false;
-    }
-
-    return isLocalDevelopmentHost(parsed.hostname);
-  } catch {
-    return false;
-  }
-}
-
 type MessageLinkOpenTarget = "app-browser" | "external-browser";
 
 /**
- * 交互语义：右键菜单的两项是显式互补的目标选择，只有左键单击才走本机/私网启发式。
- * 之前菜单「打开」复用了左键默认行为，公网链接（如飞书文档）两项都会跳系统浏览器。
+ * 交互语义：
+ * - 左键单击 → 应用内浏览器（右栏；EvoFlow 已把 onOpenExternalUrl 接到 showRightStageBrowserUrl）
+ * - Ctrl/Cmd+单击、右键「在系统浏览器中打开」→ 系统默认浏览器
+ * - 右键「打开」→ 强制应用内
+ *
+ * 公网链接若默认走 platform.openExternal，而宿主 stub 成空实现时，用户会看到「点了没反应」。
  */
 export function resolveMessageLinkOpenTarget(input: {
   href: string;
@@ -278,7 +269,8 @@ export function resolveMessageLinkOpenTarget(input: {
     return "app-browser";
   }
 
-  return isLocalDevelopmentBrowserUrl(input.href) ? "app-browser" : "external-browser";
+  // 左键默认进应用内；本机/私网与公网同一通道，避免公网链接触发空的 openExternal。
+  return "app-browser";
 }
 
 function shouldPreferHttpForSchemeLessUrl(parsed: URL, explicitPort: string | null): boolean {

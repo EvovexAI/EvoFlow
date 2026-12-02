@@ -193,6 +193,8 @@ export type DeptMemberWorkTurnOpts = {
   onDelta?: (text: string) => void
   /** 工具进行中一行摘要（群气泡「正在回复」下方 ticker） */
   onActivity?: (info: { kind: 'tool'; text: string }) => void
+  /** 解析出实际 sticky（含 :rN）后回调，供打断 abort 对齐 */
+  onSessionKey?: (sessionKey: string) => void
   signal?: { aborted?: boolean }
 }
 
@@ -236,6 +238,11 @@ export async function runDeptMemberWorkTurn(
   const ensured = await ensureDeptMemberWorkSessionKey(deptId, code)
   const sk = ensured.sessionKey
   if (!sk) throw new Error('缺少部门或员工')
+  try {
+    opts.onSessionKey?.(sk)
+  } catch {
+    /* optional */
+  }
 
   const roleName = String(opts.roleName || code).trim() || code
   const goal = String(opts.text || '').trim()
@@ -486,11 +493,41 @@ export async function runDeptMemberWorkTurn(
     }
   })
 
+  // 插话打断：signal 变 true 时立刻 chatAbort，不能干等 chatSend/轮询结束
+  // （否则导演二次 @ / 用户换题时旧轮仍在跑工具）。
+  let abortWatchStop = false
+  const abortLiveRun = async () => {
+    try {
+      await api.chatAbort(sk, targetRunId || undefined, {
+        userInitiated: true,
+        skipRunIdle: true,
+      })
+    } catch {
+      /* best-effort */
+    }
+  }
+  const armAbortWatch = () => {
+    const tick = () => {
+      if (abortWatchStop) return
+      if (opts.signal?.aborted) {
+        void abortLiveRun()
+        return
+      }
+      window.setTimeout(tick, 200)
+    }
+    window.setTimeout(tick, 200)
+  }
+
   try {
     if (opts.signal?.aborted) return { text: '', handoffs: [] }
     markPerf('send_started')
+    armAbortWatch()
     const sent = await api.chatSend(sk, userText)
     markPerf('send_returned')
+    if (opts.signal?.aborted) {
+      await abortLiveRun()
+      return { text: String(finalText || collected || '').trim(), handoffs: [...handoffMap.values()] }
+    }
     turnPerf.awaitingV4 = !!sent?.awaitingV4
     if (sent?.ok === false) throw new Error(String(sent.error || '发送失败'))
     if (sent?.aborted) throw new Error('本轮回复已中断')
@@ -575,14 +612,7 @@ export async function runDeptMemberWorkTurn(
       await new Promise((resolve) => setTimeout(resolve, 750))
     }
     if (opts.signal?.aborted) {
-      try {
-        await api.chatAbort(sk, targetRunId || undefined, {
-          userInitiated: true,
-          skipRunIdle: true,
-        })
-      } catch {
-        /* best-effort stop */
-      }
+      await abortLiveRun()
     }
     markPerf('result_ready')
     return {
@@ -590,6 +620,7 @@ export async function runDeptMemberWorkTurn(
       handoffs: [...handoffMap.values()],
     }
   } finally {
+    abortWatchStop = true
     markPerf('finished')
     turnPerf.elapsedMs = Date.now() - perfStartedAt
     unsub?.()

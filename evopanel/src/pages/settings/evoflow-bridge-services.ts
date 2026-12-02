@@ -195,6 +195,25 @@ async function openEvoflowResourceManager(): Promise<unknown> {
   }
 }
 
+/** 系统默认浏览器打开 http(s)/file；Tauri 用 plugin-shell，否则 window.open。 */
+export async function openEvoflowExternalUrl(url: string): Promise<void> {
+  const href = String(url || "").trim();
+  if (!href) return;
+  try {
+    if (typeof window !== "undefined" && (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+      const { open } = await import("@tauri-apps/plugin-shell");
+      await open(href);
+      return;
+    }
+  } catch (e) {
+    console.warn("[evoflow] openExternal shell failed", e);
+  }
+  if (typeof window !== "undefined") {
+    const w = window.open(href, "_blank", "noopener,noreferrer");
+    if (!w) console.warn("[evoflow] openExternal blocked by popup policy", href);
+  }
+}
+
 export const evoflowStubPlatform: IPlatformService = {
   selectDirectory: async () => null,
   selectFile: async () => null,
@@ -208,7 +227,9 @@ export const evoflowStubPlatform: IPlatformService = {
   getInstalledEditors: async () => [],
   openInEditor: async () => ({ success: false, error: "stub" }),
   openInFileManager: async () => ({ success: false, error: "stub" }),
-  openExternal: async () => {},
+  openExternal: (url: string) => {
+    void openEvoflowExternalUrl(url);
+  },
   executeDesktopCommand: async (command: string) => {
     if (command === "openResourceManager") {
       return openEvoflowResourceManager();

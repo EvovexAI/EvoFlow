@@ -10,8 +10,8 @@ DOMAIN_ENTITY_ZH: dict[str, str] = {
     "knowledge": "知识库",
     "workflow": "工作流",
     "settings": "设置",
-    "agents": "智能体",
-    "employees": "智能体员工",
+    "agents": "BOT",
+    "employees": "BOT",
     "tasks": "协作任务",
     "items": "待办事项",
     "skills": "技能",
@@ -218,9 +218,9 @@ def _build_title(action: str, domain: str, verb: str, label: str, args: dict[str
         "employees.messages": f"员工「{name}」近况消息",
         "employees.bind_channel_begin": f"已为「{name}」生成绑定二维码",
         "employees.bind_channel_apply": f"已绑定本岗 AI 员工「{name}」",
-        "agents.create": f"已创建智能体员工「{name}」",
-        "agents.update": f"已更新智能体「{name}」配置",
-        "agents.delete": f"已删除智能体「{name}」",
+        "agents.create": f"已创建 BOT「{name}」",
+        "agents.update": f"已更新 BOT「{name}」配置",
+        "agents.delete": f"已删除 BOT「{name}」",
         "knowledge.create": f"已创建知识库「{name}」",
         "knowledge.ingest": f"已向知识库写入笔记「{name}」",
         "knowledge.note_delete": f"已删除笔记「{name}」",
@@ -376,8 +376,10 @@ def _build_subtitle(domain: str, action: str, result: dict[str, Any]) -> str:
         return "本岗 AI 员工已绑定渠道"
     if action in {"employees.create", "employees.hire", "agents.create"}:
         return "可对话、派发或扫码绑定渠道"
+    if action.startswith("agents."):
+        return "可在 BOT 页查看"
     if action.startswith("employees."):
-        return "可在智能体员工页查看"
+        return "可在 BOT 页查看"
     if action.startswith("workflow."):
         return "可在工作流/应用页查看运行"
     if action.startswith("settings."):
@@ -930,13 +932,13 @@ def _build_actions(
         "employees.org_status",
         "employees.board_overview",
     }:
-        # 列表 / 部门 / 名册 / 看板 → 员工墙；详情走 /proactive/:code
+        # 列表 / 部门 / 名册 / 看板 → BOT 墙；详情走 /proactive/:code
         actions.append(
             _shell_page_cta(
-                label="打开员工",
+                label="打开 BOT",
                 path="/proactive",
                 mount_id="employees.board",
-                title="员工",
+                title="BOT",
                 # 全是只读查询：不自动展开（第87轮）
                 auto_open=_read_action_auto_open(action),
             )
@@ -977,15 +979,36 @@ def _build_actions(
         auto = (not has_progress_stage) and _read_action_auto_open(action)
         actions.append(
             _shell_page_cta(
-                label="查看员工",
+                label="查看 BOT",
                 path=f"/proactive/{entity_id}",
                 mount_id="employees.detail",
                 title=entity_label or entity_id,
                 auto_open=auto,
             )
         )
-    elif domain == "agents" and entity_id:
-        actions.append({"label": "查看智能体", "route": "/agents"})
+    elif domain == "agents":
+        # agents 与 employees 同一概念（BOT）；勿再跳退役的 /agents 列表页
+        auto = (not has_progress_stage) and _read_action_auto_open(action)
+        if entity_id:
+            actions.append(
+                _shell_page_cta(
+                    label="查看 BOT",
+                    path=f"/proactive/{entity_id}",
+                    mount_id="employees.detail",
+                    title=entity_label or entity_id,
+                    auto_open=auto,
+                )
+            )
+        else:
+            actions.append(
+                _shell_page_cta(
+                    label="打开 BOT",
+                    path="/proactive",
+                    mount_id="employees.board",
+                    title="BOT",
+                    auto_open=auto,
+                )
+            )
     elif domain == "knowledge":
         vid = _first_str(
             result.get("kbId"),

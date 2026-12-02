@@ -174,23 +174,9 @@ class MemoryLiveFooterMiddleware(AgentMiddleware[AgentState]):
             ).strip()
         except Exception:
             logger.debug("MemoryLiveFooter: pending inbox skipped", exc_info=True)
-        # strip_memory_xml_blocks also drops ``<affect>`` — ride it on the live
-        # turn-tail message, fresh from profile/affect.md (same gate; per-agent vault).
-        affect_footer = ""
-        try:
-            from evoflow.agents.lead_agent.prompt import get_agent_affect_block
-
-            affect_footer = get_agent_affect_block(
-                agent_name,
-                principal_id=principal_id,
-            ).strip()
-        except Exception:
-            logger.debug("MemoryLiveFooter: affect inject skipped", exc_info=True)
-        # Live bits (profile/inbox/affect) mutate per call — they must NOT touch
-        # system, or every mutation invalidates the provider prefix cache from
-        # the top. System keeps only the frozen standing block; live bits ride
-        # the turn-tail HumanMessage below (the moving cache tail).
-        live_bits = [b for b in (profile_footer, pending_footer, affect_footer) if b]
+        # ``<affect>`` 已停注（默认平稳块无信息量）；profile / pending inbox 仍走 turn-tail。
+        # Live bits mutate per call — must NOT touch system (prefix cache).
+        live_bits = [b for b in (profile_footer, pending_footer) if b]
         base = strip_memory_xml_blocks(str(getattr(sm, "content", "") or "")).rstrip()
         chunks = [c for c in (base, standing) if c]
         merged = "\n\n".join(chunks).strip()

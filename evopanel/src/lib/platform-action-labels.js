@@ -6,14 +6,14 @@
 
 /** @type {Record<string, string>} */
 export const PLATFORM_DOMAIN_ZH = {
-  agents: '智能体角色',
+  agents: 'BOT',
   appearance: '界面外观',
   approvals: '审批',
   assets: '资产中心',
   automation: '定时自动化',
   channels: 'IM 渠道',
   diagnostics: '日志与异常诊断',
-  employees: '智能体员工岗位',
+  employees: 'BOT',
   eval: '评测中心',
   extensions: 'Agent应用',
   items: '用户事项/备忘',

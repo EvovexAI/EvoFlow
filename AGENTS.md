@@ -55,6 +55,7 @@ bash -n <脚本>
   - `python packages/harness/scripts/agent_self_metrics.py --days 7` —— 错误率 / 慢调用 / 重复踩坑 / 已消失
   - `python packages/harness/scripts/tool_latency_report.py --days 1` —— 工具耗时归因（含 bash 拆分）
   - `python packages/harness/scripts/context_cost_report.py --days 7` —— **工具返回值体积 → 上下文 → TTFT 分桶**（谁在灌字节、缓存命中率、按岗位耗时）
+  - `python packages/harness/scripts/prompt_cache_diag.py --days 2` / `--thread <id> --seq N` —— **缓存命中偏低深挖**（tool→user / 假 user / 前缀对照；技能 `prompt-cache-debug`）
   - `python packages/harness/scripts/obs_query.py --list-tables / --schema / --sql` —— 任意即席只读查询
   【self-evolution-bot · 2026-11-19 · 第67轮 · 模型:deepseek-v4.1-flash-1017】此处先前写成
   `scripts/…` 少了 `packages/harness/` 前缀，实测直接 `No such file or directory`；

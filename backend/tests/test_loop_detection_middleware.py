@@ -29,6 +29,28 @@ from evoflow.agents.middlewares.loop_detection_middleware import (
 )
 
 
+def _assert_pending_hint(mw: LoopDetectionMiddleware, thread_id: str, expected: str) -> None:
+    assert mw._pending_tool_hints.get(thread_id) == expected
+
+
+def _assert_tool_appended_hint(
+    mw: LoopDetectionMiddleware,
+    call: dict,
+    thread_id: str,
+    expected_hint: str,
+) -> ToolMessage:
+    request = _tool_request(call, thread_id=thread_id)
+
+    def handler(_request):
+        return ToolMessage(content="ok", tool_call_id=call["id"], name=str(call.get("name") or "tool"))
+
+    out = mw.wrap_tool_call(request, handler)
+    assert isinstance(out, ToolMessage)
+    assert expected_hint in str(out.content)
+    assert thread_id not in mw._pending_tool_hints
+    return out
+
+
 def _make_runtime(thread_id="test-thread"):
     """Build a minimal Runtime mock with context."""
     runtime = MagicMock()
@@ -155,11 +177,10 @@ class TestGlobalBatchHash:
             mw._apply(_make_state(tool_calls=call), runtime)
 
         result = mw._apply(_make_state(tool_calls=call), runtime)
-        assert result is not None
-        msgs = result["messages"]
-        assert len(msgs) == 1
-        assert isinstance(msgs[0], HumanMessage)
-        assert _WARNING_MSG == msgs[0].content
+        # Soft warn: no HumanMessage (cache-safe); queued for tool-append.
+        assert result is None
+        _assert_pending_hint(mw, "test-thread", _WARNING_MSG)
+        _assert_tool_appended_hint(mw, call[0], "test-thread", _WARNING_MSG)
 
     def test_warn_only_injected_once(self):
         mw = LoopDetectionMiddleware(warn_threshold=3, hard_limit=10)
@@ -170,11 +191,13 @@ class TestGlobalBatchHash:
             mw._apply(_make_state(tool_calls=call), runtime)
 
         result = mw._apply(_make_state(tool_calls=call), runtime)
-        assert result is not None
+        assert result is None
+        _assert_pending_hint(mw, "test-thread", _WARNING_MSG)
 
-        # Warning already injected — subsequent identical batch returns None.
+        # Warning already recorded — subsequent identical batch does not re-queue.
         result = mw._apply(_make_state(tool_calls=call), runtime)
         assert result is None
+        _assert_pending_hint(mw, "test-thread", _WARNING_MSG)
 
     def test_hard_limit_blocks_but_run_continues(self):
         mw = LoopDetectionMiddleware(warn_threshold=2, hard_limit=4)
@@ -184,13 +207,9 @@ class TestGlobalBatchHash:
         for _ in range(3):
             mw._apply(_make_state(tool_calls=call), runtime)
 
-        # Fourth batch hits hard limit — blocked ids registered, warn message returned.
+        # Fourth batch hits hard limit — blocked ids registered; no HumanMessage.
         result = mw._apply(_make_state(tool_calls=call), runtime)
-        assert result is not None
-        msgs = result["messages"]
-        assert len(msgs) == 1
-        assert isinstance(msgs[0], HumanMessage)
-        assert _BLOCK_MSG == msgs[0].content
+        assert result is None
 
         # wrap_tool_call rejects the blocked call with a synthetic error ToolMessage.
         request = _tool_request(call[0])
@@ -280,9 +299,9 @@ class TestExploreLoops:
         mw._apply(_make_state(tool_calls=call), runtime)
         mw._apply(_make_state(tool_calls=call), runtime)
         result = mw._apply(_make_state(tool_calls=call), runtime)
-        assert result is not None
-        assert isinstance(result["messages"][0], HumanMessage)
-        assert _EXPLORE_WARNING_MSG == result["messages"][0].content
+        assert result is None
+        _assert_pending_hint(mw, "explore-warn", _EXPLORE_WARNING_MSG)
+        _assert_tool_appended_hint(mw, call[0], "explore-warn", _EXPLORE_WARNING_MSG)
 
     def test_same_target_blocks_at_five(self):
         mw = LoopDetectionMiddleware()
@@ -293,8 +312,7 @@ class TestExploreLoops:
             mw._apply(_make_state(tool_calls=call), runtime)
 
         result = mw._apply(_make_state(tool_calls=call), runtime)
-        assert result is not None
-        assert _EXPLORE_BLOCK_MSG == result["messages"][0].content
+        assert result is None
 
         # The offending call id is blocked with a synthetic error ToolMessage.
         request = _tool_request(call[0], thread_id="explore-block")
@@ -327,14 +345,13 @@ class TestExploreLoops:
         runtime = _make_runtime("explore-search")
         call = [_rg_call("foo")]
 
-        warned_content = None
+        appended_warn = False
         for i in range(8):
             batch = [dict(call[0], id=f"call_rg_{i}")]
             result = mw._apply(_make_state(tool_calls=batch), runtime)
-            if result is not None:
-                warned_content = result["messages"][0].content
+            assert result is None
 
-            request = _tool_request(batch[0])
+            request = _tool_request(batch[0], thread_id="explore-search")
             executed = {"v": False}
 
             def handler(_request):
@@ -343,21 +360,23 @@ class TestExploreLoops:
 
             out = mw.wrap_tool_call(request, handler)
             assert executed["v"], "search tools must never be blocked"
-            assert out.content == "matches"
-        assert warned_content == _EXPLORE_WARNING_MSG  # warned once, never blocked
+            assert out.status != "error"
+            if _EXPLORE_WARNING_MSG in str(out.content):
+                appended_warn = True
+            else:
+                assert out.content == "matches"
+        assert appended_warn, "search tools should warn once via tool-append"
 
     def test_streak_warns_after_eight_batches(self):
         mw = LoopDetectionMiddleware()
         runtime = _make_runtime("explore-streak")
 
-        decision = None
         for i in range(8):
             # Fresh path every batch — same-target explore never fires.
             call = [_read_call(f"/tmp/fresh_{i}.txt")]
             result = mw._apply(_make_state(tool_calls=call), runtime)
-            if result is not None:
-                decision = result["messages"][0].content
-        assert decision == _EXPLORE_STREAK_WARN_MSG
+            assert result is None
+        _assert_pending_hint(mw, "explore-streak", _EXPLORE_STREAK_WARN_MSG)
 
     def test_streak_resets_on_act(self):
         mw = LoopDetectionMiddleware()

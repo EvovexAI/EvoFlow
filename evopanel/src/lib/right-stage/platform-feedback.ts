@@ -181,8 +181,8 @@ const DOMAIN_ENTITY_ZH: Record<string, string> = {
   knowledge: '知识库',
   workflow: '工作流',
   settings: '设置',
-  agents: '智能体',
-  employees: '智能体员工',
+  agents: 'BOT',
+  employees: 'BOT',
   tasks: '协作任务',
   items: '待办事项',
   skills: '技能',
@@ -201,7 +201,7 @@ const DOMAIN_SHORT_ZH: Record<string, string> = {
   knowledge: '知识库',
   workflow: '工作流',
   settings: '设置',
-  agents: '智能体',
+  agents: 'BOT',
   employees: 'BOT',
   tasks: '任务',
   items: '待办',
@@ -227,6 +227,9 @@ const CARD_TITLE_OVERRIDES: Record<string, string> = {
   'employees.create': '已创建员工',
   'employees.bind_channel_begin': '扫码绑定本岗 AI 员工',
   'employees.bind_channel_apply': '已绑定本岗 AI 员工',
+  'agents.create': '已创建 BOT',
+  'agents.update': '已更新 BOT',
+  'agents.delete': '已删除 BOT',
   'settings.set_default_model': '已更新默认模型',
   'appearance.patch': '已更新外观',
   'skills.install': '已安装技能',
@@ -271,6 +274,9 @@ const TITLE_OVERRIDES: Record<string, (label: string) => string> = {
   'employees.create': (label) => `已创建智能体员工「${label}」`,
   'employees.bind_channel_begin': (label) => `已为「${label}」生成绑定二维码`,
   'employees.bind_channel_apply': (label) => `已绑定本岗 AI 员工「${label}」`,
+  'agents.create': (label) => `已创建 BOT「${label}」`,
+  'agents.update': (label) => `已更新 BOT「${label}」配置`,
+  'agents.delete': (label) => `已删除 BOT「${label}」`,
   'settings.set_default_model': (label) => `默认模型已改为「${label}」`,
   'appearance.patch': () => '界面外观已更新',
   'skills.install': (label) => `已安装技能「${label}」`,
@@ -291,6 +297,16 @@ function parseJsonObject(raw: unknown): Record<string, unknown> | null {
   } catch {
     return null
   }
+}
+
+function normalizeBotCtaLabel(label: string, fallback: string): string {
+  const raw = String(label || '').trim()
+  if (!raw) return fallback
+  if (/智能体|员工/.test(raw) && /查看|打开/.test(raw)) {
+    if (raw.includes('打开')) return '打开 BOT'
+    return '查看 BOT'
+  }
+  return raw
 }
 
 function asString(value: unknown): string {
@@ -805,9 +821,15 @@ export function enrichShellPageOpenStages(ui: PlatformUiFeedback): PlatformUiFee
       if (a.openStage) {
         const rawPath = asString(a.openStage.data?.path) || asString(a.openStage.data?.route) || asString(a.route)
         let nextPath = rawPath
-        if (rawPath === '/employees' || rawPath === '/employees/') nextPath = '/proactive'
-        else {
-          const m = rawPath.match(/^\/employees\/([^/?#]+)\/?$/)
+        if (
+          rawPath === '/employees' ||
+          rawPath === '/employees/' ||
+          rawPath === '/agents' ||
+          rawPath === '/agents/'
+        ) {
+          nextPath = '/proactive'
+        } else {
+          const m = rawPath.match(/^\/(?:employees|agents)\/([^/?#]+)\/?$/)
           if (m) nextPath = `/proactive/${decodeURIComponent(m[1])}`
         }
         if (nextPath && nextPath !== rawPath) {
@@ -820,6 +842,14 @@ export function enrichShellPageOpenStages(ui: PlatformUiFeedback): PlatformUiFee
             },
           }
           a.route = nextPath
+          touched = true
+        }
+      }
+      // 旧文案「查看智能体」→「查看 BOT」
+      if (a.label) {
+        const nextLabel = normalizeBotCtaLabel(a.label, a.label)
+        if (nextLabel !== a.label) {
+          a.label = nextLabel
           touched = true
         }
       }
@@ -847,12 +877,14 @@ export function enrichShellPageOpenStages(ui: PlatformUiFeedback): PlatformUiFee
       route === '/proactive' ||
       route === '/proactive/' ||
       route === '/employees' ||
-      route === '/employees/'
+      route === '/employees/' ||
+      route === '/agents' ||
+      route === '/agents/'
     ) {
       Object.assign(
         a,
         shellPageAction({
-          label: a.label || '打开 BOT',
+          label: normalizeBotCtaLabel(a.label || '', '打开 BOT'),
           path: '/proactive',
           mountId: 'employees.board',
           title: 'BOT',
@@ -863,13 +895,13 @@ export function enrichShellPageOpenStages(ui: PlatformUiFeedback): PlatformUiFee
       touched = true
       continue
     }
-    const emp = route.match(/^\/(?:proactive|employees)\/([^/?#]+)\/?$/)
+    const emp = route.match(/^\/(?:proactive|employees|agents)\/([^/?#]+)\/?$/)
     if (emp && emp[1] !== 'board' && emp[1] !== 'approvals') {
       const path = `/proactive/${decodeURIComponent(emp[1])}`
       Object.assign(
         a,
         shellPageAction({
-          label: a.label || '查看 BOT',
+          label: normalizeBotCtaLabel(a.label || '', '查看 BOT'),
           path,
           mountId: 'employees.detail',
           title: entityLabel || 'BOT',
@@ -1193,8 +1225,28 @@ function buildActions(action: string, domain: string, entityId: string): Platfor
       }),
     ]
   }
+  // agents.* 与 employees.* 同一产品概念（BOT）；勿再跳退役的 /agents 页
+  if (domain === 'agents' && entityId) {
+    return [
+      shellPageAction({
+        label: '查看 BOT',
+        path: `/proactive/${entityId}`,
+        mountId: 'employees.detail',
+        autoOpen: shouldAutoOpenAction(action),
+      }),
+    ]
+  }
   if (domain === 'agents') {
-    return [{ label: '查看智能体', route: '/agents' }]
+    return [
+      shellPageAction({
+        label: '打开 BOT',
+        path: '/proactive',
+        mountId: 'employees.board',
+        title: 'BOT',
+        entityLabel: 'BOT',
+        autoOpen: shouldAutoOpenAction(action),
+      }),
+    ]
   }
   if (domain === 'skills') {
     return [{ label: '打开技能', route: '/settings?tab=skill-management' }]
@@ -1286,7 +1338,7 @@ function uiFromBackend(obj: Record<string, unknown>): PlatformUiFeedback | null 
   const uiRaw = obj.ui
   if (!uiRaw || typeof uiRaw !== 'object' || Array.isArray(uiRaw)) return null
   const ui = uiRaw as Record<string, unknown>
-  const title = asString(ui.title)
+  let title = asString(ui.title)
   if (!title) return null
   const kindRaw = asString(ui.kind).toLowerCase()
   const kind: PlatformUiFeedback['kind'] =
@@ -1299,16 +1351,29 @@ function uiFromBackend(obj: Record<string, unknown>): PlatformUiFeedback | null 
   if (!actions.length && action && domain) {
     actions = buildActions(action, domain, entityId || '')
   }
+  let subtitle = asString(ui.subtitle) || undefined
+  let entityLabel = asString(ui.entityLabel) || undefined
+  // agents/employees 已统一为 BOT：纠正线上下发的旧标题/副标题/CTA 文案
+  if (domain === 'agents' || domain === 'employees') {
+    const fixBotCopy = (s: string) =>
+      String(s || '')
+        .replace(/智能体员工/g, 'BOT')
+        .replace(/智能体角色/g, 'BOT')
+        .replace(/智能体/g, 'BOT')
+    title = fixBotCopy(title)
+    if (subtitle) subtitle = fixBotCopy(subtitle)
+    if (entityLabel) entityLabel = fixBotCopy(entityLabel)
+  }
   const out: PlatformUiFeedback = {
     kind,
     verb: asString(ui.verb) || undefined,
     domain: domain || undefined,
     entityType: asString(ui.entityType) || undefined,
-    entityLabel: asString(ui.entityLabel) || undefined,
+    entityLabel,
     entityId,
     icon: asString(ui.icon) || undefined,
     title,
-    subtitle: asString(ui.subtitle) || undefined,
+    subtitle,
     details: asDetails(ui.details),
     actions,
     action,
@@ -1352,15 +1417,22 @@ export function navigatePlatformFeedbackRoute(route: string): void {
   if (!next || typeof window === 'undefined') return
   // 别名落到真实菜单路由，避免主区 404 / 空白 / 错页（旧 CTA 曾把技能指到资源市场）
   const bare = next.replace(/^#/, '').split('?')[0]
-  if (next === '/employees' || next === '#/employees') next = '/proactive'
-  else if (next === '/tasks/items' || next === '#/tasks/items') next = '/tasks?tab=items'
+  if (
+    next === '/employees' ||
+    next === '#/employees' ||
+    next === '/agents' ||
+    next === '#/agents'
+  ) {
+    next = '/proactive'
+  } else if (next === '/tasks/items' || next === '#/tasks/items') next = '/tasks?tab=items'
   else if (bare === '/skills' || bare === '/skills/') {
-    // `/skills` → AssetCenter 体验/市场；技能管理在设置中心
+    // `/skills` → AssetCenter 技能/市场；技能管理在设置中心
     next = '/settings?tab=skill-management'
   } else if (bare === '/tools' || bare === '/tools/') {
     next = '/settings?tab=mcp-connectors'
   } else {
-    const emp = next.replace(/^#/, '').match(/^\/employees\/([^/?#]+)/)
+    // agents / employees 已统一为 BOT → /proactive；勿再进退役 #/agents/:code
+    const emp = next.replace(/^#/, '').match(/^\/(?:employees|agents)\/([^/?#]+)/)
     if (emp) next = `/proactive/${emp[1]}`
     else {
       const items = next.replace(/^#/, '').match(/^\/tasks\/items\/?(\?.*)?$/)

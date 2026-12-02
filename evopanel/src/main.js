@@ -441,7 +441,31 @@ async function createAgentTraceRouteModule() {
 }
 
 async function createAgentsRedirectModule() {
+  // 旧「智能体」入口：列表并入专家/BOT；详情统一到 /proactive/:code
   navigate('/expert')
+  return {
+    render() {
+      const el = document.createElement('div')
+      el.hidden = true
+      return el
+    },
+  }
+}
+
+/** 退役 #/agents/:code → BOT 详情 #/proactive/:code */
+async function createAgentDetailRedirectModule() {
+  const raw = String(window.location.hash || '').replace(/^#/, '')
+  const path = raw.split('?')[0] || ''
+  const m = path.match(/^\/agents\/([^/]+)$/)
+  let code = ''
+  if (m) {
+    try {
+      code = decodeURIComponent(m[1] || '').trim()
+    } catch {
+      code = String(m[1] || '').trim()
+    }
+  }
+  navigate(code ? `/proactive/${encodeURIComponent(code)}` : '/proactive')
   return {
     render() {
       const el = document.createElement('div')
@@ -644,7 +668,7 @@ async function boot() {
   registerRoute('/models', () => import('./pages/models.js'))
   registerRoute('/agents', createAgentsRedirectModule)
   registerRoute('/agents/team/:code', createAgentsRedirectModule)
-  registerRoute('/agents/:code', () => import('./pages/agent-detail.js'))
+  registerRoute('/agents/:code', createAgentDetailRedirectModule)
   registerRoute('/assets', () => import('./pages/assets.js'))
   registerRoute('/memory', () => import('./pages/assets.js'))
   registerRoute('/memory/atoms', () => import('./pages/assets.js'))

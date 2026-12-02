@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.65] - 2026-12-02
+
+相对 **1.3.64**：提示词缓存诊断；循环检测与上下文用量提示；平台反馈右栏与浏览器面板。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.65.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **循环检测**：中间件判据更准
+- **上下文用量提示**：用量提示中间件与测试对齐
+- **平台反馈右栏**：打开舞台与反馈展示更稳
+
+### Changed
+
+- **提示词缓存**：缓存命中指标、观测汇总与诊断脚本
+- **部门群 / 浏览器面板**：群聊与内嵌浏览器衔接
+
 ## [1.3.64] - 2026-12-02
 
 相对 **1.3.63**：TTS 订阅失效熔断；渠道坏凭证自动关闭；部门群粘性/偏好；平台反馈与会话列表。
