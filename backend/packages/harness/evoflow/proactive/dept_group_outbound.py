@@ -18,7 +18,8 @@ from urllib.parse import unquote, urlparse
 logger = logging.getLogger(__name__)
 
 _RE_DEPT_CHAT = re.compile(r"^dept:([^:]+):chat$", re.IGNORECASE)
-_RE_DEPT_STICKY = re.compile(r":chat:dept-([^:/]+)$", re.IGNORECASE)
+# 兼容 gen0 ``…:chat:dept-{id}`` 与 rollover ``…:chat:dept-{id}:rN``
+_RE_DEPT_STICKY = re.compile(r":chat:dept-([^:/]+?)(?:\:r\d+)?$", re.IGNORECASE)
 _IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"}
 
 

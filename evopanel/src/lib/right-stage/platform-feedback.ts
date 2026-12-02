@@ -1223,6 +1223,8 @@ function inferPlatformUiFeedbackFallback(
   const [domain, verb] = action.split('.', 2)
   // ui.*（panel/show/hide/…）全是界面操控，不要冒「ui操作成功」toast / 反馈卡
   if (domain === 'ui') return null
+  // openai.chat / vision：结果在工具正文，不要冒「OpenAI…操作成功」
+  if (domain === 'openai') return null
   // 普通只读不发反馈；查看详情 / 列表要能开 shell-page
   if (
     !domain ||

@@ -452,6 +452,16 @@ class WecomChannel(Channel):
                         "Fix bot_id/secret in channel settings and restart WeCom.",
                         exc,
                     )
+                    try:
+                        from app.channels.auth_fail_disable import (
+                            disable_channel_after_permanent_auth_error,
+                        )
+
+                        disable_channel_after_permanent_auth_error(
+                            "wecom", detail=str(exc)
+                        )
+                    except Exception:
+                        logger.debug("wecom auth-fail disable skipped", exc_info=True)
                     self._fail_pending_responses(RuntimeError("WeCom credentials invalid"))
                     return
                 logger.warning("[Wecom] websocket error: %s", exc)

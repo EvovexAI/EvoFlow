@@ -57,6 +57,11 @@ export const DEFAULT_PANEL_SETTINGS = {
   liquidGlassReadabilityDim: 36,
   /** 科技风：赛博朋克风格，替代液态玻璃 */
   sciFiUIEnabled: false,
+  /**
+   * 部门群：员工发言未 @ 时负责人是否兜底（UI「员工说话也接」）。
+   * 默认开；关掉后写进 panel.ui，切面板/重启仍保持。
+   */
+  deptGroupAutoHeadCatch: true,
 }
 
 const LS_MIGRATION_FLAG = 'evopanel_panel_settings_migrated_v1'

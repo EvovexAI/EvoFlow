@@ -21,6 +21,7 @@ import {
 import { toast } from '../../components/toast.js'
 import {
   deptMemberWorkSessionKey,
+  ensureDeptMemberWorkSessionKey,
   loadLatestDeptMemberReply,
   runDeptMemberWorkTurn,
 } from '../lib/dept-member-work-session.js'
@@ -1238,10 +1239,15 @@ export function HomeDeptGroupChat({
         String((person as HomeCmdPerson).role_name || '').trim() || code
       const ownerSk =
         String(shellSessionKey || '').trim() || deptChatSessionKey(dept.id)
-      const employeeSk = deptMemberWorkSessionKey(dept.id, code)
       const liveBusy = getDeptMemberLivePhase(dept.id, code) !== 'idle'
       setThreadCode(code)
-      void import('../../lib/right-stage/open-employee-process-stage.js').then((m) => {
+      void (async () => {
+        const ensured = await ensureDeptMemberWorkSessionKey(dept.id, code, {
+          maybeRollover: false,
+        })
+        const employeeSk =
+          ensured.sessionKey || deptMemberWorkSessionKey(dept.id, code)
+        const m = await import('../../lib/right-stage/open-employee-process-stage.js')
         m.openEmployeeProcessInRightStage(
           {
             taskId: `live:${code}`,
@@ -1258,7 +1264,7 @@ export function HomeDeptGroupChat({
             forceExpand: true,
           },
         )
-      })
+      })()
     },
     [dept.id, shellSessionKey],
   )
@@ -1315,7 +1321,11 @@ export function HomeDeptGroupChat({
       setThreadCode(code)
       setThreadLoading(true)
       try {
-        const sk = deptMemberWorkSessionKey(dept.id, code)
+        const ensured = await ensureDeptMemberWorkSessionKey(dept.id, code, {
+          maybeRollover: false,
+        })
+        const sk =
+          ensured.sessionKey || deptMemberWorkSessionKey(dept.id, code)
         const res = sk
           ? await api.chatHistory(sk, 60)
           : await api.proactiveGetMessages(code, { limit: 60 })

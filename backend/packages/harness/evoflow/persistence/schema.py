@@ -1373,6 +1373,16 @@ CREATE TABLE IF NOT EXISTS evoflow_dept_group_wake_jobs (
     updated_at TEXT NOT NULL DEFAULT ''
 );
 
+-- 部门群员工 sticky 代际指针：逻辑键不变，活跃键可 :r{n} 轮转。
+CREATE TABLE IF NOT EXISTS evoflow_dept_group_sticky_pointer (
+    dept_id TEXT NOT NULL,
+    agent_code TEXT NOT NULL,
+    active_session_key TEXT NOT NULL,
+    generation INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (dept_id, agent_code)
+);
+
 CREATE TABLE IF NOT EXISTS evoflow_session_child_works (
     work_id TEXT PRIMARY KEY,
     session_key TEXT NOT NULL,
@@ -2428,6 +2438,7 @@ _POST_BASELINE_TABLES: tuple[str, ...] = (
     # 【self-evolution-bot · 2026-11-20 · 第88轮 · 模型:deepseek-v4.1-flash-1017】
     # 群叫醒队列落库；已 stamped 的库靠这条 backfill 建表。
     "evoflow_dept_group_wake_jobs",
+    "evoflow_dept_group_sticky_pointer",
     # 【lifecycle · 2026-11-21】v4 权威 delta 日志持久化（ZCode durable event 语义）：
     # 发送/停止/流式每一帧 delta 落库，事后审计「这条流/轮发生了什么、断在哪」。
     "evoflow_v4_event_log",

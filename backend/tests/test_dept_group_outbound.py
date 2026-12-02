@@ -14,6 +14,10 @@ def test_parse_dept_id_from_session_keys():
     assert (
         out.parse_dept_id_from_session_key("proactive:director:chat:dept-aigc") == "aigc"
     )
+    assert (
+        out.parse_dept_id_from_session_key("proactive:director:chat:dept-aigc:r3")
+        == "aigc"
+    )
     assert out.parse_dept_id_from_session_key("agent:main:xxx") == ""
 
 

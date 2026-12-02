@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.64] - 2026-12-02
+
+相对 **1.3.63**：TTS 订阅失效熔断；渠道坏凭证自动关闭；部门群粘性/偏好；平台反馈与会话列表。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.64.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **语音 TTS 刷屏**：订阅过期熔断，避免每句 502+堆栈
+- **渠道坏凭证**：永久鉴权失败后自动关闭通道
+- **部门群偏好 / 粘性**：群偏好与粘性成员落盘更稳
+
+### Changed
+
+- **部门群 / 会话列表**：首页群聊与成员工作会话衔接
+- **V4 流桥 / 平台反馈**：流行桥接与 OpenAI 动作反馈对齐
+
 ## [1.3.63] - 2026-11-30
 
 相对 **1.3.62**：忙会话避让；部门群唤醒持久化；V4 工作段交错；员工右栏衔接。

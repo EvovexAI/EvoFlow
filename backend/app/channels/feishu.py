@@ -1410,9 +1410,11 @@ class FeishuChannel(Channel):
                     break
                 if self._is_permanent_feishu_ws_error(exc):
                     permanent = True
+                    # 不整平台 disable：飞书常多账号，一个 app_id 坏不应拖死其它员工号。
                     logger.error(
                         "Feishu WebSocket stopped: permanent credential error (%s). "
-                        "Fix app_id/app_secret in channel settings and restart the channel.",
+                        "Fix app_id/app_secret for this account in channel settings "
+                        "(other Feishu accounts keep running).",
                         exc,
                     )
                 else:

@@ -2,9 +2,11 @@
  * 部门群聊 @ 成员：复用 proactive 员工对话会话（全工具 harness + 多轮历史），
  * 不用会议 speak_in_meeting 口头模板。
  *
- * sessionKey 稳定为 ``proactive:{code}:chat:dept-{deptId}``，同一部门同一人始终续聊。
+ * 逻辑键 ``proactive:{code}:chat:dept-{deptId}``；超阈后活跃键可为 ``…:r{n}``。
+ * 发话前经 ``/api/dept-groups/sticky/ensure`` 解析当前代际。
  */
 import { api } from '../../lib/tauri-api.js'
+import { gatewayJson } from '../../lib/gateway-json.js'
 import { normalizeChatToolPayloadToEntries } from '../../lib/chat-normalize.js'
 import { formatActivityLabelsFromToolCalls } from '../../lib/tool-display.js'
 import { deptChatSessionKey } from './dept-chat-session.js'
@@ -27,6 +29,7 @@ export function isLightweightDeptTurn(text: string): boolean {
   return /^(?:群聊回填验收\s+[\w-]+[：:]\s*)?(?:只|仅)回复[“「"][^”」"\n]{1,100}[”」"](?:[，,]不要查资料、调用工具、绘图或点名任何同事[。.]?)?[。.!！\s]*$/.test(t)
 }
 
+/** 逻辑键（gen0）。右栏/投影在 ensure 失败时应回落此键。 */
 export function deptMemberWorkSessionKey(deptId: string, agentCode: string): string {
   const code = String(agentCode || '').trim()
   const did = String(deptId || '')
@@ -36,6 +39,52 @@ export function deptMemberWorkSessionKey(deptId: string, agentCode: string): str
     .slice(0, 120)
   if (!code || !did) return ''
   return `proactive:${code}:chat:dept-${did}`
+}
+
+export type EnsuredDeptSticky = {
+  sessionKey: string
+  logicalKey: string
+  generation: number
+  rolledOver: boolean
+}
+
+/**
+ * 解析当前活跃 sticky（可触发超阈 rollover）。失败时回落逻辑键。
+ */
+export async function ensureDeptMemberWorkSessionKey(
+  deptId: string,
+  agentCode: string,
+  opts?: { maybeRollover?: boolean },
+): Promise<EnsuredDeptSticky> {
+  const logicalKey = deptMemberWorkSessionKey(deptId, agentCode)
+  if (!logicalKey) {
+    return { sessionKey: '', logicalKey: '', generation: 0, rolledOver: false }
+  }
+  try {
+    const res = (await gatewayJson('POST', '/api/dept-groups/sticky/ensure', {
+      dept_id: String(deptId || '').trim(),
+      agent_code: String(agentCode || '').trim(),
+      maybe_rollover: opts?.maybeRollover !== false,
+    })) as {
+      ok?: boolean
+      session_key?: string
+      logical_key?: string
+      generation?: number
+      rolled_over?: boolean
+    }
+    const sk = String(res?.session_key || '').trim()
+    if (sk) {
+      return {
+        sessionKey: sk,
+        logicalKey: String(res?.logical_key || logicalKey).trim() || logicalKey,
+        generation: Number(res?.generation) || 0,
+        rolledOver: !!res?.rolled_over,
+      }
+    }
+  } catch {
+    /* 后端未升级 / 网络失败 → 回落 gen0，行为与改造前一致 */
+  }
+  return { sessionKey: logicalKey, logicalKey, generation: 0, rolledOver: false }
 }
 
 function extractContentField(content: unknown): string {
@@ -184,7 +233,8 @@ export async function runDeptMemberWorkTurn(
 ): Promise<DeptMemberWorkTurnResult> {
   const code = String(opts.agentCode || '').trim()
   const deptId = String(opts.deptId || '').trim()
-  const sk = deptMemberWorkSessionKey(deptId, code)
+  const ensured = await ensureDeptMemberWorkSessionKey(deptId, code)
+  const sk = ensured.sessionKey
   if (!sk) throw new Error('缺少部门或员工')
 
   const roleName = String(opts.roleName || code).trim() || code
@@ -195,6 +245,8 @@ export async function runDeptMemberWorkTurn(
   const turnPerf: Record<string, any> = {
     sessionKey: sk, agentCode: code, startedAt: perfStartedAt,
     mode: isLightweightDeptTurn(goal) ? 'ask' : 'agent',
+    stickyGeneration: ensured.generation,
+    stickyRolledOver: ensured.rolledOver,
     stageMs: {}, historyReads: 0, historyRows: 0, historyReadMs: 0, statusReads: 0,
   }
   // Numeric diagnostics only: never retain a prompt, message body or credentials.
@@ -266,6 +318,8 @@ export async function runDeptMemberWorkTurn(
     dept_group_steward: stewardMode,
     // 花名册进系统提示（dept_group_im）；勿再塞进用户消息
     dept_group_roster: rosterNames,
+    dept_group_sticky_generation: ensured.generation,
+    dept_group_sticky_logical: ensured.logicalKey,
     ...roleRuntimePatch,
   }
 

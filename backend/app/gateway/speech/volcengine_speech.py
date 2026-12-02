@@ -5,6 +5,8 @@ import hashlib
 import json
 import logging
 import os
+import threading
+import time
 import uuid
 
 import httpx
@@ -68,6 +70,62 @@ _AGENT_PLAN_DEDUCT_MARKERS = (
     "Agent Plan deduction is not enabled",
     "未开通 Agent Plan",
 )
+
+_INVALID_SUBSCRIPTION_MARKERS = (
+    "InvalidSubscription",
+    "does not have a valid AgentPlan subscription",
+    "subscription has expired",
+    "AgentPlan subscription",
+)
+
+# Process-local circuit: InvalidSubscription cannot self-heal until the user renews.
+_tts_circuit_lock = threading.Lock()
+_tts_circuit_until_mono = 0.0
+_tts_circuit_reason = ""
+
+
+def _tts_circuit_ttl_sec() -> float:
+    raw = (os.getenv("EVOFLOW_TTS_CIRCUIT_TTL_SEC") or "1800").strip()
+    try:
+        return max(60.0, min(24 * 3600.0, float(raw)))
+    except ValueError:
+        return 1800.0
+
+
+def _trip_tts_circuit(reason: str) -> None:
+    global _tts_circuit_until_mono, _tts_circuit_reason
+    ttl = _tts_circuit_ttl_sec()
+    with _tts_circuit_lock:
+        _tts_circuit_until_mono = time.monotonic() + ttl
+        _tts_circuit_reason = reason
+    logger.error(
+        "TTS circuit open for %.0fs: %s (renew Agent Plan or switch TTS key; "
+        "set EVOFLOW_TTS_CIRCUIT_TTL_SEC to tune)",
+        ttl,
+        reason[:200],
+    )
+
+
+def _tts_circuit_blocked_message() -> str | None:
+    with _tts_circuit_lock:
+        until = _tts_circuit_until_mono
+        reason = _tts_circuit_reason
+    now = time.monotonic()
+    if until <= now:
+        return None
+    left = int(until - now)
+    return (
+        f"TTS 已熔断（约 {left}s 后重试）：{reason or '上游订阅无效'}。"
+        f"请到火山方舟续订 Agent Plan 或更换语音密钥。控制台：{SPEECH_CONSOLE_URL}"
+    )
+
+
+def reset_tts_circuit_for_tests() -> None:
+    """Test helper — clear the process-local TTS circuit."""
+    global _tts_circuit_until_mono, _tts_circuit_reason
+    with _tts_circuit_lock:
+        _tts_circuit_until_mono = 0.0
+        _tts_circuit_reason = ""
 
 _STREAMING_ASR_RESOURCE_IDS = frozenset(
     {
@@ -242,8 +300,29 @@ def _is_agent_plan_deduct_error(message: str) -> bool:
     return any(m in text for m in _AGENT_PLAN_DEDUCT_MARKERS)
 
 
+def _is_invalid_subscription_error(message: str, code=None) -> bool:
+    """Agent Plan subscription missing/expired — permanent until user renews."""
+    text = str(message or "")
+    if any(m in text for m in _INVALID_SUBSCRIPTION_MARKERS):
+        return True
+    # Volc openspeech wraps Ark 400 InvalidSubscription as business code 45000000.
+    if code in (45000000, "45000000") and "subscription" in text.lower():
+        return True
+    if code in (45000000, "45000000") and "InvalidSubscription" in text:
+        return True
+    return False
+
+
 def _format_tts_business_error(code, message: str) -> str:
     raw = str(message or "")
+    if _is_invalid_subscription_error(raw, code) or (
+        code in (45000000, "45000000") and "InvalidSubscription" in raw
+    ):
+        return (
+            "火山 Agent Plan 订阅无效或已过期（InvalidSubscription）。"
+            "请到方舟控制台续订/开通后再用语音播报，或更换有效的语音密钥。"
+            f"控制台：https://console.volcengine.com/ark/region ；说明：{AGENT_PLAN_DOC_URL}"
+        )
     if _is_agent_plan_deduct_error(raw) or code in (45000030, "45000030"):
         return f"当前方舟 Key 未开通 Agent Plan 语音抵扣（AgentPlanDeductNotEnabled）。请确认已订阅 Agent Plan，并在方舟控制台开启语音/AFP 抵扣；TTS 应使用 Plan 接口与 Resource-Id=seed-tts-2.0。说明：{AGENT_PLAN_DOC_URL}"
     if code in (55000000, "55000000") or "resource id is mismatched" in raw.lower():
@@ -258,6 +337,11 @@ def _format_tts_business_error(code, message: str) -> str:
 
 def _raise_tts_business_error(code, message: str) -> None:
     text = _format_tts_business_error(code, message)
+    if _is_invalid_subscription_error(text, code) or _is_invalid_subscription_error(
+        str(message or ""), code
+    ):
+        _trip_tts_circuit(text)
+        raise ValueError(text) from None
     if _is_agent_plan_deduct_error(text) or code in (45000030, "45000030"):
         raise ValueError(text) from None
     raise RuntimeError(text)
@@ -397,6 +481,9 @@ def synthesize_speech_v3(
     preview: bool = False,
     speech_rate: int | None = None,
 ) -> tuple[bytes, str]:
+    blocked = _tts_circuit_blocked_message()
+    if blocked:
+        raise ValueError(blocked)
     api_key, configured_resource, default_speaker, _, agent_plan = _require_credentials()
     use_speaker, explicit_speaker = _sanitize_volc_speaker(speaker, default_speaker)
     resource_id = _resolve_tts_resource_id(use_speaker, configured_resource)
@@ -505,6 +592,9 @@ async def synthesize_speech_v3_stream(
     import base64 as _b64
     import json as _json
 
+    blocked = _tts_circuit_blocked_message()
+    if blocked:
+        raise ValueError(blocked)
     api_key, configured_resource, default_speaker, _, agent_plan = _require_credentials()
     use_speaker, explicit_speaker = _sanitize_volc_speaker(speaker, default_speaker)
     resource_id = _resolve_tts_resource_id(use_speaker, configured_resource)

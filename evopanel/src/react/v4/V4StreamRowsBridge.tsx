@@ -143,6 +143,9 @@ const _stickySnapshotByThread = new Map<
 >();
 const STICKY_SNAPSHOT_MS = 8_000;
 let _memPressureTimer: ReturnType<typeof setTimeout> | null = null;
+/** critical 清 sticky 后短窗口内禁止回填，避免 2s 巡检反复清+记刷屏。 */
+let _stickyClearedUnderPressureUntil = 0;
+let _lastMemPressureLogAt = 0;
 
 function _rememberStickySnapshot(
   sessionId: string,
@@ -150,6 +153,7 @@ function _rememberStickySnapshot(
 ): void {
   const id = String(sessionId || "").trim();
   if (!id || !snapshot) return;
+  if (Date.now() < _stickyClearedUnderPressureUntil) return;
   _stickySnapshotByThread.set(id, { snapshot, at: Date.now() });
   if (_stickySnapshotByThread.size > 24) {
     const cutoff = Date.now() - STICKY_SNAPSHOT_MS;
@@ -187,6 +191,9 @@ export function peekEvoflowV4HasPaintableSnapshot(sessionId: string): boolean {
 function _clearStickySnapshots(): number {
   const n = _stickySnapshotByThread.size;
   _stickySnapshotByThread.clear();
+  if (n > 0) {
+    _stickyClearedUnderPressureUntil = Date.now() + 60_000;
+  }
   return n;
 }
 
@@ -223,27 +230,30 @@ function _runMemoryPressurePass(): void {
   });
   const shrunk = shrinkAllLiveProjectionWindows();
   const stickyCleared = level === "critical" ? _clearStickySnapshots() : 0;
-  if (closed > 0 || shrunk > 0 || stickyCleared > 0) {
-    logV4Life({
-      event: "mem_pressure_evict_warm",
-      // warn only — critical eviction is protective, not a product failure.
-      // skipDedupe=false so 2s critical polls don't flood frontend ERROR logs.
-      level: "warn",
-      zh:
-        level === "critical"
-          ? `渲染内存危急：清 keep-warm ${closed}、裁窗口 ${shrunk}、清 sticky ${stickyCleared}，避免 Out of Memory。`
-          : `渲染内存偏高：清 keep-warm ${closed}、裁窗口 ${shrunk}。`,
-      detail: {
-        closed,
-        shrunk,
-        stickyCleared,
-        level,
-        pinned: _pinnedLeases.size,
-        heapMb: readRendererHeapMb(),
-        onlyWithoutSnapshot,
-      },
-    });
-  }
+  const didWork = closed > 0 || shrunk > 0 || stickyCleared > 0;
+  if (!didWork) return;
+  const now = Date.now();
+  // 2s critical 巡检：有实质驱逐时也最多 15s 打一行，别把 frontend 日志刷成「假 OOM」。
+  if (now - _lastMemPressureLogAt < 15_000) return;
+  _lastMemPressureLogAt = now;
+  logV4Life({
+    event: "mem_pressure_evict_warm",
+    // warn only — critical eviction is protective, not a product failure.
+    level: "warn",
+    zh:
+      level === "critical"
+        ? `渲染内存危急：清 keep-warm ${closed}、裁窗口 ${shrunk}、清 sticky ${stickyCleared}。`
+        : `渲染内存偏高：清 keep-warm ${closed}、裁窗口 ${shrunk}。`,
+    detail: {
+      closed,
+      shrunk,
+      stickyCleared,
+      level,
+      pinned: _pinnedLeases.size,
+      heapMb: readRendererHeapMb(),
+      onlyWithoutSnapshot,
+    },
+  });
 }
 
 function _ensureMemoryPressureWatch(): void {

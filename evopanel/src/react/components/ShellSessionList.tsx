@@ -639,7 +639,7 @@ export function ShellSessionList({
   /**
    * 冷启动：刷新/重启后已恢复员工会话时，左侧 BOT 筛选对齐到该岗位。
    * 旧逻辑在不一致时清成「全部员工」，展开侧栏会落到花名册第一个，与当前对话对不上。
-   * 仅同步一次；之后「全部员工」/点选会话仍不强制改写（见 openNewEmployeeChat / 右键「只看此人」）。
+   * 仅同步一次；之后「全部员工」/点选会话 / 组头新对话仍不强制改写（「只看此人」靠右键）。
    */
   const employeeFocusColdSyncedRef = useRef(false)
   useEffect(() => {
@@ -1198,7 +1198,7 @@ export function ShellSessionList({
     [toppedRankMap],
   )
 
-  // 「只看此人」：右键菜单 / 开新员工对话会写入；点进某会话不改写（冷启动对齐见上方 effect）。
+  // 「只看此人」：仅右键菜单显式写入；点进某会话 / 新开对话不改写（冷启动对齐见上方 effect）。
 
   useEffect(() => {
     if (!botDeptMenuOpen) return
@@ -1229,11 +1229,26 @@ export function ShellSessionList({
     (agentCode: string) => {
       const code = String(agentCode || '').trim()
       if (!code) return
-      // 与会话一并锁定左侧，刷新后冷启动才能对上人（不只依赖右键「只看此人」）
-      setFocusedEmployeeCode(code)
-      saveFocusedEmployeeCode(code)
-      setFocusedBotDeptKey(null)
-      saveFocusedBotDeptKey(null)
+      // 部门花名册下点组头「+」/右键「新对话」时：只开会话，不要切成「只看此人」
+      // 并清掉部门筛选——否则左侧只剩该员工，其他同事要再下拉选部门才能看见。
+      // 若顶栏已锁定单人，则对齐到本会话岗位（仍保持单人视图）。
+      const alreadyFocused = String(focusedEmployeeCodeRef.current || '').trim()
+      if (alreadyFocused) {
+        if (alreadyFocused.toLowerCase() !== code.toLowerCase()) {
+          setFocusedEmployeeCode(code)
+          saveFocusedEmployeeCode(code)
+        }
+      } else {
+        const empKey = normalizeEmployeeCodeKey(code)
+        if (empKey) {
+          setCollapsedGroupKeys((prev) => {
+            if (!prev.has(empKey)) return prev
+            const next = new Set(prev)
+            next.delete(empKey)
+            return next
+          })
+        }
+      }
       const stamp = new Date().toISOString().replace(/[:/\\]/g, '-')
       const sk = `proactive:${code}:chat:${stamp}`
       clearPendingShellSession()

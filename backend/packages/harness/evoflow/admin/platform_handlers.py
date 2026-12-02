@@ -826,12 +826,62 @@ def openai_chat(args: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "action": "openai.chat", **result}
 
 
+def _vision_reply_claims_no_image(text: str) -> bool:
+    raw = str(text or "").strip()
+    if not raw:
+        return False
+    low = raw.lower()
+    zh = (
+        "没有收到图片",
+        "未上传",
+        "看不到图",
+        "没有看到图",
+        "无法看到图",
+        "没有图片",
+        "未提供图片",
+        "没有附带图片",
+        "未附带图片",
+    )
+    en = (
+        "no image",
+        "didn't receive",
+        "did not receive",
+        "cannot see the image",
+        "can't see the image",
+        "no picture provided",
+        "please upload",
+    )
+    return any(p in raw for p in zh) or any(p in low for p in en)
+
+
+def _vision_image_likely_dropped(*, text: str, usage: dict[str, Any], attached_data_url_chars: int) -> str:
+    """Return reason if provider likely dropped the image; else empty.
+
+    现网症状：本地 path 已读成 data:image，调用仍成功，但模型回「没收到图」，
+    且 prompt_tokens 只有纯文本量级（百来个）——图根本没进供应商计费请求。
+    """
+    if _vision_reply_claims_no_image(text):
+        return "模型回复表明未收到图片（常见于网关丢弃 data:image，或该模型实际不看图）"
+    try:
+        prompt_tokens = int((usage or {}).get("prompt_tokens") or 0)
+    except (TypeError, ValueError):
+        prompt_tokens = 0
+    # 真看图时 JPEG 通常会再吃掉数百～数千+ vision token；纯文本 checklist 也就一两百。
+    if attached_data_url_chars >= 8_000 and prompt_tokens > 0 and prompt_tokens < 400:
+        return (
+            f"prompt_tokens={prompt_tokens} 过低（已附带 data URL ~{attached_data_url_chars} 字符），"
+            "疑似供应商未把图计入请求"
+        )
+    return ""
+
+
 def openai_vision(args: dict[str, Any]) -> dict[str, Any]:
     """Describe / ask about one image (``evoflow openai vision``)."""
     from evoflow.admin.errors import NotFoundError
     from evoflow.models.openai_compat_invoke import (
         OpenAICompatError,
         invoke_chat_completion,
+        normalize_image_url,
         vision_messages,
     )
 
@@ -864,7 +914,14 @@ def openai_vision(args: dict[str, Any]) -> dict[str, Any]:
             model = None
     system = _arg_str(args, "system") or None
     temperature = args.get("temperature")
-    messages = vision_messages(prompt=prompt, image=image, system=system)
+    # 先规范化，既保证本地文件可读，也留下 data URL 长度供「图是否进请求」诊断
+    try:
+        normalized = normalize_image_url(image)
+    except OpenAICompatError as e:
+        if e.status_code == 404:
+            raise NotFoundError(e.message) from e
+        raise ValidationError(e.message) from e
+    messages = vision_messages(prompt=prompt, image=normalized, system=system)
     try:
         result = invoke_chat_completion(
             model=model,
@@ -882,13 +939,33 @@ def openai_vision(args: dict[str, Any]) -> dict[str, Any]:
         text = str((((result.get("choices") or [{}])[0].get("message") or {}).get("content")) or "")
     except Exception:
         text = ""
-    return {
+    usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+    drop_reason = _vision_image_likely_dropped(
+        text=text,
+        usage=usage,
+        attached_data_url_chars=len(normalized) if str(normalized).startswith("data:") else 0,
+    )
+    out: dict[str, Any] = {
         "ok": True,
         "action": "openai.vision",
         "content": text,
-        "model": model,
+        "model": model or (result.get("model") if isinstance(result, dict) else None),
         "openai": result,
     }
+    if drop_reason:
+        out["ok"] = False
+        out["error"] = "vision_image_dropped"
+        out["vision_image_dropped"] = True
+        out["reason"] = drop_reason
+        out["hint"] = (
+            "本地图已读入，但当前视觉模型/网关很可能没真正吃到图。"
+            "请换明确支持视觉且接受 data:image 的模型（设置→模型→开启视觉），"
+            "或改传 https 可访问的图床 URL 再试。"
+        )
+        resolved = str(out.get("model") or "").strip()
+        if resolved:
+            out["hint"] += f" 本次模型={resolved}。"
+    return out
 
 
 def assets_get_profile(args: dict[str, Any]) -> dict[str, Any]:

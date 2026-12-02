@@ -268,6 +268,15 @@ def resolve_dept_group_chat_route(
     if not is_mate:
         return None
     sticky = f"proactive:{code}:chat:dept-{dept_id}"
+    try:
+        from evoflow.persistence.dept_group_sticky_repositories import ensure_active_sticky
+
+        ensured = ensure_active_sticky(
+            dept_id=dept_id, agent_code=code, maybe_rollover=True
+        )
+        sticky = str(ensured.get("session_key") or sticky).strip() or sticky
+    except Exception:
+        pass
     timeline = f"dept:{dept_id}:chat"
     return {
         "sticky_session_key": sticky,

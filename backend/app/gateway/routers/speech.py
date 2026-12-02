@@ -507,6 +507,12 @@ async def speech_tts(body: SpeechTtsRequest) -> Response:
             },
         )
     except ValueError as e:
+        # Business / circuit (InvalidSubscription 等)：400，不打 traceback
+        import logging
+
+        logging.getLogger("evoflow.speech.tts").error(
+            "HTTP /tts rejected provider=%s: %s", provider, e
+        )
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         import logging

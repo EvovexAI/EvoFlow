@@ -42,6 +42,8 @@ DEFAULT_PANEL_SETTINGS: dict[str, Any] = {
     "liquidGlassBlur": 14,
     "liquidGlassFlowSpeed": 0.55,
     "liquidGlassReadabilityDim": 36,
+    # 部门群「员工说话也接」：员工未 @ 时负责人是否兜底
+    "deptGroupAutoHeadCatch": True,
 }
 
 

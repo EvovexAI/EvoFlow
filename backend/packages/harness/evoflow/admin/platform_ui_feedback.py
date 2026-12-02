@@ -1192,6 +1192,9 @@ def build_platform_ui_feedback(
         and action not in _MEDIA_PREVIEW_ACTIONS
     ):
         return None
+    # openai.chat / vision：答案就在工具正文，勿弹「OpenAI…操作成功」
+    if action.startswith("openai."):
+        return None
 
     domain = str(entry.domain or "").strip()
     verb = _action_verb(action)

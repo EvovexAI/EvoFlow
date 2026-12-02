@@ -14,7 +14,10 @@ import {
   subscribeDeptChatMeta,
   type DeptChatMeta,
 } from '../lib/dept-chat-session.js'
-import { deptMemberWorkSessionKey } from '../lib/dept-member-work-session.js'
+import {
+  deptMemberWorkSessionKey,
+  ensureDeptMemberWorkSessionKey,
+} from '../lib/dept-member-work-session.js'
 import {
   isDeptGroupStewardCode,
   withDeptGroupSteward,
@@ -1992,9 +1995,14 @@ export function DeptGroupPane({ sessionKey }: { sessionKey: string }) {
     const agentCode = String(code || '').trim()
     if (!agentCode) return
     const name = String(roleName || '').trim() || agentCode
-    const employeeSk = deptMemberWorkSessionKey(deptId, agentCode)
     const ownerSk = String(sessionKey || '').trim() || deptChatSessionKey(deptId)
-    void import('../../lib/right-stage/open-employee-process-stage.js').then((m) => {
+    void (async () => {
+      const ensured = await ensureDeptMemberWorkSessionKey(deptId, agentCode, {
+        maybeRollover: false,
+      })
+      const employeeSk =
+        ensured.sessionKey || deptMemberWorkSessionKey(deptId, agentCode)
+      const m = await import('../../lib/right-stage/open-employee-process-stage.js')
       m.openEmployeeProcessInRightStage(
         {
           taskId: `live:${agentCode}`,
@@ -2007,11 +2015,11 @@ export function DeptGroupPane({ sessionKey }: { sessionKey: string }) {
         {
           sessionKey: ownerSk || undefined,
           layout: 'wide',
-          // 用户点按钮：清收起锁，否则新会话默认折叠时签被无声创建、面板不展开
+          // 用户点按钮：清收起锁，否则新会话默认折叠时签被无声丢弃、面板不展开
           forceExpand: true,
         },
       )
-    })
+    })()
   }
 
   const memberStateLabel = (

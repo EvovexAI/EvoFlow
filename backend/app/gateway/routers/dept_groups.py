@@ -26,10 +26,17 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from app.gateway.db_async import run_db
+from evoflow.persistence import dept_group_sticky_repositories as sticky_repo
 from evoflow.persistence import dept_group_wake_repositories as wake_repo
 
 router = APIRouter(prefix="/api/dept-groups", tags=["dept-groups"])
 logger = logging.getLogger(__name__)
+
+
+class StickyEnsureBody(BaseModel):
+    dept_id: str = Field(..., min_length=1)
+    agent_code: str = Field(..., min_length=1)
+    maybe_rollover: bool = True
 
 
 class WakeEnqueueBody(BaseModel):
@@ -62,6 +69,21 @@ def _public_job(job: dict[str, Any] | None) -> dict[str, Any] | None:
     out = dict(job)
     out["steward_mode"] = bool(out.get("steward_mode"))
     return out
+
+
+@router.post("/sticky/ensure", summary="解析（并可轮转）部门群员工 sticky")
+async def ensure_dept_sticky(body: StickyEnsureBody) -> dict[str, Any]:
+    """返回当前应使用的 ``session_key``；超阈且空闲时自动 :rN 轮转并继承摘要。"""
+
+    def _do() -> dict[str, Any]:
+        return sticky_repo.ensure_active_sticky(
+            dept_id=body.dept_id,
+            agent_code=body.agent_code,
+            maybe_rollover=bool(body.maybe_rollover),
+        )
+
+    out = await run_db(_do)
+    return {"ok": True, **out}
 
 
 @router.post("/wake-jobs/enqueue", summary="记录一条群叫醒任务（幂等）")
