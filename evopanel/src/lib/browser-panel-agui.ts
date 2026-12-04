@@ -67,7 +67,7 @@ export function previewPatchFromBrowserAgUiTool(
       const code = String(args?.code || '')
       if (!out.pageUrl && code) {
         const openMatch = code.match(
-          /(?:browsers\.open|tabs\.new|\.navigate|agent\.browsers\.open)\(\s*["'`]([^"'`]+)["'`]/,
+          /(?:browsers?\.open|tabs\.new|\.navigate|\.goto|agent\.browsers\.open)\(\s*["'`]([^"'`]+)["'`]/,
         )
         if (openMatch?.[1]) out.pageUrl = openMatch[1]
       }

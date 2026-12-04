@@ -37,6 +37,7 @@ import {
   capAndLightenProjectionWindow,
   countRealUserQueries,
   ensureLiveTurnInProjectionWindow,
+  evictOldestRowsForCritical,
   lightenProjectionRowsForMemory,
   pinLiveTurnAfterDeltas,
   resolveProjectionWindowSoftCap,
@@ -649,8 +650,13 @@ export function applyMemoryPressureToProjectionWindow(
   if (opts?.loadingOlder) return null;
   const level = resolveRendererMemoryLevel();
   const horizon = heavyHorizonForMemoryLevel(level);
-  const light = lightenProjectionRowsForMemory(window, horizon, {
-    stripDisplay: level !== "normal",
+  // critical：先删行再 lighten（删行释放 V8 堆，行对象开销远大于 text）
+  const base =
+    level === 'critical'
+      ? evictOldestRowsForCritical(window, horizon)
+      : window;
+  const light = lightenProjectionRowsForMemory(base, horizon, {
+    stripDisplay: level !== 'normal',
   });
   return light === window ? null : light;
 }

@@ -831,6 +831,47 @@ export function lightenProjectionRowsForMemory(
   return changed ? next : rows;
 }
 
+/**
+ * critical 水位下行驱逐：裁掉最老的完整 turn，只保留直播轮 + 最近 horizon 行。
+ * 上滚时 loadOlder 会从服务端重新拉取被裁的行——store 不持全量历史，
+ * 渲染进程内存不随会话长度线性增长（企业级第 1 层：虚拟化 + 按需加载）。
+ *
+ * 【self-evolution-bot · 2026-12-04 · 第N轮 · 模型:Xing4.1-Preview】
+ * 现网 12-03 日志：critical 触发时 heap 已 2683-2764MB，离崩溃区（2.3-3.1GB）
+ * 只差几百 MB。lighten 只裁 text 不删行，store 仍持全量行对象——
+ * 行对象的 V8 堆开销（引用、hidden class、map）远大于 text 本身。
+ * 实测 12-04 日志 shrunk=0（幂等修复后 lighten 不再空转），但 heap 仍爬到
+ * 2948-3121MB——说明 lighten 修的是空转，不是堆增长。堆增长的真因是
+ * store 持全量行。critical 时必须删行。
+ */
+export function evictOldestRowsForCritical(
+  rows: readonly ConversationRow[],
+  heavyHorizon: number = heavyHorizonForMemoryLevel('critical'),
+): readonly ConversationRow[] {
+  if (!Array.isArray(rows) || rows.length === 0) return rows;
+  const horizon = Math.max(10, Math.floor(heavyHorizon));
+  if (rows.length <= horizon) return rows;
+
+  // 找直播轮（最新 in-flight 或最新 realUser turn）
+  const span = liveTurnSpan(rows);
+  if (!span) {
+    // 无直播轮：只保留最近 horizon 行
+    return rows.slice(rows.length - horizon);
+  }
+
+  const liveTurnId = turnIdAt(rows, span.turnStart);
+  const liveRows = rowsForTurnId(rows, liveTurnId);
+  if (liveRows.length === 0) return rows.slice(rows.length - horizon);
+
+  // 保留：直播轮全部行 + 最近 (horizon - liveRows.length) 行非直播行
+  const nonLive = rows.filter(
+    (row) => String(row.turnId || '').trim() !== liveTurnId,
+  );
+  const keepNonLiveCount = Math.max(0, horizon - liveRows.length);
+  const keepNonLive = nonLive.slice(-keepNonLiveCount);
+  return [...keepNonLive, ...liveRows];
+}
+
 /** cap + lighten 一条龙：投影 apply / loadOlder 统一走这里。 */
 export function capAndLightenProjectionWindow(
   rows: readonly ConversationRow[],
@@ -847,8 +888,11 @@ export function capAndLightenProjectionWindow(
   const heavyHorizon =
     opts?.heavyHorizon ?? heavyHorizonForMemoryLevel(level);
   const capped = capProjectionWindow(rows, softCap, prefer);
-  return lightenProjectionRowsForMemory(capped, heavyHorizon, {
-    stripDisplay: level !== "normal",
+  // critical：先删行再 lighten（删行释放 V8 堆，行对象开销远大于 text）
+  const evicted =
+    level === 'critical' ? evictOldestRowsForCritical(capped, heavyHorizon) : capped;
+  return lightenProjectionRowsForMemory(evicted, heavyHorizon, {
+    stripDisplay: level !== 'normal',
   });
 }
 

@@ -7,6 +7,9 @@
 export const DEPT_CHAT_SESSION_PREFIX = 'dept:'
 export const DEPT_CHAT_SESSION_SUFFIX = ':chat'
 export const LS_FOCUSED_DEPT_ID = 'evopanel_shell_focused_dept_id'
+/** 单部门 meta：跨冷启动保留，避免重启后干等 extended 路由十几秒才画群聊 */
+const LS_DEPT_META_PREFIX = 'evo-dept-meta-v1:'
+const SS_DEPT_META_PREFIX = 'evo-dept-meta:'
 
 export type DeptChatMeta = {
   id: string
@@ -72,7 +75,10 @@ export function rememberDeptChatMeta(
   metaById.set(id, { ...meta, id })
   try {
     if (opts?.focus) localStorage.setItem(LS_FOCUSED_DEPT_ID, id)
-    sessionStorage.setItem(`evo-dept-meta:${id}`, JSON.stringify(metaById.get(id)))
+    const packed = JSON.stringify(metaById.get(id))
+    sessionStorage.setItem(`${SS_DEPT_META_PREFIX}${id}`, packed)
+    // 冷启动 sessionStorage 常空；localStorage 供「加载部门群聊…」秒开
+    localStorage.setItem(`${LS_DEPT_META_PREFIX}${id}`, packed)
   } catch {
     /* ignore */
   }
@@ -97,23 +103,47 @@ export function rememberDeptChatMeta(
   notify()
 }
 
+function parseDeptMetaRaw(raw: string | null): DeptChatMeta | null {
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw) as DeptChatMeta
+    if (!parsed?.id || !Array.isArray(parsed.members) || !parsed.members.length) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
 export function getDeptChatMeta(deptId: string): DeptChatMeta | null {
   const id = String(deptId || '').trim()
   if (!id) return null
   const hit = metaById.get(id)
-  if (hit) return hit
+  if (hit?.members?.length) return hit
   try {
-    const raw = sessionStorage.getItem(`evo-dept-meta:${id}`)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as DeptChatMeta
-    if (parsed?.id) {
-      metaById.set(id, parsed)
-      return parsed
+    const fromSs = parseDeptMetaRaw(sessionStorage.getItem(`${SS_DEPT_META_PREFIX}${id}`))
+    if (fromSs) {
+      metaById.set(id, fromSs)
+      return fromSs
     }
   } catch {
     /* ignore */
   }
-  return null
+  try {
+    const fromLs = parseDeptMetaRaw(localStorage.getItem(`${LS_DEPT_META_PREFIX}${id}`))
+    if (fromLs) {
+      metaById.set(id, fromLs)
+      // 回填 session，本会话内后续读更快
+      try {
+        sessionStorage.setItem(`${SS_DEPT_META_PREFIX}${id}`, JSON.stringify(fromLs))
+      } catch {
+        /* ignore */
+      }
+      return fromLs
+    }
+  } catch {
+    /* ignore */
+  }
+  return hit || null
 }
 
 /** 顶栏/侧栏展示：部门名 + 人数（常驻群，不要用 session 主题 chat） */
@@ -165,6 +195,8 @@ export function getCachedDeptList(): DeptChatMeta[] | null {
   return cachedDeptList?.length ? cachedDeptList : null
 }
 
+const LS_DEPT_LIST_KEY = 'evo-dept-list-v1'
+
 export function setCachedDeptList(rows: DeptChatMeta[]) {
   cachedDeptList = rows
   cachedDeptListAt = Date.now()
@@ -175,6 +207,38 @@ export function setCachedDeptList(rows: DeptChatMeta[]) {
     } catch {
       /* ignore */
     }
+  }
+  try {
+    localStorage.setItem(
+      LS_DEPT_LIST_KEY,
+      JSON.stringify({ at: cachedDeptListAt, rows }),
+    )
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 冷启动：从 localStorage 回填模块缓存，侧栏/群聊可先画再等 Gateway。 */
+export function hydrateDeptListFromDisk(): DeptChatMeta[] | null {
+  if (cachedDeptList?.length) return cachedDeptList
+  try {
+    const raw = localStorage.getItem(LS_DEPT_LIST_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { rows?: DeptChatMeta[]; at?: number }
+    const rows = Array.isArray(parsed?.rows) ? parsed.rows : []
+    if (!rows.length) return null
+    cachedDeptList = rows
+    cachedDeptListAt = Number(parsed.at) || 0
+    for (const row of rows) {
+      try {
+        rememberDeptChatMeta(row, { focus: false, touchTitle: false })
+      } catch {
+        /* ignore */
+      }
+    }
+    return rows
+  } catch {
+    return null
   }
 }
 
@@ -245,6 +309,7 @@ export async function loadDeptChatList(opts?: {
   force?: boolean
 }): Promise<DeptChatMeta[]> {
   const force = opts?.force === true
+  if (!cachedDeptList?.length) hydrateDeptListFromDisk()
   const fresh =
     cachedDeptList &&
     cachedDeptList.length > 0 &&

@@ -290,6 +290,11 @@ export function buildAssistantWorkRenderItems(
     ) {
       return false;
     }
+    // 仅 tool_calls、正文为空的 assistantText：不进工作项列表。
+    // 否则会夹在 bash 之间撑出大缝，并打断连续终端分组（enableTerminalGrouping）。
+    if (row.kind === "assistantText" && !String(row.text || "").trim()) {
+      return false;
+    }
     return !shouldDeferUnclassifiedShellToolCall(row);
   });
   const { subagentByAgentToolRowId, claimedSubagentRowIds } = pairSubagentRows(visibleRows);

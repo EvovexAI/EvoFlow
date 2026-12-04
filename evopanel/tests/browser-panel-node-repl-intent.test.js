@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach } from 'vitest'
 import {
   NODE_REPL_BRIDGE_THREAD_ID,
+  applyBrowserCommandResponse,
   nodeReplArgsTouchBrowser,
   notifyBrowserToolEnd,
   notifyBrowserToolResult,
@@ -24,6 +25,9 @@ describe('nodeReplArgsTouchBrowser', () => {
     expect(nodeReplArgsTouchBrowser(argsOf('const b = await agent.browsers.open("https://x/")'))).toBe(true)
     expect(nodeReplArgsTouchBrowser(argsOf('const t = await tabs.new("https://x/")'))).toBe(true)
     expect(nodeReplArgsTouchBrowser(argsOf('await tab.navigate("https://x/")'))).toBe(true)
+    // 运行时内核真实 API：tab.goto / browser.open（模型常先探活再 goto）
+    expect(nodeReplArgsTouchBrowser(argsOf('await tab.goto("https://s.1688.com/")'))).toBe(true)
+    expect(nodeReplArgsTouchBrowser(argsOf("await browser.open('https://s.1688.com/')"))).toBe(true)
     expect(nodeReplArgsTouchBrowser(argsOf('const s = await b.execute({ method: "screenshot", params: {} })'))).toBe(true)
     expect(nodeReplArgsTouchBrowser(argsOf('await b.execute({ method: "navigate", url: "https://x/" })'))).toBe(true)
     expect(nodeReplArgsTouchBrowser(argsOf('const br = Symbol.for("zcode.node-repl.browser-control-bridge")'))).toBe(true)
@@ -102,5 +106,46 @@ describe('browser panel auto-open gating', () => {
     notifyBrowserToolStart('t4', JSON.stringify({ action: 'click' }), { toolName: 'browser', forceOpen: true })
     expect(browserTabOpen()).toBe(true)
     notifyBrowserToolEnd('t4')
+  })
+
+  it('tab.goto node_repl opens stage and seeds URL at start', () => {
+    const toolCalls = new Map([
+      [
+        't5',
+        {
+          toolCallId: 't5',
+          toolCallName: 'mcp__node_repl__js',
+          argsText: argsOf('await tab.goto("https://example.com/goto")'),
+        },
+      ],
+    ])
+    syncBrowserPanelFromAgUiEvent(
+      { type: 'TOOL_CALL_START', toolCallId: 't5', toolCallName: 'mcp__node_repl__js' },
+      toolCalls,
+    )
+    expect(browserTabOpen()).toBe(true)
+    const tab = rightStageStore.findTab('browser:primary')
+    expect(String(tab?.data?.pageUrl || '')).toContain('example.com/goto')
+  })
+
+  it('agent panel-request writes URL onto already-open blank primary', () => {
+    // 先抬空白 primary（历史：tool start 漏判 goto → 开栏无 URL）
+    rightStageStore.show({
+      kind: 'browser',
+      id: 'primary',
+      title: '浏览器',
+      layout: 'wide',
+      data: { pageUrl: 'about:blank' },
+      forceExpand: true,
+    })
+    expect(browserTabOpen()).toBe(true)
+    applyBrowserCommandResponse({
+      threadId: NODE_REPL_BRIDGE_THREAD_ID,
+      pageUrl: 'https://s.1688.com/selloffer/offer_search.htm',
+      navigateIntent: false,
+    })
+    const tab = rightStageStore.findTab('browser:primary')
+    expect(String(tab?.data?.pageUrl || '')).toContain('s.1688.com')
+    expect(rightStageStore.getSnapshot().collapsed).toBe(false)
   })
 })

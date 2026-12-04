@@ -116,27 +116,46 @@ _HIDDEN_CONTEXT_USER_NAMES = frozenset(
     }
 )
 
-# Injected user messages that should NOT be persisted as transcript rows.
+# Injected user messages: hidden from chat UI (list_messages_for_display*).
+# Wake notifications (<task-notification>) MUST still be persisted — hydrate /
+# notify_continuation rebuild provider input from evoflow_chat_messages; blocking
+# the write strands collab/bash resumes (ledger claimed, status=resumed, 0 new msgs).
+# Display filter stays via _is_injected_user_transcript / _display_visible_rows.
 # NOTE: "conversation_summary" is intentionally NOT in this set — compaction
-# summaries are now persisted as chat message rows (role=user, tool_name=
-# "conversation_summary") so that hydration naturally picks them up.
+# summaries are persisted and remain display-visible.
 _INJECTED_USER_TOOL_NAMES = frozenset(
     {
         "tool_history",
         "todo_reminder",
         "collab_phase_hint",
         "xiaomi_ui_context",
-        # 【self-evolution-bot · 2026-11-21 · 第107轮 · 模型:deepseek-v4.1-flash-1017】
-        # 改了什么：把后台任务完成通知加进「不得作为 user 转录落库」的名单。
-        # 为什么（本轮现网实证）：个人助理会话里出现一条
-        #   role=user / tool_name=task-notification / content=<task-notification>…</task-notification>
-        #   （16:15:08.855 写入）。前端按 user 行渲染气泡，用户看到的就是一段机器 XML
-        #   冒充自己说的话。这正是「为啥总是要这样去显示」的第二类来源。
-        # 判据：系统注入一律不该出现在用户气泡里；对应 write 点在
-        #   session_transcript_hydration_middleware.py:246（tool_name="task-notification"）。
         "task-notification",
+        "subagent-notification",
     }
 )
+
+# Persisted for model wake, never shown as a user bubble.
+_PERSISTABLE_WAKE_NOTIFICATION_TOOL_NAMES = frozenset(
+    {
+        "task-notification",
+        "subagent-notification",
+    }
+)
+
+
+def _is_persistable_wake_notification(
+    *, role: str, payload: dict[str, Any], tool_name: str | None
+) -> bool:
+    """True for task/subagent wake XML that must land in SSOT for hydrate."""
+    if role != "user":
+        return False
+    tn = str(tool_name or "").strip()
+    if tn in _PERSISTABLE_WAKE_NOTIFICATION_TOOL_NAMES:
+        return True
+    text = plain_text(payload).lstrip()
+    return text.startswith("<task-notification>") or text.startswith(
+        "<subagent-notification>"
+    )
 
 
 def _is_hidden_context_user_transcript(*, role: str, payload: dict[str, Any], tool_name: str | None) -> bool:
@@ -910,14 +929,30 @@ def append_message(
     if not sk or r not in ("user", "assistant", "tool"):
         raise ValueError("session_key and role (user|assistant|tool) required")
     if _is_injected_user_transcript(role=r, payload=payload, tool_name=fields.get("tool_name")):
-        return None
+        # Wake notifications are injected for *display* but required in SSOT so
+        # notify_continuation / hydration can re-drive the initiator turn.
+        if not _is_persistable_wake_notification(
+            role=r, payload=payload, tool_name=fields.get("tool_name")
+        ):
+            return None
+        if not str(fields.get("tool_name") or "").strip():
+            fields["tool_name"] = "task-notification"
     mid = fields.get("message_id")
     if skip_if_message_id_exists and mid and message_id_exists(sk, mid, conn=conn):
         return None
     dedupe_text = plain_text(payload)
     tool_name_for_dedupe = str(fields.get("tool_name") or "").strip()
     # Each compaction summary is a new versioned marker row (no in-place overwrite).
-    skip_transcript_dedupe = tool_name_for_dedupe == "conversation_summary"
+    # Wake notifications also skip text dedupe: retry after turn_failed uses a new
+    # message_id but identical <task-notification> body — content dedupe would
+    # pretend persist failed and strand resume again.
+    skip_transcript_dedupe = tool_name_for_dedupe in {
+        "conversation_summary",
+        "task-notification",
+        "subagent-notification",
+    } or _is_persistable_wake_notification(
+        role=r, payload=payload, tool_name=fields.get("tool_name")
+    )
     tid_for_run = str(thread_id or "").strip() or None
     if not tid_for_run and isinstance(raw, dict):
         tid_for_run = str(raw.get("thread_id") or raw.get("threadId") or "").strip() or None

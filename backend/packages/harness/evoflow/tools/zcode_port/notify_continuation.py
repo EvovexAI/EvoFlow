@@ -16,6 +16,7 @@ Reliability layer (aligned with ZCode's notification pipeline):
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -131,12 +132,21 @@ def _dispatch_notification_turn(
     message_id: str,
     *,
     source: str,
+    claim_mids: list[str] | None = None,
 ) -> bool:
     """Schedule the follow-up turn on the detached loop. True = accepted."""
     from evoflow.subagents.detached_poll_scheduler import schedule_detached_poll
 
+    claims = [str(m).strip() for m in (claim_mids or [message_id]) if str(m).strip()]
     schedule_detached_poll(
-        _run_notification_turn(thread_id, session_key, notification_text, message_id, source=source),
+        _run_notification_turn(
+            thread_id,
+            session_key,
+            notification_text,
+            message_id,
+            source=source,
+            claim_mids=claims,
+        ),
         name=f"{source}-{message_id[-24:]}",
     )
     return True
@@ -162,6 +172,7 @@ def _flush_thread_batch(thread_id: str) -> None:
             _merge_batch_text(texts),
             merged_mid,
             source=source,
+            claim_mids=mids,
         )
         logger.info(
             "task-notification batch flushed thread=%s items=%d merged_mid=%s",
@@ -258,6 +269,39 @@ def schedule_bash_task_notification_turn(
     )
 
 
+def _note_collab_resume_outcome(
+    notification_text: str,
+    *,
+    source: str,
+    ok: bool,
+    phase: str,
+    detail: dict | None = None,
+) -> None:
+    """Best-effort audit into evoflow_collab_chat_call_events for collab receipts."""
+    src = str(source or "").strip()
+    if src != "collab_chat_receipt":
+        return
+    import re
+
+    text = str(notification_text or "")
+    try:
+        from evoflow.collab.chat_callback import note_resume_turn_outcome
+
+        # <task-id>ccc_…</task-id> (one or more when batched)
+        ids = re.findall(r"<task-id>\s*(ccc_[a-zA-Z0-9]+)\s*</task-id>", text)
+        if not ids:
+            return
+        for cid in ids:
+            note_resume_turn_outcome(
+                cid,
+                ok=ok,
+                phase=phase,
+                detail=detail or {},
+            )
+    except Exception:
+        logger.debug("collab resume outcome note failed phase=%s", phase, exc_info=True)
+
+
 async def _run_notification_turn(
     thread_id: str,
     session_key: str,
@@ -265,6 +309,7 @@ async def _run_notification_turn(
     message_id: str,
     *,
     source: str = "bash_task_notification",
+    claim_mids: list[str] | None = None,
 ) -> None:
     from evoflow.langgraph_run_config import (
         default_langgraph_thread_metadata,
@@ -280,22 +325,13 @@ async def _run_notification_turn(
         return
 
     src = str(source or "bash_task_notification").strip() or "bash_task_notification"
-    client = get_client(url=resolve_langgraph_base_url())
-    meta = default_langgraph_thread_metadata(
-        source=src,
-        session_key=session_key,
-    )
-    try:
-        await ensure_langgraph_thread_exists(client, thread_id, metadata=meta)
-    except Exception:
-        logger.debug("ensure thread for task-notification failed tid=%s", thread_id, exc_info=True)
 
-    # Persist the wake input into the SSOT BEFORE posting the run.
-    # lead_agent 的 provider payload 从 evoflow_chat_messages 重建(checkpoint 被
-    # slim 中间件清空;hydrate 可能判 checkpoint 过期而改用 DB)——唤醒输入若只
-    # 存在于 run input,会非确定性地从 payload 里消失,模型看到一段以 assistant
-    # 结尾的历史,返回空(E2E 实测 output_tokens=0 + 空回退文案)。
-    # persist_user_message 与面板发送同一条统一入口,幂等带 message_id。
+    # Persist FIRST (before any LangGraph network call). CLI/diag retries and
+    # offline gateway must still land the wake row in SSOT; a hung ensure/stream
+    # used to strand resumes with status=resumed and 0 new messages.
+    # lead_agent provider payload is rebuilt from evoflow_chat_messages when
+    # checkpoint is slim/stale — wake input only in run input can disappear.
+    persist_ok = False
     try:
         from evoflow.persistence.chat_session_service import persist_user_message
 
@@ -303,12 +339,74 @@ async def _run_notification_turn(
             session_key or "",
             notification_text,
             message_id=message_id,
+            tool_name="task-notification",
         )
         if persisted_tid:
             thread_id = persisted_tid
+            persist_ok = True
+            logger.info(
+                "task-notification persisted thread=%s session=%s mid=%s source=%s",
+                thread_id[:36],
+                str(session_key or "")[:64],
+                message_id[:80],
+                src,
+            )
+        else:
+            logger.warning(
+                "task-notification persist skipped/failed thread=%s session=%s mid=%s "
+                "source=%s — releasing claim so resume can retry",
+                thread_id[:36],
+                str(session_key or "")[:64],
+                message_id[:80],
+                src,
+            )
     except Exception:
-        logger.debug(
-            "persist task-notification user message failed tid=%s",
+        logger.warning(
+            "persist task-notification user message failed tid=%s mid=%s",
+            thread_id,
+            message_id[:80],
+            exc_info=True,
+        )
+
+    if not persist_ok:
+        for mid in claim_mids or [message_id]:
+            _ledger_release(session_key or "", mid)
+            _dedup_discard(mid)
+        _note_collab_resume_outcome(
+            notification_text,
+            source=src,
+            ok=False,
+            phase="persist_failed",
+            detail={
+                "message_id": message_id,
+                "claim_mids": list(claim_mids or [message_id]),
+                "thread_id": thread_id,
+                "session_key": session_key,
+            },
+        )
+        return
+
+    _note_collab_resume_outcome(
+        notification_text,
+        source=src,
+        ok=True,
+        phase="persisted",
+        detail={"message_id": message_id, "thread_id": thread_id, "session_key": session_key},
+    )
+
+    client = get_client(url=resolve_langgraph_base_url())
+    meta = default_langgraph_thread_metadata(
+        source=src,
+        session_key=session_key,
+    )
+    try:
+        await asyncio.wait_for(
+            ensure_langgraph_thread_exists(client, thread_id, metadata=meta),
+            timeout=15.0,
+        )
+    except Exception:
+        logger.warning(
+            "ensure thread for task-notification failed/timed out tid=%s — continuing to run",
             thread_id,
             exc_info=True,
         )
@@ -353,9 +451,17 @@ async def _run_notification_turn(
         if is_new:
             await worker.start()
             logger.info(
-                "task-notification turn started thread=%s message_id=%s",
+                "task-notification turn started thread=%s message_id=%s source=%s",
                 thread_id,
                 message_id,
+                src,
+            )
+            _note_collab_resume_outcome(
+                notification_text,
+                source=src,
+                ok=True,
+                phase="turn_started",
+                detail={"message_id": message_id, "thread_id": thread_id, "via": "stream_worker"},
             )
         else:
             # Worker already streaming this thread: enqueue a follow-up run.
@@ -369,14 +475,30 @@ async def _run_notification_turn(
                     multitask_strategy="enqueue",
                 )
                 logger.info(
-                    "task-notification enqueued on busy thread=%s",
+                    "task-notification enqueued on busy thread=%s source=%s",
                     thread_id,
+                    src,
+                )
+                _note_collab_resume_outcome(
+                    notification_text,
+                    source=src,
+                    ok=True,
+                    phase="turn_enqueued",
+                    detail={"message_id": message_id, "thread_id": thread_id, "via": "runs.create"},
                 )
             except Exception:
-                logger.debug(
-                    "task-notification enqueue on busy thread failed tid=%s",
+                logger.warning(
+                    "task-notification enqueue on busy thread failed tid=%s source=%s",
                     thread_id,
+                    src,
                     exc_info=True,
+                )
+                _note_collab_resume_outcome(
+                    notification_text,
+                    source=src,
+                    ok=False,
+                    phase="turn_enqueue_failed",
+                    detail={"message_id": message_id, "thread_id": thread_id},
                 )
     except Exception:
         # Gateway process may not expose StreamBackgroundWorker (harness-only). Fall back to SDK stream.
@@ -390,7 +512,18 @@ async def _run_notification_turn(
                 multitask_strategy="enqueue",
             ):
                 pass
-            logger.info("task-notification SDK stream finished thread=%s", thread_id)
+            logger.info(
+                "task-notification SDK stream finished thread=%s source=%s",
+                thread_id,
+                src,
+            )
+            _note_collab_resume_outcome(
+                notification_text,
+                source=src,
+                ok=True,
+                phase="turn_started",
+                detail={"message_id": message_id, "thread_id": thread_id, "via": "sdk_stream"},
+            )
         except Exception as exc:
             # 【self-evolution-bot · 2026-11-19 · 第79轮 · 模型:deepseek-v4.1-flash-1017】
             # 改了什么：执行器已关闭这类「进程正在退出」的异常降为 debug，不刷 traceback。
@@ -405,7 +538,23 @@ async def _run_notification_turn(
                 )
                 return
             logger.warning(
-                "task-notification turn failed thread=%s",
+                "task-notification turn failed thread=%s source=%s mid=%s",
                 thread_id,
+                src,
+                message_id[:80],
                 exc_info=True,
+            )
+            for mid in claim_mids or [message_id]:
+                _ledger_release(session_key or "", mid)
+                _dedup_discard(mid)
+            _note_collab_resume_outcome(
+                notification_text,
+                source=src,
+                ok=False,
+                phase="turn_failed",
+                detail={
+                    "message_id": message_id,
+                    "thread_id": thread_id,
+                    "error": str(exc)[:200],
+                },
             )

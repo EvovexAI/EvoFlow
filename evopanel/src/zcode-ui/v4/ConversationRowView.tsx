@@ -1605,11 +1605,24 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
     };
   }, [projectsCodeComments, row.text, streaming]);
   const visibleText = assetCitation.text;
-  // 与 ReasoningRowView 一致：START 后、首 token 前不占位，避免工具卡连环中间夹空缝。
-  if (streaming && visibleText.length === 0) {
+  const visiblePreviewCards = previewCards && previewCards.length > 0 ? previewCards : null;
+  const hasCodeComments =
+    codeCommentCardsEnabled && !!codeCommentCards && codeCommentCards.length > 0;
+  const hasCitations = !streaming && assetCitation.entries.length > 0;
+  const showActions =
+    row.state === "complete" && !hideActions && !deferActions;
+  // START 后无 token、以及「仅 tool_calls、正文为空」的完成态空壳：都不占位。
+  // 否则工具卡连环会被空 assistantText + MessageResponse(space-y-4/size-full) 撑出大缝
+  // （现场：终端卡之间夹 data-row 空 group/assistant-row）。
+  if (
+    visibleText.length === 0 &&
+    !hasCitations &&
+    !hasCodeComments &&
+    !visiblePreviewCards &&
+    !showActions
+  ) {
     return null;
   }
-  const visiblePreviewCards = previewCards && previewCards.length > 0 ? previewCards : null;
   return (
     <RowShell rowId={row.rowId} className="group/assistant-row">
       {/* assistant 文本走 streamdown（MessageResponse），
@@ -1617,28 +1630,30 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
       {/* MessageResponse 只消费自身声明的 props，不会把 data-* 透传到真实 DOM，
           导致 assistant 正文虽然在 JSX 上标了 selectable，框选逻辑却永远找不到该区域。
           selectable 语义必须放在稳定的 DOM 包装层上，完成态和 streaming 共用同一路径。 */}
-      <div data-conversation-selectable="true" className="w-full text-ui-base">
-        <MessageResponse
-          renderZCodeFileCitations
-          streaming={streaming}
-          workspacePath={context.workspacePath}
-          workspaceIdentity={context.workspaceIdentity}
-          workspaceRemoteSessionId={context.workspaceRemoteSessionId}
-          theme={context.theme}
-          codePreviewSettings={context.codePreviewSettings}
-          forceCodeWrap={isOfficeMode}
-          onOpenCodeViewer={context.onOpenCodeViewer}
-          onOpenFileLink={context.onOpenFileLink}
-          onOpenExternalUrl={context.onOpenBrowserUrl}
-          sessionId={context.sessionId ?? undefined}
-          readAttachment={context.readAttachment}
-          assetEntityType={context.assetEntityType}
-          assetEntityId={context.assetEntityId}
-        >
-          {visibleText}
-        </MessageResponse>
-      </div>
-      {!streaming && assetCitation.entries.length > 0 ? (
+      {visibleText.length > 0 || streaming ? (
+        <div data-conversation-selectable="true" className="w-full text-ui-base">
+          <MessageResponse
+            renderZCodeFileCitations
+            streaming={streaming}
+            workspacePath={context.workspacePath}
+            workspaceIdentity={context.workspaceIdentity}
+            workspaceRemoteSessionId={context.workspaceRemoteSessionId}
+            theme={context.theme}
+            codePreviewSettings={context.codePreviewSettings}
+            forceCodeWrap={isOfficeMode}
+            onOpenCodeViewer={context.onOpenCodeViewer}
+            onOpenFileLink={context.onOpenFileLink}
+            onOpenExternalUrl={context.onOpenBrowserUrl}
+            sessionId={context.sessionId ?? undefined}
+            readAttachment={context.readAttachment}
+            assetEntityType={context.assetEntityType}
+            assetEntityId={context.assetEntityId}
+          >
+            {visibleText}
+          </MessageResponse>
+        </div>
+      ) : null}
+      {hasCitations ? (
         <div className="mt-2">
           <AssetCitationChips
             entries={assetCitation.entries}
@@ -1647,10 +1662,10 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
           />
         </div>
       ) : null}
-      {codeCommentCardsEnabled && codeCommentCards && codeCommentCards.length > 0 ? (
+      {hasCodeComments ? (
         <div className="mt-3">
           <AssistantCodeCommentCards
-            cards={codeCommentCards}
+            cards={codeCommentCards!}
             workspacePath={context.workspacePath}
             workspaceIdentity={context.workspaceIdentity}
             workspaceRemoteSessionId={context.workspaceRemoteSessionId}
@@ -1676,7 +1691,7 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
       {/* 完成态动作行悬停显现（对齐旧 MessageActions）：复制 + fork（图标 ghost）。
           一轮对用户是一个回复：action 只在轮尾段（hideActions 由 TurnGroup 裁决），
           复制内容 = 整轮全部 text 段合并（copyText 覆盖）。 */}
-      {row.state === "complete" && !hideActions && !deferActions ? (
+      {showActions ? (
         <ConversationAssistantTextActions
           rowId={row.rowId}
           entityId={row.entityId}

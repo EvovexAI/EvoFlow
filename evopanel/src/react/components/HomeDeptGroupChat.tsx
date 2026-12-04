@@ -87,6 +87,7 @@ import {
   finalizeDeptGroupMessage,
   loadDeptGroupMessages,
   migrateLocalDeptChatIfNeeded,
+  readLocalDeptChatBackup,
   upsertDeptGroupMessage,
   workSessionKeyForSpeaker,
   type DeptGroupAttachment,
@@ -987,6 +988,15 @@ export function HomeDeptGroupChat({
     setTtsBaselineReady(false)
     const deptId = dept.id
     const deptName = dept.name
+    // 冷启动：本地备份先上屏，别等 chatHistory / extended 路由才看到内容
+    try {
+      const localWarm = readLocalDeptChatBackup(deptId)
+      if (localWarm.length) {
+        setMsgs(dedupeMirroredReplies(localWarm) as GroupChatMsg[])
+      }
+    } catch {
+      /* ignore */
+    }
     let cancelled = false
     void migrateLocalDeptChatIfNeeded({ deptId, deptName })
       .then(async (rows) => {

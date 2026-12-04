@@ -4779,20 +4779,6 @@ html.dark .shell-account-menu {
   opacity: 0.75;
 }
 
-.react-chat-session-ws-group-count {
-  flex-shrink: 0;
-  min-width: 1.25rem;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--shell-border, #e8eaf1) 55%, transparent);
-  color: var(--shell-text-muted, #6b7280);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.35;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
 .react-chat-session-workspace-load-spinner {
   display: inline-block;
   width: 13px;

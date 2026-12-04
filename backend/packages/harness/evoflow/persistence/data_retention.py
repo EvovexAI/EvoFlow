@@ -39,6 +39,7 @@ class RetentionRunResult:
     usage_events_deleted: int = 0
     usage_meta_stripped: int = 0
     v4_event_log_deleted: int = 0
+    scenario_trajectory_deleted: int = 0
     task_stream_deleted: int = 0
     task_status_deleted: int = 0
     automation_runs_deleted: int = 0
@@ -1279,6 +1280,23 @@ def run_data_retention(
     except Exception as exc:
         result.errors.append(f"app_db:v4_event_log: {exc}")
         logger.warning("retention: v4_event_log prune failed", exc_info=True)
+    # 【self-evolution-bot · 2026-12-04 · 第143轮 · 模型:Xing4.1-Preview】给 session_scenario_trajectory 加保留策略。此前该表无界增长（43天 16 万行），无任何清理逻辑。
+    try:
+        cutoff = _cutoff_iso(int(cfg.scenario_trajectory_days))
+        from evoflow.persistence.db import run_db_transaction
+
+        def _prune_scenario(db: sqlite3.Connection) -> int:
+            cur = db.execute(
+                "DELETE FROM evoflow_session_scenario_trajectory WHERE created_at < ?",
+                (cutoff,),
+            )
+            db.commit()
+            return int(cur.rowcount or 0)
+
+        result.scenario_trajectory_deleted = int(run_db_transaction(_prune_scenario) or 0)
+    except Exception as exc:
+        result.errors.append(f"app_db:scenario_trajectory: {exc}")
+        logger.warning("retention: scenario_trajectory prune failed", exc_info=True)
     try:
         from evoflow.persistence.right_stage_tables import prune_right_stage_trail
 
@@ -1381,6 +1399,7 @@ def run_data_retention(
         + result.usage_events_deleted
         + result.usage_meta_stripped
         + result.v4_event_log_deleted
+        + result.scenario_trajectory_deleted
         + result.task_stream_deleted
         + result.task_status_deleted
         + result.automation_runs_deleted
@@ -1404,12 +1423,13 @@ def run_data_retention(
         result.errors.append(f"vacuum: {exc}")
 
     logger.info(
-        "data retention: logs=%d obs=%d usage=%d usage_meta=%d v4log=%d stream=%d status=%d automation=%d msgs=%d cp_threads=%d cp_rows=%d cp_history=%d writes=%d vacuum=%s errors=%d",
+        "data retention: logs=%d obs=%d usage=%d usage_meta=%d v4log=%d scenario=%d stream=%d status=%d automation=%d msgs=%d cp_threads=%d cp_rows=%d cp_history=%d writes=%d vacuum=%s errors=%d",
         result.logs_removed,
         result.obs_rows_deleted,
         result.usage_events_deleted,
         result.usage_meta_stripped,
         result.v4_event_log_deleted,
+        result.scenario_trajectory_deleted,
         result.task_stream_deleted,
         result.task_status_deleted,
         result.automation_runs_deleted,

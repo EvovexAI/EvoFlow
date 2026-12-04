@@ -174,40 +174,105 @@ def _session_key_from_runtime(runtime: Runtime | None) -> str:
 
 
 def _model_name_from_runtime(runtime: Runtime | None) -> str | None:
-    """Extract session model_name from runtime context.
+    """Resolve the model whose ``context_length`` should gate compaction / usage hints.
 
-    Works for both dict context and LeadAgentRuntimeContext dataclass (both have .get()).
-    Falls back to langgraph get_config() if runtime context is empty.
+    Follow-mode sessions leave ``model_name`` empty on purpose (pin cleared so the
+    run can track 岗位 → 智能体 → 全局主模型). Returning ``None`` here makes
+    ``resolve_model_context_length`` fall back to DEFAULT 256k, while the header
+    ring uses the catalog window for the *effective* model (e.g. Xing 512K) —
+    tip and UI disagree. Mirror ``make_lead_agent``: session pin → role work
+    model → ``resolve_run_model`` (agent → primary → first).
     """
     if runtime is None:
         return None
     ctx = getattr(runtime, "context", None)
-    if ctx is not None:
-        try:
-            name = ctx.get("model_name") if hasattr(ctx, "get") else None
-            if name:
-                return str(name).strip() or None
-        except Exception:
-            pass
+    bags: list[Any] = []
+    if ctx is not None and hasattr(ctx, "get"):
+        bags.append(ctx)
+    conf: dict[str, Any] = {}
     try:
         from langgraph.config import get_config
 
-        name = get_config().get("configurable", {}).get("model_name")
-        if name:
-            return str(name).strip() or None
+        raw_conf = get_config().get("configurable") or {}
+        if isinstance(raw_conf, dict):
+            conf = raw_conf
+            bags.append(conf)
     except Exception:
         pass
-    # DB fallback: thread_id → session → model_name
-    try:
-        _tid = ctx.get("thread_id") if ctx is not None and hasattr(ctx, "get") else None
-        if not _tid:
-            _tid = get_config().get("configurable", {}).get("thread_id")
-        if _tid:
-            from evoflow.persistence.session_repositories import get_model_name_for_thread
 
+    for bag in bags:
+        try:
+            name = bag.get("model_name") if hasattr(bag, "get") else None
+            if name and str(name).strip() and str(name).strip().lower() != "default":
+                return str(name).strip()
+        except Exception:
+            pass
+
+    # DB fallback: thread_id / session_key → *pinned* session model only.
+    try:
+        from evoflow.persistence.session_repositories import (
+            get_model_name_for_session_key,
+            get_model_name_for_thread,
+        )
+
+        _tid = None
+        _sk = None
+        for bag in bags:
+            if not hasattr(bag, "get"):
+                continue
+            if not _tid:
+                _tid = bag.get("thread_id")
+            if not _sk:
+                _sk = bag.get("session_key")
+        if _tid:
             _name = get_model_name_for_thread(str(_tid).strip())
             if _name:
                 return str(_name).strip() or None
+        if _sk:
+            _name = get_model_name_for_session_key(str(_sk).strip())
+            if _name:
+                return str(_name).strip() or None
+    except Exception:
+        pass
+
+    # Follow mode: same ladder as the live lead-agent turn.
+    try:
+        from evoflow.models.resolver import resolve_run_model
+        from evoflow.proactive.chat_session import apply_role_model_to_run_cfg
+
+        cfg: dict[str, Any] = {}
+        for bag in bags:
+            if not hasattr(bag, "get"):
+                continue
+            for key in (
+                "session_key",
+                "thread_id",
+                "agent_name",
+                "agent_id",
+                "agent_code",
+                "proactive_agent_code",
+            ):
+                val = bag.get(key)
+                if val is not None and str(val).strip() and key not in cfg:
+                    cfg[key] = val
+        apply_role_model_to_run_cfg(cfg)
+        agent_code = (
+            str(
+                cfg.get("proactive_agent_code")
+                or cfg.get("agent_id")
+                or cfg.get("agent_name")
+                or cfg.get("agent_code")
+                or ""
+            ).strip()
+            or None
+        )
+        name = resolve_run_model(
+            agent_code=agent_code,
+            cfg=cfg,
+            require_configured=False,
+        )
+        if name:
+            return str(name).strip() or None
     except Exception:
         pass
     return None

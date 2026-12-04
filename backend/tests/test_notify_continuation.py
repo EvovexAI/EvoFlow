@@ -85,10 +85,10 @@ class TestBatching:
         self.release_calls: list[str] = []
 
     def _capture_dispatch(self, monkeypatch, *, fail=False):
-        def _dispatch(tid, sk, text, mid, *, source):
+        def _dispatch(tid, sk, text, mid, *, source, claim_mids=None):
             if fail:
                 raise RuntimeError("scheduler down")
-            self.dispatched.append((tid, text, mid))
+            self.dispatched.append((tid, text, mid, list(claim_mids or [])))
             return True
 
         monkeypatch.setattr(nc, "_dispatch_notification_turn", _dispatch)
@@ -113,7 +113,7 @@ class TestBatching:
             assert nc.schedule_task_notification_turn(**_notif(f"m{i}")) is True
         assert self._wait_flush() is True
         assert len(self.dispatched) == 1  # 3 条通知 → 1 个 turn
-        tid, text, mid = self.dispatched[0]
+        tid, text, mid, claims = self.dispatched[0]
         assert text.count("<task-notification>") == 3
         # 转写必须保持裸块开头(无防误读前缀)——前后端"通知不进用户气泡"
         # 的过滤都按裸前缀判定;防误读前缀由 provider 层中间件注入。
@@ -121,6 +121,7 @@ class TestBatching:
         assert "SYSTEM NOTIFICATION" not in text
         # 顺序保持到达序
         assert text.index("m0") < text.index("m1") < text.index("m2")
+        assert claims == ["m0", "m1", "m2"]
 
     def test_different_threads_dispatch_separately(self, monkeypatch):
         self._capture_dispatch(monkeypatch)

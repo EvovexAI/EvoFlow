@@ -204,6 +204,22 @@ function _runMemoryPressurePass(): void {
   });
   if (level === "normal") return;
 
+  // warn：企业级第 3 层（趋势告警）。heap 1300-1600MB，提前渐进瘦身，
+  // 不等 high 才动手。裁旧工具卡到 48 行尾窗 + 丢 display。
+  if (level === "warn") {
+    const shrunk = shrinkAllLiveProjectionWindows();
+    if (shrunk > 0) {
+      logV4Life({
+        event: "mem_pressure_warn",
+        level: "info",
+        zh: `渲染内存偏高：提前裁了 ${shrunk} 个投影窗口（heap ${Math.round(readRendererHeapMb() ?? 0)}MB）。`,
+        detail: { shrunk, heapMb: readRendererHeapMb() },
+        skipDedupe: true,
+      });
+    }
+    return;
+  }
+
   // high：挤无快照冷 hydrate；同时强制把已常驻窗口裁到当前 softCap。
   // critical：heap 仍涨则清空全部 keep-warm + sticky，并对所有 live store 再裁一遍。
   if (level === "critical" && !shouldContinueCriticalEviction()) {

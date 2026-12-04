@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildConversationTurnRenderUnits } from '../src/zcode-ui/v4/conversationTurnRenderUnits.ts'
 import { inspectConversationTurnFoldHealth } from '../src/zcode-ui/v4/conversationTurnFoldHealth.ts'
+import { buildAssistantWorkRenderItems } from '../src/zcode-ui/v4/conversationAssistantWorkItems.ts'
 import type { ConversationRow } from '@zcode/shared/zcode-protocol-v4'
 
 function header(rowId: number): ConversationRow {
@@ -98,5 +99,22 @@ describe('inspectConversationTurnFoldHealth', () => {
     const report = inspectConversationTurnFoldHealth(broken)
     expect(report.ok).toBe(false)
     expect(report.findings.some((f) => f.code === 'multi_visible_assistant_text')).toBe(true)
+  })
+
+  it('drops empty assistantText between bash so terminal grouping is not split', () => {
+    const bash = (rowId: number): ConversationRow =>
+      ({
+        ...tool(rowId),
+        input: { command: `echo ${rowId}` },
+        inputText: JSON.stringify({ command: `echo ${rowId}` }),
+      }) as ConversationRow
+    const items = buildAssistantWorkRenderItems(
+      [bash(1), text(2, ''), bash(3), text(4, ''), bash(5)] as never,
+      { messageStreamShowReasoning: true },
+      { enableTerminalGrouping: true },
+    )
+    expect(items.some((i) => i.kind === 'row' && i.row.kind === 'assistantText')).toBe(false)
+    expect(items).toHaveLength(1)
+    expect(items[0]?.kind).toBe('executeGroup')
   })
 })

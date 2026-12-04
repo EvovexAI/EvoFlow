@@ -13,6 +13,10 @@ logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
 _proc: subprocess.Popen[bytes] | None = None
+# 当前 worker 已成功应答的请求数：0 = 首个请求还没拿到过响应 → 此刻 worker 大概率
+# 仍在做 torch/模型冷加载（加载完成前不会有任何 stdout）。用来把超时预算拆成
+# 「加载阶段 / 编码阶段」两截，避免用同一个 120s 预算既等加载又等推理。
+_requests_served = 0
 
 
 def _spawn() -> subprocess.Popen[bytes]:
@@ -107,6 +111,12 @@ def embed_texts_via_worker(
     的批量预算 + 二分重试会把整测套件/网关线程拖死（全量 pytest 22% 实锤）。
     现在用 kill 看门狗实现真正的超时：超时杀 worker → readline 返回 EOF → 抛
     RuntimeError → 调用方既有恢复路径（kill + 重spawn / 降级词法）接手，**有界**。
+
+    【self-evolution-bot · 2026-12-03 · 模型:Xing4.1-Preview】超时预算拆两截：
+    worker 从未应答（加载期，stdout 静默 = torch/模型冷加载）给足冷加载余量
+    （默认 600s，可用 EVOFLOW_EMBED_WORKER_LOAD_TIMEOUT_SEC 调）；已应答过的
+    worker（编码期）按批量给预算。避免固定 120s 在 CPU 争用窗口误杀冷加载，
+    导致整库向量降级（现网 kb_59142d9a… embeddedChunks=0 实锤）。
     """
     if not texts:
         return []
@@ -117,6 +127,17 @@ def embed_texts_via_worker(
         "texts": [str(t) for t in texts],
     }
     line = (json.dumps(req, ensure_ascii=False) + "\n").encode("utf-8")
+    # 【self-evolution-bot · 2026-12-03 · 模型:Xing4.1-Preview】
+    # 改了什么：读侧超时从固定 120s 改为「加载期 + 编码期」两截预算。
+    # 为什么：120s 预算把 worker 的 torch/模型冷加载与推理混在一起算。bash 直接
+    # spawn 本机 7s 出向量，网关内 spawn 却 >120s 被看门狗杀掉（现网
+    # kb_59142d9a…：embeddedChunks=0 / vectorized=false，20:03:24 启动 →
+    # 20:06:30 杀）；期间系统挂着约 10 个 python 进程，CPU 争用把冷加载拖过阈值，
+    # 而加载完成前 worker 一条 stdout 都不发——固定 120s 必然在争用窗口里误杀。
+    # 新预算：从未应答过（加载期）给足冷加载余量；已应答过（编码期）按批量给
+    # （对齐 code_index store._embed_timeout_seconds 的实测口径：云端 ~0.8s/条、
+    # 本地 bge ~20~26ms/条，1.2s/条 + 60s 底）。加载期预算由环境变量兜底可调。
+    global _requests_served
     with _lock:
         proc = _ensure_proc_locked()
         assert proc.stdin is not None and proc.stdout is not None
@@ -141,6 +162,24 @@ def embed_texts_via_worker(
         effective_timeout = max(1.0, float(timeout_s or 0))
         watchdog: threading.Timer | None = None
         if timeout_s and timeout_s > 0:
+            # 首次请求（_requests_served == 0）：worker 尚未应答过任何请求，
+            # stdout 静默 = 仍在 torch/模型冷加载。加载期给足余量，误杀即全库降级。
+            if _requests_served == 0:
+                try:
+                    load_budget_s = float(
+                        os.environ.get("EVOFLOW_EMBED_WORKER_LOAD_TIMEOUT_SEC", "600")
+                        .strip()
+                        or "600"
+                    )
+                except ValueError:
+                    load_budget_s = 600.0
+                effective_timeout = max(effective_timeout, load_budget_s)
+            else:
+                # 已应答过的 worker：冷加载已完成，预算按批量走（推理耗时口径）。
+                effective_timeout = max(
+                    effective_timeout,
+                    max(60.0, 1.2 * max(1, len(texts))),
+                )
             watchdog = threading.Timer(
                 effective_timeout,
                 _kill_worker_for_timeout,
@@ -157,6 +196,7 @@ def embed_texts_via_worker(
         finally:
             if watchdog is not None:
                 watchdog.cancel()
+        _requests_served += 1
     try:
         payload: dict[str, Any] = json.loads(raw.decode("utf-8"))
     except Exception as exc:

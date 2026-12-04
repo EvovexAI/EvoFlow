@@ -22,6 +22,7 @@ _TERMINAL_ALREADY = frozenset(
         "delivered",
         "awaiting_resume",  # notify done; continuation deferred until initiator idle
         "resumed",
+        "resume_failed",  # queued but persist/turn failed — needs explicit retry
         "processed",
         "failed",
         "delivery_failed",
@@ -804,8 +805,19 @@ def _maybe_resume_initiator(call: dict[str, Any]) -> bool:
                     "thread_id": thread_id,
                     "via": "task_notification",
                     "message_id": mid,
+                    # Queued into notify_continuation batch only — wait for
+                    # resume_persisted / resume_turn_started before treating as live.
+                    "phase": "queued",
                 },
                 actor="system",
+            )
+            logger.info(
+                "collab_chat_callback: resume queued call=%s agent=%s session=%s thread=%s mid=%s",
+                cid,
+                init_agent,
+                init_sk[:64],
+                thread_id[:36],
+                mid,
             )
             return True
         # Dedup / already claimed — treat as success so we don't soft-wake again.
@@ -898,6 +910,50 @@ def mark_call_processed(call_id: str, *, processed_by: str = "") -> dict[str, An
     out = repo.patch_call(cid, status="processed", processed_at=utc_now_iso_z(), processed_by=who)
     repo.append_call_event(cid, "processed", detail={"processed_by": who}, actor=who)
     return out
+
+
+def note_resume_turn_outcome(
+    call_id: str,
+    *,
+    ok: bool,
+    phase: str,
+    detail: dict[str, Any] | None = None,
+) -> None:
+    """Append resume lifecycle events from notify_continuation (persist / turn).
+
+    ``resume_woke`` only means the notification was *queued*. Later phases:
+    ``persisted`` / ``turn_started`` / ``persist_failed`` / ``turn_failed``.
+    """
+    from evoflow.persistence import collab_chat_call_repositories as repo
+
+    cid = str(call_id or "").strip()
+    if not cid:
+        return
+    ph = str(phase or "").strip() or "unknown"
+    kind = f"resume_{ph}" if not ph.startswith("resume_") else ph
+    payload = dict(detail or {})
+    payload["ok"] = bool(ok)
+    payload["phase"] = ph
+    repo.append_call_event(cid, kind, detail=payload, actor="system")
+    if not ok and ph in {"persist_failed", "turn_failed", "turn_enqueue_failed"}:
+        # Surface failure without clobbering a later successful retry status.
+        cur = repo.get_call(cid) or {}
+        st = str(cur.get("status") or "").strip().lower()
+        if st in {"resumed", "awaiting_resume", "delivered"}:
+            repo.patch_call(cid, status="resume_failed")
+            logger.warning(
+                "collab_chat_callback: resume_failed call=%s phase=%s detail=%s",
+                cid,
+                ph,
+                {k: payload.get(k) for k in ("message_id", "thread_id", "error") if k in payload},
+            )
+    elif ok and ph in {"turn_started", "turn_enqueued", "persisted"}:
+        logger.info(
+            "collab_chat_callback: resume_%s call=%s thread=%s",
+            ph,
+            cid,
+            str((detail or {}).get("thread_id") or "")[:36],
+        )
 
 
 def get_call_with_trail(call_id: str) -> dict[str, Any] | None:

@@ -363,8 +363,10 @@ function syncBrowserStageChrome(pageUrl: string, pageTitle: string, pinTabId?: s
   if (!url && String(pageUrl || '').trim()) return
   const isBlank = !url || url === 'about:blank'
   const prevBlank = !prevUrl || prevUrl === 'about:blank'
-  // 新标签仍是 blank：HWND 常还停在上一标签页。禁止把残留页写进本标签。
-  if (prevBlank && !isBlank && !isUserNavigateIntent(url)) {
+  // 用户「+」出的空白签：HWND 常还停在上一标签页，禁止把残留页写进本签。
+  // primary 是 agent soft-decouple / panel-request 默认签——空白时必须收下真 URL，
+  // 否则侧栏已开、地址栏仍 about:blank（2026-12-03 1688：连跳 skip chrome sync）。
+  if (prevBlank && !isBlank && !isUserNavigateIntent(url) && id !== 'primary') {
     dbgLog(
       `[browser-panel-store] skip chrome sync onto blank tab id=${active.id} url=${url}`,
     )
@@ -876,6 +878,21 @@ export function applyBrowserCommandResponse(input: {
       `来源=后台回写 会话=${sessionKey || '(无)'} 链接=${pageUrl || '(无)'} ` +
         `此前折叠=${snap.collapsed ? '是' : '否'} 已有浏览器标签=${hasBrowser ? '是' : '否'}`,
     )
+  } else if (
+    pageUrlChanged &&
+    pageUrl &&
+    pageUrl !== 'about:blank' &&
+    !input.navigateIntent
+  ) {
+    // 侧栏已展开时 syncBrowserStageChrome 曾对 blank primary 早退；这里再 ensure 一把，
+    // 保证 agent panel-request 的 URL 写进 primary chrome（不只 runtime.pageUrl）。
+    ensureBrowserStage({
+      sessionKey,
+      id: pinTabId || 'primary',
+      pageUrl,
+      replacePageUrl: true,
+      skipHwndNav: true,
+    })
   }
   return true
 }
@@ -1076,13 +1093,13 @@ function extractUrlFromNodeReplCode(code: string): string {
   const raw = String(code || '')
   if (!raw) return ''
   const openMatch = raw.match(
-    /(?:browsers\.open|tabs\.new|\.navigate|agent\.browsers\.open)\(\s*["'`]([^"'`]+)["'`]/,
+    /(?:browsers?\.open|tabs\.new|\.navigate|\.goto|agent\.browsers\.open)\(\s*["'`]([^"'`]+)["'`]/,
   )
   return String(openMatch?.[1] || '').trim()
 }
 
 /** browser-use 技能写进 node_repl 代码的浏览器 API 面（control-browser SKILL 形状：
- * agent.browsers.* / tabs.new / tab.navigate / b.execute({method:...}) / 桥符号）。
+ * agent.browsers.* / tabs.new / tab.navigate|goto / b.execute({method:...}) / 桥符号）。
  * 刻意排除 computer-use（agent.computerUse.*）——桌面控制没有浏览器面板可展示；
  * 也排除常见数据处理词形（tabs 数组的 .map/.forEach/.length 不会命中）。
  * 召回优先：漏判的浏览器调用还有后端 browser-panel-request（CDP 真驱动 WebView2
@@ -1090,12 +1107,12 @@ function extractUrlFromNodeReplCode(code: string): string {
 const NODE_REPL_BROWSER_INTENT_RE = new RegExp(
   [
     'agent\\.browsers\\b',
-    '\\bbrowsers\\s*\\.\\s*(open|get|getForUrl|getDefault|list)\\b',
-    "\\btabs?\\s*\\.\\s*(new|get|list|finalize|activate|claim|close|reload|navigate|snapshot|screenshot|click|fill|type|press|scroll|hover|select|check|drag|back|forward|evaluate|waitFor|getState|elementInfo)\\s*\\(",
-    '\\.\\s*navigate\\s*\\(',
+    '\\bbrowsers?\\s*\\.\\s*(open|get|getForUrl|getDefault|list)\\b',
+    "\\btabs?\\s*\\.\\s*(new|get|list|finalize|activate|claim|close|reload|navigate|goto|snapshot|screenshot|click|fill|type|press|scroll|hover|select|check|drag|back|forward|evaluate|waitFor|getState|elementInfo)\\s*\\(",
+    '\\.\\s*(navigate|goto)\\s*\\(',
     '\\.\\s*(newTab|activateTab|claimTab|browserViewportSet)\\s*\\(',
     // \\? 吃掉 JSON 转义引号前的反斜杠（argsText 里是 method: \"navigate\"）
-    "\\bmethod\\s*:\\s*\\\\?[\"'`]?(?:navigate|back|forward|reload|snapshot|click|fill|type|press|scroll|hover|select|check|drag|screenshot|evaluate|waitFor|elementInfo|getState|close|newTab|activateTab|claimTab|browserViewportSet)\\b",
+    "\\bmethod\\s*:\\s*\\\\?[\"'`]?(?:navigate|goto|back|forward|reload|snapshot|click|fill|type|press|scroll|hover|select|check|drag|screenshot|evaluate|waitFor|elementInfo|getState|close|newTab|activateTab|claimTab|browserViewportSet)\\b",
     'browser-control-bridge',
   ].join('|'),
   'i',

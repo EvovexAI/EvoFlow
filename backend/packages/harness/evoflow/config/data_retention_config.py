@@ -56,6 +56,12 @@ class DataRetentionConfig(BaseModel):
         le=365,
         description="Delete evoflow_v4_event_log rows older than this (writer also prunes on interval)",
     )
+    scenario_trajectory_days: int = Field(
+        default=14,
+        ge=3,
+        le=365,
+        description="Delete evoflow_session_scenario_trajectory rows older than this",
+    )
     right_stage_trail_days: int = Field(
         default=2,
         ge=1,

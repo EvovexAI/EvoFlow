@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.66] - 2026-12-04
+
+相对 **1.3.65**：协作续跑与任务通知；嵌入两阶段超时；V4 投影窗/内存压力；部门群列表缓存。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.66.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **协作续跑 / 通知**：任务通知持久化唤醒与续跑更稳
+- **嵌入超时**：embed 客户端两阶段超时
+- **V4 投影窗 / 折叠**：投影窗口 cap 与折叠健康更准
+
+### Changed
+
+- **部门群 / 会话列表**：列表缓存与部门分区衔接
+- **浏览器面板 / 上下文压缩**：面板状态与压缩策略微调
+
 ## [1.3.65] - 2026-12-02
 
 相对 **1.3.64**：提示词缓存诊断；循环检测与上下文用量提示；平台反馈右栏与浏览器面板。

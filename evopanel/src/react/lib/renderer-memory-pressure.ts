@@ -8,7 +8,7 @@
  * 读不到 heap 时退回 `normal`（Web / 旧内核），不误杀能力。
  */
 
-export type RendererMemoryLevel = 'normal' | 'high' | 'critical'
+export type RendererMemoryLevel = 'normal' | 'warn' | 'high' | 'critical'
 
 /**
  * 必须远早于 WebView2 杀进程阈值动手。
@@ -27,6 +27,15 @@ export type RendererMemoryLevel = 'normal' | 'high' | 'critical'
  */
 const HIGH_HEAP_MB = 1600
 const CRITICAL_HEAP_MB = 2200
+/**
+ * 【self-evolution-bot · 2026-12-04 · 第N轮 · 模型:Xing4.1-Preview】
+ * warn 层：企业级内存治理第 3 层（趋势告警）。heap 爬到 1400MB 时开始渐进瘦身，
+ * 而不是等到 1600MB 才 high、2200MB 才 critical。实测 12-03 日志 high 触发时
+ * heap 已 1600-1740MB，critical 触发时已 2683-2764MB——等 high/critical 动手
+ * 时离崩溃区（2.3-3.1GB）只剩几百 MB。warn 在 1400MB 提前一步，把旧工具卡
+ * 裁到 48 行尾窗 + 丢 display，给 high/critical 留出反应时间。
+ */
+const WARN_HEAP_MB = 1400
 
 type HeapSnap = { usedJSHeapSize: number; totalJSHeapSize?: number }
 
@@ -52,6 +61,7 @@ export function resolveRendererMemoryLevel(heapMb?: number | null): RendererMemo
   if (mb == null || !Number.isFinite(mb)) return 'normal'
   if (mb >= CRITICAL_HEAP_MB) return 'critical'
   if (mb >= HIGH_HEAP_MB) return 'high'
+  if (mb >= WARN_HEAP_MB) return 'warn'
   return 'normal'
 }
 
@@ -66,10 +76,11 @@ export function projectionSoftCapForMemoryLevel(_level: RendererMemoryLevel): nu
   return 100_000
 }
 
-/** 后台 pin 会话数上限。normal 收紧到 4；high=2；critical=1。 */
+/** 后台 pin 会话数上限。normal=6；warn=4；high=2；critical=1。 */
 export function pinMaxForMemoryLevel(level: RendererMemoryLevel): number {
   if (level === 'critical') return 1
   if (level === 'high') return 2
+  if (level === 'warn') return 4
   return 6
 }
 
@@ -77,6 +88,7 @@ export function pinMaxForMemoryLevel(level: RendererMemoryLevel): number {
 export function memoryWatchIntervalMs(level: RendererMemoryLevel): number {
   if (level === 'critical') return 2_000
   if (level === 'high') return 5_000
+  if (level === 'warn') return 8_000
   return 15_000
 }
 
@@ -84,6 +96,7 @@ export function memoryWatchIntervalMs(level: RendererMemoryLevel): number {
 export function heavyHorizonForMemoryLevel(level: RendererMemoryLevel): number {
   if (level === 'critical') return 20
   if (level === 'high') return 36
+  if (level === 'warn') return 48
   return 60
 }
 

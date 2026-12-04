@@ -96,4 +96,18 @@ describe('employee-dept-sections', () => {
     expect(filterBotDeptSections(sections, 'dept-ops').map((s) => s.key)).toEqual(['dept-ops'])
     expect(filterBotDeptSections(sections, UNASSIGNED_BOT_DEPT_KEY)).toEqual([])
   })
+
+  it('resolve without catalog still groups by role.department name', () => {
+    // 侧栏本地补拉花名册若丢 department，会全进未分；有 department 时即使 catalog 空也应成组
+    expect(resolveBotEmployeeDeptKey('aigc-remaker', [{ agent_code: 'aigc-remaker', department: 'AIGC部' }], [])).toEqual({
+      key: 'name:aigc部',
+      name: 'AIGC部',
+    })
+    expect(
+      resolveBotEmployeeDeptKey('aigc-remaker', [{ agent_code: 'aigc-remaker', department: '' }], []),
+    ).toEqual({
+      key: UNASSIGNED_BOT_DEPT_KEY,
+      name: '未分部门',
+    })
+  })
 })

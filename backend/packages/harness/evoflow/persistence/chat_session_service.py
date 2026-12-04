@@ -1289,6 +1289,7 @@ async def persist_user_message(
     *,
     run_id: str | None = None,
     message_id: str | None = None,
+    tool_name: str | None = None,
 ) -> str | None:
     """Unified entry for writing a user message: ensure thread + append + touch session.
 
@@ -1296,7 +1297,7 @@ async def persist_user_message(
     pattern previously duplicated in goal_service, automation_chat_session, and
     channels/manager.
 
-    Returns the ``thread_id`` on success, or ``None`` if skipped.
+    Returns the ``thread_id`` on success, or ``None`` if skipped / append rejected.
     """
     sk = str(session_key or "").strip()
     if not sk or not str(content or "").strip():
@@ -1304,7 +1305,7 @@ async def persist_user_message(
     try:
         thread_id = await ensure_session_thread(sk)
         # 聊天最热写路径（10-20 语句事务含 usage ledger），offload 防 loop 等锁。
-        await asyncio.to_thread(
+        appended = await asyncio.to_thread(
             append_message_and_touch_session,
             sk,
             role="user",
@@ -1312,10 +1313,28 @@ async def persist_user_message(
             run_id=run_id,
             thread_id=thread_id,
             message_id=message_id,
+            tool_name=tool_name,
         )
+        # append may return None (filtered / deduped) while still touching session —
+        # callers that need the wake row in SSOT must treat that as failure.
+        if appended is None and message_id:
+            from evoflow.persistence import chat_message_repositories as msg_repo
+
+            if msg_repo.message_id_exists(sk, str(message_id)):
+                return thread_id
+            logger.warning(
+                "persist_user_message: append skipped sk=%s mid=%s tool=%s",
+                sk[:64],
+                str(message_id)[:80],
+                str(tool_name or "")[:40],
+            )
+            return None
+        if appended is None:
+            logger.warning("persist_user_message: append skipped sk=%s (no mid)", sk[:64])
+            return None
         return thread_id
     except Exception:
-        logger.debug("persist_user_message failed sk=%s", sk, exc_info=True)
+        logger.warning("persist_user_message failed sk=%s", sk[:64], exc_info=True)
         return None
 
 

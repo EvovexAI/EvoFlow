@@ -6,6 +6,7 @@ import {
   capProjectionWindow,
   countRealUserQueries,
   ensureLiveTurnInProjectionWindow,
+  evictOldestRowsForCritical,
   isProjectionWindowBallooned,
   lightenProjectionRowsForMemory,
   liveTurnSpan,
@@ -173,6 +174,35 @@ describe('lightenProjectionRowsForMemory', () => {
     expect(first).not.toBe(rows)
     const second = lightenProjectionRowsForMemory(first, 60, { stripDisplay: true })
     expect(second).toBe(first)
+  })
+
+  it('evicts oldest rows under critical, keeping live turn + horizon', () => {
+    // 【self-evolution-bot · 2026-12-04 · 第N轮 · 模型:Xing4.1-Preview】
+    // 企业级第 1 层：store 不持全量历史。critical 时删最老的完整 turn，
+    // 只保留直播轮 + 最近 horizon 行。上滚时 loadOlder 从服务端重新拉取。
+    const mk = (rowId: number, kind: ConversationRow['kind'], turnId: string): ConversationRow =>
+      ({ rowId, turnId, kind }) as ConversationRow
+    const rows: ConversationRow[] = []
+    // 3 个旧 turn（各 5 行）+ 1 个直播 turn（10 行）= 25 行
+    for (let t = 0; t < 3; t += 1) {
+      for (let i = 0; i < 5; i += 1) {
+        rows.push(mk(t * 5 + i + 1, 'turnHeader', `turn-${t}`))
+      }
+    }
+    // 直播轮
+    for (let i = 0; i < 10; i += 1) {
+      rows.push(mk(16 + i, i === 0 ? 'turnHeader' : 'assistantText', 'turn-live'))
+    }
+    expect(rows.length).toBe(25)
+    const evicted = evictOldestRowsForCritical(rows, 20)
+    // 直播轮 10 行全保留 + 最近 10 行非直播行
+    expect(evicted.length).toBe(20)
+    // 直播轮必须在
+    const liveIds = evicted.filter((r) => String(r.turnId || '').trim() === 'turn-live')
+    expect(liveIds.length).toBe(10)
+    // 最老的 turn-0 应该被裁掉
+    const turn0 = evicted.filter((r) => String(r.turnId || '').trim() === 'turn-0')
+    expect(turn0.length).toBe(0)
   })
 })
 

@@ -60,11 +60,20 @@ echo "[build-installer-mac] gateway executable: ${GATEWAY_EXE} ($(du -h "${GATEW
 # full rebuild fingerprints every resource via cargo:rerun-if-changed and can
 # hit `Permission denied (os error 13)` on the large local-embed weight
 # (model.safetensors). Ensure owner rwx before any Tauri/Cargo pass.
+# 【self-evolution-bot · 2026-12-03 · 第141轮 · 模型:Xing4.1-Preview】
+# 2026-11-27 v1.3.58 CI 实锤：build.rs 遍历资源到
+# binaries/evoflow-gateway/tools/local-embed/models/BAAI/bge-small-zh-v1.5/model.safetensors
+# 时 Permission denied (os error 13)，5 次 attempt 全死——旧版 ensure_gateway_readable
+# 只有 chmod -R u+rwX 不够（X 只给「已有 x 的目录」补 x，PyInstaller/git checkout
+# 产出的目录未必带 x）。加固：目录显式补 u+rwx、文件补 u+rw、清 xattr，再做读自检，
+# 自检不过就响亮退出，不让 cargo 报看不懂的 os error 13。
 ensure_gateway_readable() {
   if [[ ! -d "${GATEWAY_DIR}" ]]; then
     return 0
   fi
   chmod -R u+rwX "${GATEWAY_DIR}" 2>/dev/null || true
+  find "${GATEWAY_DIR}" -type d -exec chmod u+rwx {} + 2>/dev/null || true
+  find "${GATEWAY_DIR}" -type f -exec chmod u+rw {} + 2>/dev/null || true
   if command -v xattr >/dev/null 2>&1; then
     xattr -cr "${GATEWAY_DIR}" 2>/dev/null || true
   fi
@@ -72,7 +81,12 @@ ensure_gateway_readable() {
   if [[ -e "${weight}" ]]; then
     chmod u+rw "${weight}" 2>/dev/null || true
     echo "[build-installer-mac] embed weight: $(ls -la "${weight}" 2>/dev/null || echo missing)"
+    if [[ ! -r "${weight}" ]]; then
+      echo "[build-installer-mac] ERROR: embed weight 仍不可读：${weight}" >&2
+      return 1
+    fi
   fi
+  return 0
 }
 ensure_gateway_readable
 

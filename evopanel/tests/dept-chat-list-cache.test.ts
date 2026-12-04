@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   deptRowsFromDepartmentsApi,
   getCachedDeptList,
+  getDeptChatMeta,
+  hydrateDeptListFromDisk,
+  rememberDeptChatMeta,
   setCachedDeptList,
 } from '../src/react/lib/dept-chat-session.ts'
 
@@ -46,5 +49,34 @@ describe('deptRowsFromDepartmentsApi', () => {
       },
     ])
     expect(getCachedDeptList()?.[0]?.name).toBe('测试部')
+  })
+
+  it('persists meta to localStorage for cold-start paint', () => {
+    rememberDeptChatMeta(
+      {
+        id: 'cold-dept',
+        name: '冷启动部',
+        members: [{ agent_code: 'bot1', role_name: '一号', department: '冷启动部' }],
+      },
+      { focus: false, touchTitle: false },
+    )
+    const packed = localStorage.getItem('evo-dept-meta-v1:cold-dept')
+    expect(packed).toContain('冷启动部')
+    expect(getDeptChatMeta('cold-dept')?.members).toHaveLength(1)
+  })
+
+  it('hydrates list cache from localStorage', () => {
+    setCachedDeptList([
+      {
+        id: 'disk',
+        name: '磁盘部',
+        accent: 'lead',
+        members: [{ agent_code: 'd', role_name: 'D', department: '磁盘部' }],
+      },
+    ])
+    // simulate cold module by reading hydrate after set already wrote LS
+    const rows = hydrateDeptListFromDisk()
+    expect(rows?.[0]?.id).toBe('disk')
+    expect(getDeptChatMeta('disk')?.name).toBe('磁盘部')
   })
 })

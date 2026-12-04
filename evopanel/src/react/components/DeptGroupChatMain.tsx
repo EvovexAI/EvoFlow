@@ -40,10 +40,10 @@ function metaToDept(meta: DeptChatMeta): HomeCmdDept {
 
 async function loadDeptMeta(deptId: string): Promise<DeptChatMeta | null> {
   const cached = getDeptChatMeta(deptId)
-  // 头像可能是后加的：缓存里没头像也回去拉一次，别把老 meta 永久钉住
-  if (cached?.members?.length && cached.avatar) return cached
+  // 有成员就能先画群聊；头像/名册变更后台 force，勿挡主区（冷启动 extended 常要十几秒）
+  const needNetwork = !cached?.members?.length
   try {
-    const rows = await loadDeptChatList({ force: !cached?.members?.length })
+    const rows = await loadDeptChatList({ force: needNetwork })
     const hit = rows.find((d) => d.id === deptId)
     if (hit) {
       rememberDeptChatMeta(hit, { focus: false, touchTitle: false })
@@ -82,10 +82,17 @@ export function DeptGroupChatMain({ sessionKey, onClose }: DeptGroupChatMainProp
       return
     }
     let cancelled = false
-    setLoading(true)
+    const warm = getDeptChatMeta(deptId)
+    if (warm?.members?.length) {
+      // 冷启动：localStorage / 内存有上次成员 → 立刻画，勿整页「加载部门群聊…」干等 Gateway
+      setMeta(warm)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
     void loadDeptMeta(deptId).then((m) => {
       if (cancelled) return
-      setMeta(m)
+      if (m) setMeta(m)
       setLoading(false)
     })
     return () => {

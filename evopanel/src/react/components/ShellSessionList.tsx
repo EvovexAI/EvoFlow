@@ -93,7 +93,9 @@ import {
 } from './ShellSidebarIcons.js'
 import {
   deptChatSessionKey,
+  deptIdFromSessionKey,
   getCachedDeptList,
+  hydrateDeptListFromDisk,
   loadDeptChatList,
   prefetchDeptChatList,
   isDeptChatSessionKey,
@@ -458,6 +460,8 @@ export function ShellSessionList({
   const autoTabForSessionRef = useRef('')
   const focusedEmployeeCodeRef = useRef(focusedEmployeeCode)
   focusedEmployeeCodeRef.current = focusedEmployeeCode
+  const focusedBotDeptKeyRef = useRef(focusedBotDeptKey)
+  focusedBotDeptKeyRef.current = focusedBotDeptKey
   const onWorkspaceExpandRef = useRef(onWorkspaceExpand)
   onWorkspaceExpandRef.current = onWorkspaceExpand
   const unreadKeysRef = useRef(unreadKeys)
@@ -468,8 +472,13 @@ export function ShellSessionList({
   const isSearching = !!String(sessionFilter || '').trim()
   const isEmployeesTab = listTab === 'employees'
 
-  /** 侧栏挂载后闲时预热部门列表，第一次点「部门」尽量不空转 */
+  /** 侧栏挂载：先磁盘回填秒开，再闲时拉网更新（冷启动勿干等 extended） */
   useEffect(() => {
+    const warm = hydrateDeptListFromDisk()
+    // hydrate 只暖模块缓存；同步进 React state，否则冷启动编组仍无 catalog → 全进「未分部门」
+    if (warm?.length) {
+      setDeptRows((prev) => (prev.length ? prev : warm))
+    }
     const t = window.setTimeout(() => prefetchDeptChatList(), 1200)
     return () => window.clearTimeout(t)
   }, [])
@@ -536,7 +545,12 @@ export function ShellSessionList({
 
   /** 父级花名册为空时（启动竞态），员工 Tab 自行补拉岗位名 */
   const [localEmployeeRoles, setLocalEmployeeRoles] = useState<
-    Array<{ agent_code: string; role_name: string; agent_name?: string }>
+    Array<{
+      agent_code: string
+      role_name: string
+      agent_name?: string
+      department?: string
+    }>
   >([])
 
   /** 切入员工 Tab：请父级重拉花名册（勿依赖 employeeRoles，否则会与 setState 循环） */
@@ -568,6 +582,8 @@ export function ShellSessionList({
             agent_code: String(r?.agent_code || '').trim(),
             role_name: String(r?.role_name || '').trim(),
             agent_name: String(r?.agent_name || '').trim(),
+            // 缺 department → resolveBotEmployeeDeptKey 只能落到「未分部门」
+            department: String(r?.department || '').trim(),
           }))
           .filter((r) => r.agent_code)
         setLocalEmployeeRoles(roles)
@@ -600,6 +616,7 @@ export function ShellSessionList({
               agent_code: String(r?.agent_code || '').trim(),
               role_name: String(r?.role_name || '').trim(),
               agent_name: String(r?.agent_name || '').trim(),
+              department: String(r?.department || '').trim(),
             }))
             .filter((r) => r.agent_code)
           setLocalEmployeeRoles(roles)
@@ -638,17 +655,27 @@ export function ShellSessionList({
 
   /**
    * 冷启动：刷新/重启后已恢复员工会话时，左侧 BOT 筛选对齐到该岗位。
-   * 旧逻辑在不一致时清成「全部员工」，展开侧栏会落到花名册第一个，与当前对话对不上。
+   * 旧逻辑把部门筛选清成「全部」→ 花名册又从第一个部门起刷，和上次看的部门对不上。
+   * 现改为：岗位对齐的同时把部门筛选落到该员工所属部门（有目录时）。
    * 仅同步一次；之后「全部员工」/点选会话 / 组头新对话仍不强制改写（「只看此人」靠右键）。
    */
   const employeeFocusColdSyncedRef = useRef(false)
   useEffect(() => {
     if (employeeFocusColdSyncedRef.current) return
     if (!displaySelectedKey) return
-    if (
-      !isProactiveSessionKey(displaySelectedKey) ||
-      isDeptChatSessionKey(displaySelectedKey)
-    ) {
+    if (isDeptChatSessionKey(displaySelectedKey)) {
+      // 恢复部门群聊：侧栏部门筛选对齐到该群，勿落成「全部→第一个」
+      const deptId = deptIdFromSessionKey(displaySelectedKey)
+      if (deptId) {
+        setFocusedBotDeptKey(deptId)
+        saveFocusedBotDeptKey(deptId)
+        setFocusedEmployeeCode(null)
+        saveFocusedEmployeeCode(null)
+      }
+      employeeFocusColdSyncedRef.current = true
+      return
+    }
+    if (!isProactiveSessionKey(displaySelectedKey)) {
       employeeFocusColdSyncedRef.current = true
       return
     }
@@ -657,14 +684,32 @@ export function ShellSessionList({
       employeeFocusColdSyncedRef.current = true
       return
     }
+    // 等部门目录回填后再对齐，否则 resolve 会落到「未分部门」
+    if (!deptRowsRef.current.length) return
     employeeFocusColdSyncedRef.current = true
     const focused = String(focusedEmployeeCodeRef.current || '').trim()
-    if (focused && focused.toLowerCase() === code.toLowerCase()) return
-    setFocusedEmployeeCode(code)
-    saveFocusedEmployeeCode(code)
-    setFocusedBotDeptKey(null)
-    saveFocusedBotDeptKey(null)
-  }, [displaySelectedKey])
+    if (!(focused && focused.toLowerCase() === code.toLowerCase())) {
+      setFocusedEmployeeCode(code)
+      saveFocusedEmployeeCode(code)
+    }
+    const dept = resolveBotEmployeeDeptKey(
+      code,
+      effectiveEmployeeRoles,
+      deptRowsRef.current,
+    )
+    // 只钉真部门 id；未分/解析失败时保持「全部部门」，切勿把筛选写成 __unassigned__
+    // （否则顶栏像「全部」实则只露未分组，所有人挤在一块）
+    const catalogIds = new Set(
+      deptRowsRef.current.map((d) => String(d?.id || '').trim()).filter(Boolean),
+    )
+    if (dept.key && catalogIds.has(dept.key)) {
+      setFocusedBotDeptKey(dept.key)
+      saveFocusedBotDeptKey(dept.key)
+    } else if (String(focusedBotDeptKeyRef.current || '').trim() === UNASSIGNED_BOT_DEPT_KEY) {
+      setFocusedBotDeptKey(null)
+      saveFocusedBotDeptKey(null)
+    }
+  }, [displaySelectedKey, deptRows, effectiveEmployeeRoles])
 
   /**
    * 运行中：若已锁定「只看某人」但与当前员工会话岗位不一致，对齐到会话岗位
@@ -1274,6 +1319,11 @@ export function ShellSessionList({
       } catch {
         /* ignore */
       }
+      // 侧栏筛到本部门，避免回「全部」后列表又从第一个部门起滚
+      setFocusedBotDeptKey(dept.id)
+      saveFocusedBotDeptKey(dept.id)
+      setFocusedEmployeeCode(null)
+      saveFocusedEmployeeCode(null)
       setViewMode('project')
       if (!isChatHashRoute()) navigate('/chat')
       handleSelect(deptChatSessionKey(dept.id))
@@ -1715,7 +1765,7 @@ export function ShellSessionList({
   ])
 
   // 工作区分组树（对齐 ZCode WorkspaceSidebar）：多工作区时 recent 列表按组折叠显示，
-  // 组头 = 图标 + 组名（员工 tab 用头像 + 员工名）+ 会话数；单组/聚焦组不折叠（保持原行为）。
+  // 组头 = 图标 + 组名（员工 tab 用头像 + 员工名）；单组/聚焦组不折叠（保持原行为）。
   const [collapsedGroupKeys, setCollapsedGroupKeys] = useState<Set<string>>(() => new Set())
 
   // 下拉聚焦单个 BOT：清掉该组折叠态并保持展开。否则「全部 BOT」时若曾点折叠，
@@ -2189,25 +2239,6 @@ export function ShellSessionList({
               负责人
             </span>
           ) : null}
-          {(() => {
-            const foldedN = isEmployeesTab
-              ? foldedDutyByEmployee.get(normalizeEmployeeCodeKey(section.key))?.length || 0
-              : 0
-            const totalN = section.rows.length + foldedN
-            if (totalN <= 0) return null
-            return (
-              <span
-                className="react-chat-session-ws-group-count"
-                title={
-                  foldedN > 0
-                    ? `${section.rows.length} 条可见 · ${foldedN} 条更早值班`
-                    : `${totalN} 条对话`
-                }
-              >
-                {totalN}
-              </span>
-            )
-          })()}
           <span className="hidden shrink-0 items-center gap-1 group-hover/ws:flex">
             {isEmployeesTab ? (
               <>

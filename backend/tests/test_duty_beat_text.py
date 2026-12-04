@@ -115,27 +115,31 @@ def test_plain_user_chat_false_still_keeps_dispatch_prefix():
     assert text == "推进小V派发：跟进投诉"
 
 
-def test_task_notification_is_not_persisted_as_user_transcript():
-    """【self-evolution-bot · 2026-11-21 · 第107轮 · 模型:deepseek-v4.1-flash-1017】
+def test_task_notification_classified_injected_but_persistable():
+    """Injected for display hide; still persistable for wake hydrate.
 
-    现网实证：个人助理会话 16:15:08.855 落了一条 role=user、
-    tool_name=task-notification、正文是 <task-notification>…</task-notification>
-    的行，前端当成用户气泡渲染。系统注入绝不能进用户气泡。
+    第107轮拦写入导致协作回执 status=resumed 但发起人会话 0 新消息。
+    显示仍走 _is_injected_user_transcript；写入走 _is_persistable_wake_notification。
     """
-    from evoflow.persistence.chat_message_repositories import _is_injected_user_transcript
+    from evoflow.persistence.chat_message_repositories import (
+        _is_injected_user_transcript,
+        _is_persistable_wake_notification,
+    )
 
     body = (
         "<task-notification>\n<task-id>duty_1</task-id>\n<kind>duty</kind>\n"
         "<status>completed</status>\n</task-notification>"
     )
     payload = {"content": [{"type": "text", "text": body}]}
-    # 按 tool_name 命中
     assert _is_injected_user_transcript(role="user", payload=payload, tool_name="task-notification")
-    # tool_name 缺失时按正文前缀兜底
     assert _is_injected_user_transcript(role="user", payload=payload, tool_name=None)
-    # 真人发言不能被误伤
+    assert _is_persistable_wake_notification(
+        role="user", payload=payload, tool_name="task-notification"
+    )
+    assert _is_persistable_wake_notification(role="user", payload=payload, tool_name=None)
     human = {"content": [{"type": "text", "text": "你好，请用一句话告诉我你现在负责什么。"}]}
     assert not _is_injected_user_transcript(role="user", payload=human, tool_name=None)
+    assert not _is_persistable_wake_notification(role="user", payload=human, tool_name=None)
 
 
 def test_display_path_filters_injected_user_rows():
