@@ -2026,10 +2026,25 @@ export class ConversationProjectionStore {
         const current = this.state.snapshot;
         if (
           !current ||
-          result.atLogEpoch !== initialLogEpoch ||
-          current.logEpoch !== initialLogEpoch ||
+          String(result.atLogEpoch ?? "") !== String(initialLogEpoch ?? "") ||
+          String(current.logEpoch ?? "") !== String(initialLogEpoch ?? "") ||
           current.rows.window[0]?.rowId !== initialBeforeRowId
         ) {
+          // 在途被 snapshot/resync 打断：若窗已无更早行，视为补齐成功，别再 stale 重试刷 rows_range。
+          if (current && !hasOlderRows(current)) {
+            const done = {
+              status: "hydrated" as const,
+              logEpoch: current.logEpoch,
+              directoryRevision: this.state.turnNavigatorDirectoryRevision,
+            };
+            this.turnNavigatorHydrationTerminal = done;
+            logger.info("[v4-store] 完整问题目录补拉被打断，但窗已到顶，记 hydrated", {
+              currentBeforeRowId: current.rows.window[0]?.rowId,
+              expectedBeforeRowId: initialBeforeRowId,
+              sessionId,
+            });
+            return done;
+          }
           logger.warn("[v4-store] 完整问题目录补拉期间投影游标失效，整批丢弃", {
             currentBeforeRowId: current?.rows.window[0]?.rowId,
             expectedBeforeRowId: initialBeforeRowId,

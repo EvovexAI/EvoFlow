@@ -11,7 +11,8 @@ export type ViewportTapPersistKind =
   | "api"
   | "scroll"
   | "timing"
-  | "page";
+  | "page"
+  | "anomaly";
 
 const LS_PREFIX = "EVOFLOW_V4_VIEWPORT_TAP:";
 const LS_MAX_PER_KIND = 120;
@@ -61,6 +62,8 @@ function channelFor(kind: ViewportTapPersistKind): string {
       return "viewport-timing";
     case "page":
       return "viewport-page";
+    case "anomaly":
+      return "viewport-anomaly";
   }
 }
 

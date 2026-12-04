@@ -89,6 +89,7 @@ import {
   shouldAdjustVirtualizerForItemSizeChange,
   shouldShowBackToBottom,
   shouldTriggerLoadOlder,
+  shouldWriteStickToBottom,
   timelineKeyboardScrollIntent,
   timelineTouchScrollIntent,
   timelineWheelScrollIntent,
@@ -726,6 +727,13 @@ function ConversationTimelineImpl({
     ) {
       return;
     }
+    // 直播轮在跑时勿目录补拉：snapshot/resync 会抬 turnNavigatorDirectoryRevision，
+    // 与 loadAllOlder 抢同一 beforeRowId → 诊断里「查历史·上拉」同参连打，
+    // 窗在 2～3 轮尾窗与全量之间抖（现场 beforeRowId=50 ×6 / STREAM_AHEAD）。
+    // 收口后再补；placeholder 仍显示「目录补齐中」。
+    if (hasRunningUnit) {
+      return;
+    }
     // terminal key 必须与 store turnNavigatorDirectoryRevision 同步。
     // 仅用 sessionKey + logEpoch 时，real-user query 增删不换 epoch，
     // 组件层 terminal 永久拦截，store 即使失效缓存也无法重新探测。
@@ -803,6 +811,7 @@ function ConversationTimelineImpl({
     });
   }, [
     canLoadOlder,
+    hasRunningUnit,
     hideTurnNavigator,
     loadingOlder,
     onLoadAllOlder,
@@ -1553,28 +1562,35 @@ function ConversationTimelineImpl({
   const scrollToBottom = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
-    markProgrammaticScroll();
-    markLayoutScrollGuard();
     // 草稿安全居中允许内容在低高度下向下溢出；若沿用真实会话吸底，
     // 顶部安全留白会被滚走。草稿始终展示顶部，真实会话继续吸底。
     const nextHeight = element.scrollHeight;
     const prevHeight = lastStickScrollHeightRef.current;
+    const gap = Math.max(0, nextHeight - element.clientHeight - element.scrollTop);
     // KeepAlive 切回 / 软顶裁窗 / 流式塌高：scrollHeight 先掉几百～上千再涨回来。
     // 骤降帧若仍 scrollTop=scrollHeight，会被钳到接近 0 → 半屏白；等测高恢复后再贴。
     // 跟底中勿把水位降到塌高——否则回涨帧会被当成「正常长高」连续 !JUMP 互殴
     // （现场 browser/native 上跳 ↔ scrollToBottom 下跳，gap≈0、h±600）。
+    // 已贴底且高度未涨：再写 scrollTop 只会制造假 !JUMP（现场停手 h±133 抽风）。
+    // 拒写时不要 markProgrammaticScroll，避免污染后续 wheel 归因。
     if (
       !responsiveCenteredEmptyLayout &&
-      prevHeight > 0 &&
-      nextHeight < prevHeight - 400
+      !shouldWriteStickToBottom({
+        distanceFromBottom: gap,
+        prevContentHeight: prevHeight,
+        nextContentHeight: nextHeight,
+      })
     ) {
       recordScrollWrite("scrollToBottom", element);
+      // 跟底中保持高水位，避免塌高帧把水位压下去、回涨时连续 !JUMP。
       if (!followingRef.current) {
         lastStickScrollHeightRef.current = nextHeight;
       }
       lastObservedScrollTopRef.current = element.scrollTop;
       return;
     }
+    markProgrammaticScroll();
+    markLayoutScrollGuard();
     lastStickScrollHeightRef.current = nextHeight;
     recordScrollWrite("scrollToBottom", element);
     element.scrollTop = responsiveCenteredEmptyLayout ? 0 : element.scrollHeight;
@@ -2469,7 +2485,24 @@ function ConversationTimelineImpl({
       anchorActionAfterContentChange(followingRef.current, isContentWidthChanging()) ===
       "stickToBottom"
     ) {
-      scrollToBottom();
+      // 与 ResizeObserver 对齐：已贴底且 totalSize 未长高时勿空喊 scrollToBottom
+      // （停手后测高/折叠微抖会走这条 layout effect，现场 h±133 !JUMP）。
+      const el = scrollRef.current;
+      if (el) {
+        const nextHeight = el.scrollHeight;
+        const gap = Math.max(0, nextHeight - el.clientHeight - el.scrollTop);
+        if (
+          shouldWriteStickToBottom({
+            distanceFromBottom: gap,
+            prevContentHeight: lastStickScrollHeightRef.current,
+            nextContentHeight: nextHeight,
+          })
+        ) {
+          scrollToBottom();
+        }
+      } else {
+        scrollToBottom();
+      }
     }
   }, [
     getActiveUserScrollIntent,

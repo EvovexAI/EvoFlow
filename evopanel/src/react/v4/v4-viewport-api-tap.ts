@@ -147,12 +147,17 @@ export function matchViewportPageApi(path: string): {
   ) {
     return { family: "v4", label: "查历史·首屏" };
   }
-  if (
-    p === "conversation.rowsRange" ||
-    p.endsWith("/conversation.rowsRange") ||
-    p === "v4/store/rowsRange"
-  ) {
-    return { family: "v4", label: "查历史·上拉" };
+  // store 打点可带 /loadOlder|/autoBackfill|/turnDirectory，方便区分「真上拉」vs 目录补拉刷屏
+  const rowsRangeSource = /(?:^|\/)conversation\.rowsRange(?:\/([a-zA-Z]+))?$/.exec(p);
+  if (rowsRangeSource || p === "v4/store/rowsRange") {
+    const source = rowsRangeSource?.[1] || "";
+    const label =
+      source === "turnDirectory"
+        ? "查历史·目录"
+        : source === "autoBackfill"
+          ? "查历史·自动补"
+          : "查历史·上拉";
+    return { family: "v4", label };
   }
   // Agent RPC 腿
   if (
@@ -515,7 +520,10 @@ export function pushViewportApiTap(opts: {
   // 查历史族：首屏 subscribe/snapshot、上拉 rowsRange、旧 /messages、对账 catchup…
   const isHistory = matched.label.startsWith("查历史");
   const isHistoryPage =
-    matched.label === "查历史·上拉" || matched.label === "查历史·首屏";
+    matched.label === "查历史·上拉" ||
+    matched.label === "查历史·目录" ||
+    matched.label === "查历史·自动补" ||
+    matched.label === "查历史·首屏";
   const history = isHistoryPage
     ? summarizeRowsRangeHistory(req, res)
     : isHistory
@@ -625,7 +633,8 @@ export function pushViewportRowsRangeTap(opts: {
   const source = String(opts.source || "rowsRange").trim() || "rowsRange";
   pushViewportApiTap({
     method: "STORE",
-    url: "conversation.rowsRange",
+    // path 后缀让 matchViewportPageApi 标成「目录/自动补/上拉」，避免全混成「查历史·上拉」
+    url: `conversation.rowsRange/${source}`,
     requestBody: {
       source,
       sessionId: opts.sessionId,

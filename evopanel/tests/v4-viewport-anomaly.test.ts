@@ -256,6 +256,65 @@ describe('collectViewportAnomalies', () => {
     expect(anomalies.some((a) => a.code === 'HISTORY_TOP_STUCK')).toBe(true)
   })
 
+  it('flags rows_range same-before spam', () => {
+    const mk = (before: number, atMs: number) => ({
+      atMs,
+      path: '/api/v4/conversation/rows_range',
+      ok: true,
+      sessionId: 'tid-1',
+      requestText: JSON.stringify({ body: { beforeRowId: before, limit: 200 } }),
+      responseText: JSON.stringify({ rows: [{ rowId: 1 }] }),
+    })
+    const anomalies = collectViewportAnomalies({
+      ...base,
+      executing: false,
+      apiEntries: [
+        mk(50, 999_100),
+        mk(50, 999_200),
+        mk(50, 999_300),
+        mk(50, 999_400),
+      ],
+    })
+    expect(anomalies.some((a) => a.code === 'ROWS_RANGE_REPEAT')).toBe(true)
+  })
+
+  it('flags scroll jump burst when not follow-stream', () => {
+    const jumps = [0, 1, 2, 3, 4].map((i) => ({
+      atMs: 999_000 + i * 100,
+      jump: true,
+      source: i % 2 === 0 ? 'prependAnchorAdjust' : 'user',
+      followingAttr: 'false',
+      dTop: 200,
+      dHeight: 0,
+    }))
+    const anomalies = collectViewportAnomalies({
+      ...base,
+      executing: false,
+      scrollEntries: jumps,
+    })
+    expect(anomalies.some((a) => a.code === 'SCROLL_JUMP_BURST')).toBe(true)
+  })
+
+  it('formatAnomalyBadge lists multiple titles', () => {
+    const badge = formatAnomalyBadge([
+      {
+        code: 'STREAM_AHEAD_OF_WINDOW',
+        severity: 'error',
+        title: '流式已推进，投影窗末行落后',
+        detail: 'x',
+      },
+      {
+        code: 'FOLLOW_STREAM_JUMP',
+        severity: 'warn',
+        title: '跟底流式中 scrollToBottom 猛跳',
+        detail: 'y',
+      },
+    ])
+    expect(badge).toContain('流式已推进')
+    expect(badge).toContain('猛跳')
+    expect(badge).not.toContain('STREAM_AHEAD_OF_WINDOW')
+  })
+
   it('flags paint media buried mid-turn', () => {
     const anomalies = collectViewportAnomalies({
       ...base,

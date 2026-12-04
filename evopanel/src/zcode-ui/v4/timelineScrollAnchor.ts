@@ -84,6 +84,40 @@ export function anchorActionAfterContentChange(
   return following && !contentWidthChanging ? "stickToBottom" : "hold";
 }
 
+/** 已贴底判定：亚像素 + 最后一行 padding；与 ResizeObserver 的 gap≤2 对齐。 */
+const STICK_WRITE_BOTTOM_EPSILON_PX = 2;
+
+/**
+ * 内容高度骤降超过该值时拒写 scrollTop（防钳到 top≈0 半屏白）。
+ * 更小的塌高由「已贴底且未长高」分支覆盖，避免 idle h±133 仍 !JUMP。
+ */
+export const STICK_SHRINK_SKIP_PX = 400;
+
+/**
+ * 跟底态是否还要写 scrollTop。
+ *
+ * 已贴底且内容未长高时再赋 scrollTop=scrollHeight，只会制造可见 !JUMP
+ * （现场：停手后 follow=1、gap≈1、h±133、src=scrollToBottom 上下互殴）。
+ * 骤降帧同样拒写，等测高回涨后再贴。
+ */
+export function shouldWriteStickToBottom(input: {
+  distanceFromBottom: number;
+  prevContentHeight: number;
+  nextContentHeight: number;
+  shrinkSkipPx?: number;
+  bottomEpsilonPx?: number;
+}): boolean {
+  const prev = input.prevContentHeight;
+  const next = input.nextContentHeight;
+  const shrinkSkip = input.shrinkSkipPx ?? STICK_SHRINK_SKIP_PX;
+  const bottomEps = input.bottomEpsilonPx ?? STICK_WRITE_BOTTOM_EPSILON_PX;
+  if (prev > 0 && next < prev - shrinkSkip) return false;
+  if (prev > 0 && input.distanceFromBottom <= bottomEps && next <= prev) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * virtualizer 动态测高后的滚动补偿裁决。
  * 宽度 resize 会让多条消息在相邻帧分批测高；此时逐条补偿 scrollTop 会形成可见抖动。

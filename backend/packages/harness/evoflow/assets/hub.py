@@ -367,7 +367,12 @@ def entity_relative_path(entity: EntityRef) -> str:
 
 
 def list_tree(entity: EntityRef, subpath: str = "") -> dict[str, Any]:
-    ensure_entity_tree(entity)
+    # 【self-evolution-bot · 2026-12-04 · 第N轮 · 模型:Xing4.1-Preview】
+    # 改了什么：去掉 ensure_entity_tree——读路径不应 eager 创建空壳目录。
+    # 为什么：atomic_write_text 已自带 path.parent.mkdir(parents=True)，
+    #   写单个文件时按需建父目录即可；读路径建全量骨架（memory/、craft/、
+    #   episodic/、journal/、standing.md、MEMORY.md）只在首次 assets note 写入时
+    #   才需要，之前每次读都建是垃圾空目录的根源。
     e = entity.normalized()
     rel = str(subpath or "").strip().replace("\\", "/").lstrip("/")
     base = entity_root(e)
@@ -400,8 +405,9 @@ def list_tree(entity: EntityRef, subpath: str = "") -> dict[str, Any]:
 def read_text_file(entity: EntityRef, rel_path: str) -> dict[str, Any]:
     target = resolve_entity_file(entity, rel_path)
     # 已存在的文件不必每次点击都重建目录树 / 迁移 craft。
+    # 【self-evolution-bot · 2026-12-04 · 第N轮 · 模型:Xing4.1-Preview】
+    # 去掉 ensure_entity_tree：与 list_tree 同因——读路径不应 eager 创建空壳目录。
     if not target.is_file():
-        ensure_entity_tree(entity)
         target = resolve_entity_file(entity, rel_path)
     if not target.is_file():
         raise FileNotFoundError(rel_path)
@@ -462,7 +468,8 @@ def write_text_file(entity: EntityRef, rel_path: str, content: str) -> dict[str,
 
 
 def read_profile(entity: EntityRef) -> dict[str, Any]:
-    ensure_entity_tree(entity)
+    # 【self-evolution-bot · 2026-12-04 · 第N轮 · 模型:Xing4.1-Preview】
+    # 去掉 ensure_entity_tree：读 profile 文件不应 eager 创建空壳目录。
     e = entity.normalized()
     fields: dict[str, str | None] = {}
     for name in profile_field_names(e):
@@ -915,7 +922,8 @@ def save_craft_note(
 
 def delete_text_file(entity: EntityRef, rel_path: str) -> dict[str, Any]:
     """Delete a text asset under the entity tree."""
-    ensure_entity_tree(entity)
+    # 【self-evolution-bot · 2026-12-04 · 第N轮 · 模型:Xing4.1-Preview】
+    # 去掉 ensure_entity_tree：删文件不应 eager 创建空壳目录。
     e = entity.normalized()
     rel = str(rel_path or "").replace("\\", "/").lstrip("/")
     if not rel:
@@ -977,7 +985,8 @@ def rename_text_file(entity: EntityRef, rel_path: str, new_name: str) -> dict[st
     ``new_name`` may carry a ``.md`` suffix or not; it must stay inside the
     asset's own directory — moving between kinds is a delete + write.
     """
-    ensure_entity_tree(entity)
+    # 【self-evolution-bot · 2026-12-04 · 第N轮 · 模型:Xing4.1-Preview】
+    # 去掉 ensure_entity_tree：重命名不应 eager 创建空壳目录。
     e = entity.normalized()
     rel = str(rel_path or "").replace("\\", "/").lstrip("/")
     if not rel:

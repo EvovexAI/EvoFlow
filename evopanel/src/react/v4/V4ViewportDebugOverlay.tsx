@@ -1160,6 +1160,24 @@ function buildOverlayDiagnosticText(opts: {
     `- ${new Date().toISOString()} · tab=${tab} · ${problems || "OK"} · 异常=${anomalies.length}${path && path.verdict !== "OK" && path.verdict !== "IDLE" ? ` · 根因=${path.verdict}` : ""}`,
   );
   lines.push("");
+  // 异常置顶：贴聊时先看到问题，再翻根因/虚拟化（人话诉求）
+  lines.push(`### 异常（${anomalies.length}）`);
+  if (anomalies.length === 0) {
+    lines.push("- （无）");
+  } else {
+    for (const a of anomalies) {
+      const liveTag =
+        "live" in a && typeof (a as { live?: boolean }).live === "boolean"
+          ? (a as { live: boolean }).live
+            ? "现"
+            : "曾"
+          : "";
+      lines.push(
+        `- [${a.severity}${liveTag ? `·${liveTag}` : ""}] ${a.code} · ${a.title} · ${a.detail}`,
+      );
+    }
+  }
+  lines.push("");
   if (path) {
     lines.push(...formatV4PathProbeForDiag(path));
     lines.push("");
@@ -1169,7 +1187,10 @@ function buildOverlayDiagnosticText(opts: {
     "- Agent 优先拉：`GET /main-cdp/viewport-diag` 或 `__evoflowPanel.viewportDiag()` / `__evoflowV4ViewportDiag()`（结构化 JSON + 同款 markdown）；人可点「复制诊断」贴聊。",
   );
   lines.push(
-    "- 先看「根因对账」verdict（HUB_AHEAD_NOTIFIED0 / NO_STORE_SUB / SUB_NOT_ACTIVATED…），再看异常表；WIRE_WITHOUT_V4_TIP 只是症状。",
+    "- **异常表在最前**：按 code 去重叠加（现=仍命中 / 曾=曾现已安静）；标题「另N条」=还有锁定项，点「异常」页看全表。看不见时用复制诊断或 `__evoflowV4ViewportDiag()`。",
+  );
+  lines.push(
+    "- 先看「根因对账」verdict（HUB_AHEAD_NOTIFIED0 / NO_STORE_SUB / SUB_NOT_ACTIVATED…），再对异常码；WIRE_WITHOUT_V4_TIP 只是症状。",
   );
   lines.push(
     "- 「肉眼所见」是屏幕 DOM 文案+坐标，不是投影幻想；不必复制 HTML/截长图；若肉眼叠了而本节无 !叠下一卡，再说一声。",
@@ -1371,24 +1392,6 @@ function buildOverlayDiagnosticText(opts: {
     });
   lines.push("");
   lines.push(...formatVirtualizationProbeForDiag(virtProbe));
-
-  lines.push("");
-  lines.push(`### 异常（${anomalies.length}）`);
-  if (anomalies.length === 0) {
-    lines.push("- （无）");
-  } else {
-    for (const a of anomalies) {
-      const liveTag =
-        "live" in a && typeof (a as { live?: boolean }).live === "boolean"
-          ? (a as { live: boolean }).live
-            ? "现"
-            : "曾"
-          : "";
-      lines.push(
-        `- [${a.severity}${liveTag ? `·${liveTag}` : ""}] ${a.code} · ${a.title} · ${a.detail}`,
-      );
-    }
-  }
 
   const turns = pickDiagnosticTurns(snapshot.turns);
   lines.push("");
@@ -2629,6 +2632,31 @@ export function V4ViewportDebugOverlay() {
             a.severity === b.severity
           );
         });
+      if (!same) {
+        // 落盘：新出现的 live 异常写入 overlay/viewport-anomaly.log（闪过也能找回）
+        const newlyLive = next.filter(
+          (a) => a.live && !prev.some((p) => p.code === a.code && p.live),
+        );
+        if (newlyLive.length > 0) {
+          void import("./v4-viewport-tap-persist.js")
+            .then(({ persistViewportTap }) => {
+              for (const a of newlyLive) {
+                persistViewportTap(tid, "anomaly", {
+                  code: a.code,
+                  severity: a.severity,
+                  title: a.title,
+                  detail: a.detail,
+                  live: a.live,
+                  firstSeenAt: a.firstSeenAt,
+                  lastSeenAt: a.lastSeenAt,
+                });
+              }
+            })
+            .catch(() => {
+              /* overlay only */
+            });
+        }
+      }
       return same ? prev : next;
     });
   }, [liveAnomalies, snapshot?.tid, snapshot?.history?.windowFirstRowId]);
@@ -3058,32 +3086,70 @@ export function V4ViewportDebugOverlay() {
                         color: anomalies.length > 0 ? "#fecaca" : "#86efac",
                       }}
                     >
-                      异常表{" "}
-                      <b>
-                        {anomalies.length > 0
-                          ? `${anomalies.length} 条 · ${anomalies
-                              .slice(0, 3)
-                              .map((a) => a.code)
-                              .join(" / ")}${
-                              anomalies.length > 3
-                                ? ` +${anomalies.length - 3}`
-                                : ""
-                            }`
-                          : "0 · OK"}
-                      </b>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <span>
+                          异常表{" "}
+                          <b>
+                            {anomalies.length > 0
+                              ? `${anomalies.length} 条（叠加锁定 · 现/曾）`
+                              : "0 · OK"}
+                          </b>
+                        </span>
+                        {anomalies.length > 0 ? (
+                          <button
+                            type="button"
+                            style={{
+                              ...btnStyle,
+                              borderColor: "rgba(251,191,36,0.45)",
+                              color: "#fbbf24",
+                            }}
+                            onClick={() => selectTab("anomaly")}
+                          >
+                            打开全表
+                          </button>
+                        ) : null}
+                      </div>
                       {anomalies.length > 0 ? (
-                        <button
-                          type="button"
+                        <div
                           style={{
-                            ...btnStyle,
-                            marginLeft: 8,
-                            borderColor: "rgba(251,191,36,0.45)",
-                            color: "#fbbf24",
+                            marginTop: 6,
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 4,
                           }}
-                          onClick={() => selectTab("anomaly")}
                         >
-                          打开异常
-                        </button>
+                          {anomalies.map((a) => (
+                            <div
+                              key={a.code}
+                              style={{
+                                padding: "3px 6px",
+                                borderRadius: 4,
+                                background: "rgba(15,23,42,0.45)",
+                                color:
+                                  a.severity === "error"
+                                    ? "#fecaca"
+                                    : a.severity === "warn"
+                                      ? "#fde68a"
+                                      : "#a5f3fc",
+                                opacity: a.live ? 1 : 0.75,
+                                lineHeight: 1.35,
+                              }}
+                            >
+                              <b>{a.live ? "现" : "曾"}</b> · {a.title}
+                              <span style={{ color: "#94a3b8" }}>
+                                {" "}
+                                ({a.code})
+                              </span>
+                            </div>
+                          ))}
+                        </div>
                       ) : null}
                     </div>
                     {snapshot.runStatus.mode === "sse" ? (

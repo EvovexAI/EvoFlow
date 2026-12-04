@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.67] - 2026-12-04
+
+相对 **1.3.66**：V4 滚动锚点与视口诊断；资产 Hub 边缘读写。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.67.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **V4 滚动锚点**：投影/时间线更新时保留视口
+- **视口异常诊断**：异常检测与调试浮层信号更全
+- **资产 Hub**：读写边缘失败修正
+
+### Changed
+
+- **投影 store / 视口探针**：投影衔接与 tap 持久化用例
+
 ## [1.3.66] - 2026-12-04
 
 相对 **1.3.65**：协作续跑与任务通知；嵌入两阶段超时；V4 投影窗/内存压力；部门群列表缓存。

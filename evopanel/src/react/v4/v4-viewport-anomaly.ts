@@ -23,6 +23,10 @@ export type ViewportAnomalyCode =
   | "LOADOLDER_NO_ADVANCE"
   | "HISTORY_TOP_STUCK"
   | "FOLLOW_STREAM_JUMP"
+  /** 上拉/跟底以外：近窗 !JUMP 过密（滚动手感抖） */
+  | "SCROLL_JUMP_BURST"
+  /** 同 beforeRowId 连打 rows_range（目录补拉与流式互殴） */
+  | "ROWS_RANGE_REPEAT"
   | "SOFTCAP_TAIL_ONLY"
   | "PAINT_MEDIA_BURIED"
   | "EMPTY_ASSISTANT"
@@ -250,6 +254,47 @@ function parseRowsRangeNoAdvance(
     return { beforeRowId, fetchedFirst, count };
   }
   return null;
+}
+
+function isRowsRangePath(path: string): boolean {
+  const p = String(path || "");
+  return p.includes("rows_range") || p.includes("rowsRange");
+}
+
+/** 近窗同 beforeRowId 连打 ≥3 次 → 刷屏（目录补拉与流式互殴）。 */
+function parseRowsRangeRepeat(
+  entries: NonNullable<ViewportAnomalyInput["apiEntries"]>,
+  tid: string,
+  sinceMs: number,
+): { beforeRowId: number; count: number } | null {
+  const counts = new Map<number, number>();
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const e = entries[i]!;
+    if (e.atMs < sinceMs) break;
+    if (!e.ok) continue;
+    if (!isRowsRangePath(e.path)) continue;
+    if (tid && e.sessionId && e.sessionId !== tid) continue;
+    let beforeRowId: number | null = null;
+    try {
+      const req = JSON.parse(e.requestText) as {
+        body?: { beforeRowId?: number };
+        beforeRowId?: number;
+      };
+      const raw = req.body?.beforeRowId ?? req.beforeRowId;
+      if (typeof raw === "number") beforeRowId = raw;
+    } catch {
+      const m = /"beforeRowId"\s*:\s*(\d+)/.exec(e.requestText);
+      if (m) beforeRowId = Number(m[1]);
+    }
+    if (beforeRowId == null) continue;
+    counts.set(beforeRowId, (counts.get(beforeRowId) || 0) + 1);
+  }
+  let best: { beforeRowId: number; count: number } | null = null;
+  for (const [beforeRowId, count] of counts) {
+    if (count < 3) continue;
+    if (!best || count > best.count) best = { beforeRowId, count };
+  }
+  return best;
 }
 
 function latestRealUserIndex(
@@ -636,6 +681,21 @@ export function collectViewportAnomalies(
     });
   }
 
+  // 同 beforeRowId 连打：目录补拉 / 上拉与 snapshot 互殴时诊断里会刷 6× 同参
+  const rangeRepeat = parseRowsRangeRepeat(
+    input.apiEntries ?? [],
+    input.tid,
+    now - API_RECENT_MS,
+  );
+  if (rangeRepeat) {
+    out.push({
+      code: "ROWS_RANGE_REPEAT",
+      severity: "warn",
+      title: "查历史上拉同参连打",
+      detail: `before=${rangeRepeat.beforeRowId} ×${rangeRepeat.count}（${Math.round(API_RECENT_MS / 1000)}s 内；目录补拉与流式抢游标）`,
+    });
+  }
+
   if (
     input.scrollTop <= 8 &&
     h.hasOlder &&
@@ -692,6 +752,29 @@ export function collectViewportAnomalies(
     });
   }
 
+  // 上滚/阅读历史也不稳：任意 source 的 !JUMP 过密（含 prependAnchorAdjust）
+  const allRecentJumps = (input.scrollEntries ?? []).filter(
+    (e) => e.atMs >= now - SCROLL_RECENT_MS && e.jump,
+  );
+  if (allRecentJumps.length >= 4 && recentJumps.length < 2) {
+    const bySrc = new Map<string, number>();
+    for (const e of allRecentJumps) {
+      const s = e.source || "?";
+      bySrc.set(s, (bySrc.get(s) || 0) + 1);
+    }
+    const srcBits = [...bySrc.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([s, n]) => `${s}×${n}`)
+      .join(" ");
+    out.push({
+      code: "SCROLL_JUMP_BURST",
+      severity: "warn",
+      title: "滚动 !JUMP 过密（上拉/贴底手感抖）",
+      detail: `近 ${Math.round(SCROLL_RECENT_MS / 1000)}s 内 !JUMP×${allRecentJumps.length} · ${srcBits}`,
+    });
+  }
+
   const rank = { error: 0, warn: 1, info: 2 };
   out.sort((a, b) => rank[a.severity] - rank[b.severity] || a.code.localeCompare(b.code));
   return out;
@@ -699,13 +782,13 @@ export function collectViewportAnomalies(
 
 export function formatAnomalyBadge(anomalies: readonly ViewportAnomaly[]): string {
   if (anomalies.length === 0) return "";
-  const errors = anomalies.filter((a) => a.severity === "error");
-  const warns = anomalies.filter((a) => a.severity === "warn");
-  // 标题栏给人看：用中文 title，不要 !STREAM_AHEAD_OF_WINDOW 这种内部码
-  const pool = errors.length > 0 ? errors : warns.length > 0 ? warns : anomalies;
-  const head = String(pool[0]?.title || pool[0]?.code || "").trim();
-  if (!head) return "";
-  const rest = anomalies.length - 1;
+  // 标题栏：全部中文 title 短列（最多 3），避免「只露一条以为没叠加」
+  const titles = anomalies
+    .map((a) => String(a.title || a.code || "").trim())
+    .filter(Boolean);
+  if (titles.length === 0) return "";
+  const head = titles.slice(0, 3).join(" · ");
+  const rest = titles.length - Math.min(3, titles.length);
   return rest > 0 ? `${head} · 另${rest}条` : head;
 }
 

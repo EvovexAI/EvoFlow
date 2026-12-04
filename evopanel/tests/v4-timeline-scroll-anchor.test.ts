@@ -4,6 +4,7 @@ import {
   reconcileFollowingForContentAnchor,
   resolveFollowingAfterScroll,
   shouldTriggerLoadOlder,
+  shouldWriteStickToBottom,
   timelineWheelScrollIntent,
 } from "../src/zcode-ui/v4/timelineScrollAnchor.js";
 import { TimelineRowHeightCache } from "../src/zcode-ui/v4/timelineRowHeightCache.js";
@@ -143,6 +144,41 @@ describe("V4 timeline scroll anchor (history upscroll)", () => {
         userScrollIntent: "towardBottom",
       }),
     ).toBe(true);
+  });
+
+  it("idle near-bottom must not rewrite scrollTop on height shrink/noop (h±133 thrash)", () => {
+    // 现场 #3632–#3640：停手 follow=1 gap≈1，内容 h-133 仍 scrollToBottom → !JUMP 上移；
+    // 回涨后再贴 → 下跳；与 soft-cap/测高微抖叠成「已经停了还在抽」。
+    expect(
+      shouldWriteStickToBottom({
+        distanceFromBottom: 1,
+        prevContentHeight: 2846,
+        nextContentHeight: 2713,
+      }),
+    ).toBe(false);
+    expect(
+      shouldWriteStickToBottom({
+        distanceFromBottom: 1,
+        prevContentHeight: 2846,
+        nextContentHeight: 2846,
+      }),
+    ).toBe(false);
+    // 真长高（新气泡/流式）即使曾贴底也要写
+    expect(
+      shouldWriteStickToBottom({
+        distanceFromBottom: 133,
+        prevContentHeight: 2713,
+        nextContentHeight: 2846,
+      }),
+    ).toBe(true);
+    // 大骤降（半屏白风险）无论是否贴底都拒写
+    expect(
+      shouldWriteStickToBottom({
+        distanceFromBottom: 200,
+        prevContentHeight: 3000,
+        nextContentHeight: 2400,
+      }),
+    ).toBe(false);
   });
 
   it("wheel awayFromBottom must release following even when content looks short", () => {
