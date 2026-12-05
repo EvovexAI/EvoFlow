@@ -776,6 +776,21 @@ def prime_hydration_cache_for_session(
     }
 
 
+# 【self-evolution-bot · 2026-12-05 · 第147轮 · 模型:Xing4.1-Preview】
+# 改了什么：新增 _inject_collab_notices——查 DB 里有没有 awaiting_resume 的 collab
+#   单子，有就组装 HumanMessage 返回。不写 evoflow_chat_messages（不持久化），
+#   不改 status，只补 resume_woke_at（防止 try_resume_awaiting 重复投递）。
+# 为什么：用户要求「每次调用工具后，中间件检查有没有最新通知，有就组装到工具后
+#   的上下文里」。can_skip 路径信任 runtime state，collab 通知是新消息不在里面，
+#   必须单独检查。rebuild 路径在 merged 末尾 append 即可。
+# 边界：只注入 resume_woke_at 为空的单子（未投递过的），注入后立即标记。
+def _inject_collab_notices(session_key: str) -> list:
+    """Check DB for pending collab resume notices and return HumanMessages to inject."""
+    from evoflow.collab.chat_callback import inject_collab_notices_into_messages
+
+    return inject_collab_notices_into_messages(session_key)
+
+
 class SessionTranscriptHydrationMiddleware(AgentMiddleware[AgentState]):
     """Replace runtime history from ``evoflow_chat_messages`` before every model call."""
 
@@ -875,31 +890,49 @@ class SessionTranscriptHydrationMiddleware(AgentMiddleware[AgentState]):
             and len(state_messages) > 0
             and not latest_human_missing
         )
+        # 【self-evolution-bot · 2026-12-05 · 第147轮 · 模型:Xing4.1-Preview】
+        # 改了什么：在 can_skip/trust_runtime 路径和 rebuild 路径都检查 collab
+        #   通知并注入。通知不走 pending_inject（那是用户 steer 专用），直接查 DB
+        #   的 awaiting_resume 单子，组装成 HumanMessage append 到 messages 末尾。
+        # 为什么：用户要求「每次调用工具后，中间件检查有没有最新通知，有就组装到
+        #   工具后的上下文里」。can_skip 路径信任 runtime state，但 collab 通知是
+        #   新消息不在 runtime state 里，必须单独检查。rebuild 路径在 merged 末尾
+        #   append 即可。
+        # 边界：不写 evoflow_chat_messages（临时注入），不改 status，只补 resume_woke_at。
+        collab_notices = _inject_collab_notices(session_key)
         if can_skip or trust_runtime:
-            if trust_runtime and not can_skip and hydration_cache_enabled():
-                # Watermark moved (append-only); refresh cache without SQLite full reload.
-                _store_hydration_cache(
-                    cache_key,
-                    _HydrationCacheEntry(
-                        max_seq=max_seq,
-                        compaction_seq=compaction_seq,
-                        human_ids=_human_ids_from_messages(state_messages) or (cached.human_ids if cached else frozenset()),
-                    ),
+            if collab_notices:
+                # Collab notices arrived — must rebuild to include them.
+                can_skip = False
+                trust_runtime = False
+            else:
+                if trust_runtime and not can_skip and hydration_cache_enabled():
+                    # Watermark moved (append-only); refresh cache without SQLite full reload.
+                    _store_hydration_cache(
+                        cache_key,
+                        _HydrationCacheEntry(
+                            max_seq=max_seq,
+                            compaction_seq=compaction_seq,
+                            human_ids=_human_ids_from_messages(state_messages) or (cached.human_ids if cached else frozenset()),
+                        ),
+                    )
+                logger.info(
+                    "session transcript hydration: skip rebuild (%s) thread=%s session=%s max_seq=%s compaction_seq=%s state_msgs=%s",
+                    "watermark hit" if can_skip else "trust runtime",
+                    thread_id,
+                    session_key,
+                    max_seq,
+                    compaction_seq,
+                    len(state_messages),
                 )
-            logger.info(
-                "session transcript hydration: skip rebuild (%s) thread=%s session=%s max_seq=%s compaction_seq=%s state_msgs=%s",
-                "watermark hit" if can_skip else "trust runtime",
-                thread_id,
-                session_key,
-                max_seq,
-                compaction_seq,
-                len(state_messages),
-            )
-            return None
+                return None
 
         # Single DB pass (avoid list_rows + load_model_messages double query).
         db_lc = load_model_messages_for_session(session_key)
         if not db_lc:
+            # Even with empty transcript, still inject collab notices if any.
+            if collab_notices:
+                return replace_messages_in_state(collab_notices)
             return None
 
         seed_transcript_written_ids(thread_id, db_lc)
@@ -922,6 +955,14 @@ class SessionTranscriptHydrationMiddleware(AgentMiddleware[AgentState]):
                 session_key,
             )
         merged = _drop_model_switch_messages(merged)
+        if collab_notices:
+            merged.extend(collab_notices)
+            logger.info(
+                "session transcript hydration: appended %d collab notice(s) thread=%s session=%s",
+                len(collab_notices),
+                thread_id,
+                session_key,
+            )
 
         # Re-read watermark after load (inject/append may have advanced seq).
         max_seq_after, compaction_after = get_session_hydration_watermark(session_key)

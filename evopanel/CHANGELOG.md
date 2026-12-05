@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.69] - 2026-12-06
+
+相对 **1.3.68**：修复正式包 Vite 构建；协作回执可注入会话水合上下文。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.69.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **正式包构建**：协作完成通知正确引用 agents 显示缓存路径
+- **协作完成 toast**：岗位显示名解析不再因错误路径失败
+
+### Changed
+
+- **会话水合**：工具轮次后注入待处理协作回执通知
+
 ## [1.3.68] - 2026-12-05
 
 相对 **1.3.67**：工具别名纠偏；协作回调/完成通知；右栏 expand；事项与 V4 小修。

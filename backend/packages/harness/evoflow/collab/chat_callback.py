@@ -1026,6 +1026,63 @@ def note_resume_turn_outcome(
         )
 
 
+# 【self-evolution-bot · 2026-12-05 · 第147轮 · 模型:Xing4.1-Preview】
+# 改了什么：新增 inject_collab_notices_into_messages——在
+#   SessionTranscriptHydrationMiddleware.before_model drain pending injects
+#   之后调用，查 DB 里有没有 awaiting_resume 的单子，有就把通知文本组装成
+#   HumanMessage 返回（不走 pending_inject，直接在 hydration rebuild 后 append）。
+# 为什么（用户 2026-12-05 确认方案）：用户要求「每次调用工具后，中间件检查有没有
+#   最新通知，有就组装到工具后的上下文里」。当前机制是「开独立新回合」注入通知，
+#   发起人正在跑长回合时通知要等回合结束才进来。改为在 before_model 时检查并注入，
+#   发起人工具调用间隙就能看到通知。
+# 边界：
+# - 只注入 resume_woke_at 为空的单子（未投递过的），注入后立即标记，
+#   try_resume_awaiting_for_initiator_session 不会再重复投递。
+# - 不写 evoflow_chat_messages（临时注入，不持久化），避免下次 before_model
+#   hydration 又拿到同一批通知造成重复。
+# - 不改 collab_chat_calls 的 status（仍 awaiting_resume/delivered），
+#   只补 resume_woke_at——状态机由 try_resume_awaiting 收尾。
+def inject_collab_notices_into_messages(session_key: str) -> list:
+    """Check DB for pending collab resume notices and return HumanMessages to inject."""
+    from evoflow.persistence import collab_chat_call_repositories as repo
+
+    sk = str(session_key or "").strip()
+    if not sk:
+        return []
+
+    pending = repo.find_pending_resume_by_initiator_session(sk)
+    if not pending:
+        return []
+
+    from langchain_core.messages import HumanMessage
+
+    from evoflow.timeutil import utc_now_iso_z
+
+    notices: list = []
+    for call in pending:
+        cid = str(call.get("call_id") or "").strip()
+        if not cid:
+            continue
+        text = _build_collab_receipt_notification(call)
+        mid = f"collab-receipt-inject:{cid}"
+        notices.append(HumanMessage(content=text, id=mid, name="task-notification"))
+        # Mark as woke so try_resume_awaiting won't double-deliver.
+        repo.patch_call(cid, resume_woke_at=utc_now_iso_z())
+        repo.append_call_event(
+            cid,
+            "resume_woke_via_before_model",
+            detail={"initiator_session_key": sk},
+            actor="system",
+        )
+        logger.info(
+            "collab_chat_callback: notice injected via before_model call=%s session=%s",
+            cid,
+            sk[:64],
+        )
+
+    return notices
+
+
 def get_call_with_trail(call_id: str) -> dict[str, Any] | None:
     from evoflow.persistence import collab_chat_call_repositories as repo
 

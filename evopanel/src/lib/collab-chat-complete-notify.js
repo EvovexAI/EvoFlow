@@ -441,7 +441,7 @@ export async function handleCollabChatComplete(payload) {
   let targetRole = String(payload?.target_role_name || payload?.targetRoleName || '').trim()
   if (!targetRole || targetRole === targetAgent) {
     try {
-      const { getAgentsDisplayCache } = await import('../react/lib/agents-display-cache.js')
+      const { getAgentsDisplayCache } = await import('./agents-display-cache.js')
       const agents = getAgentsDisplayCache() || []
       const hit = agents.find(
         (a) => String(a?.agent_code || '').trim().toLowerCase() === targetAgent.toLowerCase(),
