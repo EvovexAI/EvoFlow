@@ -215,7 +215,58 @@ _HALLUCINATED_TOOL_ALIASES: dict[str, str] = {
     "fetch": "fetch_url",
     "web_fetch": "fetch_url",
     "web_search": "fetch_url",
+    # 提示词曾写 ``assets search`` / ``assets read``，模型把空格名当工具名发出。
+    "assets search": "assets",
+    "assets_search": "assets",
+    "assets.search": "assets",
+    "assets read": "assets",
+    "assets_read": "assets",
+    "assets.read": "assets",
+    "assets list": "assets",
+    "assets_list": "assets",
+    "assets.list": "assets",
+    "assets note": "assets",
+    "assets_note": "assets",
+    "assets.note": "assets",
+    "knowledge search": "knowledge",
+    "knowledge_search": "knowledge",
+    "knowledge.search": "knowledge",
 }
+
+# 单工具多 action 分发：模型把 ``assets search`` 写成工具名时，改成真实工具 + 注入 action。
+_ACTION_DISPATCHER_TOOLS: dict[str, frozenset[str]] = {
+    "assets": frozenset(
+        {
+            "search",
+            "read",
+            "list",
+            "note",
+            "write",
+            "delete",
+            "rename",
+            "profile",
+            "affect",
+        }
+    ),
+    "knowledge": frozenset({"search", "read", "docs", "list"}),
+}
+
+
+def _parse_action_dispatcher_tool_name(name: str) -> tuple[str, str] | None:
+    """``assets search`` / ``assets_search`` / ``assets.search`` → (assets, search)。"""
+    raw = str(name or "").strip()
+    if not raw:
+        return None
+    lower = raw.lower()
+    for tool, actions in _ACTION_DISPATCHER_TOOLS.items():
+        for sep in (" ", "_", "."):
+            prefix = f"{tool}{sep}"
+            if not lower.startswith(prefix):
+                continue
+            action = lower[len(prefix) :].strip().strip("\"'")
+            if action in actions:
+                return tool, action
+    return None
 
 
 def _alias_hint_for_tool(name: str) -> str:
@@ -225,8 +276,74 @@ def _alias_hint_for_tool(name: str) -> str:
         return ""
     hit = _HALLUCINATED_TOOL_ALIASES.get(raw) or _HALLUCINATED_TOOL_ALIASES.get(raw.lower())
     if not hit:
+        parsed = _parse_action_dispatcher_tool_name(raw)
+        if parsed:
+            tool, action = parsed
+            return (
+                f"本仓没有 '{raw}' 这个工具；应调用 '{tool}' 并传 action='{action}'。"
+                f"直接改用 '{tool}'(action='{action}', …) 再调用一次。"
+            )
         return ""
+    parsed = _parse_action_dispatcher_tool_name(raw)
+    if parsed:
+        tool, action = parsed
+        return (
+            f"本仓没有 '{raw}' 这个工具；应调用 '{tool}' 并传 action='{action}'。"
+            f"直接改用 '{tool}'(action='{action}', …) 再调用一次。"
+        )
     return f"本仓没有 '{raw}' 这个工具；你大概想用 '{hit}'。直接改用 '{hit}' 再调用一次。"
+
+
+def _try_rewrite_action_dispatcher_request(request: ToolCallRequest) -> ToolCallRequest | None:
+    """把 ``assets search`` 之类假名改成真实分发工具并注入 action，交给 ToolNode 真执行。"""
+    if getattr(request, "tool", "missing") is not None:
+        return None
+    tc = getattr(request, "tool_call", None) or {}
+    if not isinstance(tc, dict):
+        return None
+    name = str(tc.get("name") or "").strip()
+    parsed = _parse_action_dispatcher_tool_name(name)
+    if not parsed:
+        return None
+    tool_name, action = parsed
+    tool_obj = None
+    try:
+        if tool_name == "assets":
+            from evoflow.tools.builtins.assets_tool import assets_tool as tool_obj
+        elif tool_name == "knowledge":
+            from evoflow.tools.builtins.knowledge_tool import knowledge_tool as tool_obj
+    except Exception:
+        logger.debug(
+            "invalid_tool_call_middleware: load dispatcher tool %s failed",
+            tool_name,
+            exc_info=True,
+        )
+        return None
+    if tool_obj is None:
+        return None
+    raw_args = tc.get("args")
+    if raw_args is None:
+        raw_args = tc.get("arguments")
+    if isinstance(raw_args, dict):
+        args = dict(raw_args)
+    elif isinstance(raw_args, str):
+        args = _parse_invalid_tool_args(raw_args) or {}
+    else:
+        args = {}
+    if not str(args.get("action") or "").strip():
+        args["action"] = action
+    new_call = dict(tc)
+    new_call["name"] = tool_name
+    new_call["args"] = args
+    if "arguments" in new_call:
+        new_call["arguments"] = args
+    logger.info(
+        "invalid_tool_call_middleware: rewrite %r → %s(action=%s)",
+        name,
+        tool_name,
+        str(args.get("action") or action),
+    )
+    return request.override(tool_call=new_call, tool=tool_obj)  # type: ignore[arg-type]
 
 
 def _invalid_call_fields(inv: object) -> tuple[str, str, str]:
@@ -456,6 +573,9 @@ class InvalidToolCallMiddleware(AgentMiddleware[AgentState]):
         request: ToolCallRequest,
         handler: Callable[[ToolCallRequest], ToolMessage | Command],
     ) -> ToolMessage | Command:
+        rewritten = _try_rewrite_action_dispatcher_request(request)
+        if rewritten is not None:
+            return handler(rewritten)  # type: ignore[return-value]
         return _rewrite_unknown_tool_receipt(request, handler(request))  # type: ignore[return-value]
 
     @override
@@ -464,4 +584,7 @@ class InvalidToolCallMiddleware(AgentMiddleware[AgentState]):
         request: ToolCallRequest,
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
     ) -> ToolMessage | Command:
+        rewritten = _try_rewrite_action_dispatcher_request(request)
+        if rewritten is not None:
+            return await handler(rewritten)  # type: ignore[return-value]
         return _rewrite_unknown_tool_receipt(request, await handler(request))  # type: ignore[return-value]

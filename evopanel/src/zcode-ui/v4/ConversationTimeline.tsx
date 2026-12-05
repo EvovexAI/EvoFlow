@@ -1994,14 +1994,24 @@ function ConversationTimelineImpl({
       viewportHeight: element.clientHeight,
       contentHeight: element.scrollHeight,
     });
+    // 【self-evolution-bot · 2026-12-05 · 第146轮 · 模型:Xing4.1-Preview】流式中
+    // （liveUnit running）出现「无用户意图、非 programmatic、不在 guard 内」的
+    // scroll 事件，一律按 layout 处理：virtualizer 测高/换行/窗口重算会在流式
+    // 中途派发原生 scroll，若按 user 处理，resolveFollowingAfterScroll 会因
+    // 落点离底把 following 打死 → 贴底停止 → 流式内容堆在视口下方看不见
+    // （现场：绘画切换 + 流式时好时坏，轨迹 follow=1→0 · 中部）。真用户滚动
+    // 由 wheel/touch/keyboard capture 先登记意图，仍走 user 分支不受影响。
+    const streamingNow = liveUnit?.isRunning === true;
     const scrollSource =
       userScrollIntent !== "none"
         ? "user"
         : programmaticScroll
           ? "programmatic"
-          : (inLayoutGuard || inRemountMeasureGuard) && nearBottom
+          : streamingNow
             ? "layout"
-            : "user";
+            : (inLayoutGuard || inRemountMeasureGuard) && nearBottom
+              ? "layout"
+              : "user";
     // virtualizer 的原生 offset observer 会先于 React onScroll 入账；到这里即可确认它
     // 已看见恢复后的真实 scrollTop。用户滚动也应立即结束保护窗，把滚动权交还用户。
     if (scrollSource !== "layout") {
@@ -2032,6 +2042,7 @@ function ConversationTimelineImpl({
     commitFollowing,
     getActiveUserScrollIntent,
     isProgrammaticScrollActive,
+    liveUnit?.isRunning,
     saveCurrentScrollMemory,
     syncTurnNavigatorViewport,
     tryLoadOlderNearTop,

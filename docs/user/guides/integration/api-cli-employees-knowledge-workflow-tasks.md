@@ -328,7 +328,7 @@ curl -s http://127.0.0.1:8001/api/tasks/<task_id>
 |--------------|------|----------|----------|
 | `items.list` · `evoflow items list` | read | `status?`，`priority?`，`tag?`，`q?`，`include_done?`，分页 | 事项列表 |
 | `items.get` · `… get` | read | `item_id` | 事项详情 |
-| `items.create` · `… create --file` | write | `title` 必填；`notes?`，`priority?`，`due_at?`，`tags?`… | 新 `item_id`（不自动开跑） |
+| `items.create` · `… create --file` | write | `title` 必填；带 `assignee`/`assignee_intent` 时创建即派发开工；`notes?`，`priority?`，`due_at?`，`tags?`… | 新 `item_id`（有责任人则已派发） |
 | `items.update` · `… update` | write | `item_id` + 字段 | 更新后事项 |
 | `items.dispatch` · `… dispatch` | write | `item_id`，`agent_code`；`wake_now?`，`force?` | 派生可执行 Task 并可选叫醒员工 |
 | `items.delete` · `… delete` | destructive | `item_id` | 删除结果 |

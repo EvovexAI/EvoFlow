@@ -10,7 +10,7 @@
 | **L2 standing** | `standing.md` 正文 | **on demand** | 用户长期记忆（像人脑回忆） |
 | **L3 body** | craft / episodic / journal 正文 + 文件名 | **on demand** | `assets` read / search / list |
 
-**standing 与 catalog 不再每轮注入**——按需用 `assets list/search/read` 取，保持上下文干净。
+**standing 与 catalog 不再每轮注入**——按需用 `assets(action=list|search|read)` 取，保持上下文干净。
 
 `memory_enabled` 关 → `<affect>`、assets 工具全关。
 

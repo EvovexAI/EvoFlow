@@ -71,6 +71,41 @@ try {
       if (now - lastReportAt >= REPORT_INTERVAL_MS) report(now)
     })
     obs.observe({ type: 'longtask', buffered: true })
+
+    // 【self-evolution-bot · 2026-12-05 · 第144轮 · 模型:Xing4.1-Preview】
+    // 改了什么：新增 long-animation-frame 归因观测器（只记 ≥1s 的帧）。
+    // 为什么：11:57:12 直播编导会话 8 条 urgent 同起点（1475~28036ms，name=self），
+    //   longtask 只告诉「卡了多久」，不告诉「哪段脚本卡的」。long-animation-frame 的
+    //   entry.scripts 是 Chromium 在条目里记好的脚本 URL 列表——即便回调被主线程
+    //   饿住 28 秒才 flush，脚本归因仍随条目带回（第124轮切签排查已用同型观测器，
+    //   craft/右栏切签流畅度量档）。没有归因，对 28 秒卡顿的「优化」只能靠猜。
+    // 判据：只记 ≥URGENT_MS 的帧（<1s 的归因噪声大）；条目自带 scripts，不采样。
+    try {
+      const obsLaf = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          if (entry.duration < URGENT_MS) continue
+          const scripts = Array.isArray(entry.scripts) ? entry.scripts : []
+          const sample = {
+            at: Date.now(),
+            durationMs: Math.round(entry.duration),
+            kind: 'long-animation-frame',
+            name: entry.name,
+            scripts: scripts
+              .map((s) => (typeof s === 'string' ? s : String(s?.name || '')))
+              .filter(Boolean)
+              .slice(0, 8),
+          }
+          ring.push(sample)
+          if (ring.length > RING_MAX) ring.shift()
+          const line = `[longtask-laf] urgent ${sample.durationMs}ms scripts=${sample.scripts.join('|') || '(无脚本归因)'} at=${new Date(sample.at).toISOString()}`
+          console.error(line, sample)
+          persistFrontendLog('error', `${line} ${JSON.stringify(sample)}`)
+        }
+      })
+      obsLaf.observe({ type: 'long-animation-frame', buffered: true })
+    } catch {
+      /* long-animation-frame 不支持（旧内核）则静默 */
+    }
   }
 } catch {
   /* longtask 不支持（旧内核）则静默 */

@@ -180,7 +180,7 @@ async function loadRoles() {
 
 function roleOptions(roles) {
   return [
-    { value: '', label: '自己跟进（不派发）' },
+    { value: '', label: '暂不指定员工（仅备忘）' },
     ...roles.map((r) => ({
       value: String(r.agent_code || ''),
       label: String(r.role_name || r.agent_code || ''),
@@ -753,11 +753,11 @@ export function mountItemsPanel(host, { openCreate = false, onSwitchToTasks, foc
           },
           {
             name: 'assignee_intent',
-            label: '责任意向',
+            label: '责任员工',
             type: 'select',
             value: item?.assignee_intent || '',
             options: roleOptions(roles),
-            hint: '意向不等于已派发；要点「派发」才会生成任务。',
+            hint: '选定员工后保存即派发开工；不选则仅作备忘。',
           },
         ],
         onConfirm: async (result) => {
@@ -787,10 +787,25 @@ export function mountItemsPanel(host, { openCreate = false, onSwitchToTasks, foc
           try {
             if (isEdit) {
               await api.updateUserItem(item.id, payload)
-              toast('已更新', 'success')
+              const prev = String(item.assignee_intent || '').trim()
+              const linked = Array.isArray(item.linked_task_ids)
+                ? item.linked_task_ids.filter(Boolean)
+                : []
+              if (assignee && (assignee !== prev || !linked.length)) {
+                await api.dispatchUserItem(item.id, { agent_code: assignee, wake_now: true })
+                toast('已更新并派发给员工开工', 'success')
+              } else {
+                toast('已更新', 'success')
+              }
             } else {
-              await api.createUserItem({ ...payload, source: 'user' })
-              toast('事项已登记', 'success')
+              const created = await api.createUserItem({ ...payload, source: 'user' })
+              const itemId = String(created?.id || created?.item_id || '').trim()
+              if (assignee && itemId) {
+                await api.dispatchUserItem(itemId, { agent_code: assignee, wake_now: true })
+                toast('事项已登记并派发开工', 'success')
+              } else {
+                toast(assignee ? '事项已登记' : '事项已登记（未指定员工，仅备忘）', 'success')
+              }
             }
             await refresh()
           } catch (e) {
@@ -823,16 +838,6 @@ export function mountItemsPanel(host, { openCreate = false, onSwitchToTasks, foc
               label: String(r.role_name || r.agent_code || ''),
             })),
           },
-          {
-            name: 'wake_now',
-            label: '立刻叫醒',
-            type: 'select',
-            value: '1',
-            options: [
-              { value: '1', label: '是 — 马上推进' },
-              { value: '0', label: '否 — 只建任务，等值班' },
-            ],
-          },
         ],
         onConfirm: async (result) => {
           const code = String(result.agent_code || '').trim()
@@ -843,10 +848,10 @@ export function mountItemsPanel(host, { openCreate = false, onSwitchToTasks, foc
           try {
             const res = await api.dispatchUserItem(item.id, {
               agent_code: code,
-              wake_now: String(result.wake_now) === '1',
+              wake_now: true,
             })
             const tid = res?.task_id
-            toast(tid ? `已派发并关联任务 ${tid}` : '已派发', 'success')
+            toast(tid ? `已派发开工并关联任务 ${tid}` : '已派发开工', 'success')
             await refresh()
           } catch (e) {
             toast(`派发失败：${e}`, 'error')

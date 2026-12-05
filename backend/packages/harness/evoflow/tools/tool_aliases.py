@@ -40,6 +40,23 @@ _TOOL_NAME_ALIASES: dict[str, str] = {
     "knowledge_status": "knowledge",
     "knowledge_write": "knowledge",
     "knowledge_ingest": "knowledge",
+    # Entity Asset Hub: model often copies prompt shorthand ``assets search`` as a
+    # tool name (space / underscore / dot). Catalog tool is only ``assets``.
+    "assets search": "assets",
+    "assets_search": "assets",
+    "assets.search": "assets",
+    "assets read": "assets",
+    "assets_read": "assets",
+    "assets.read": "assets",
+    "assets list": "assets",
+    "assets_list": "assets",
+    "assets.list": "assets",
+    "assets note": "assets",
+    "assets_note": "assets",
+    "assets.note": "assets",
+    "assets write": "assets",
+    "assets_write": "assets",
+    "assets.write": "assets",
 }
 
 _FILE_IO_CANONICAL = frozenset(

@@ -752,11 +752,15 @@ export function collectViewportAnomalies(
     });
   }
 
-  // 上滚/阅读历史也不稳：任意 source 的 !JUMP 过密（含 prependAnchorAdjust）
+  // 上滚/阅读历史也不稳：任意 source 的 !JUMP 过密（含 prependAnchorAdjust）。
+  // 【self-evolution-bot · 2026-12-05 · 第146轮 · 模型:Xing4.1-Preview】改为 error + 累加计数：
+  // 旧版只报一次就停（现场 4 条 !JUMP 只冒一行「异常(1)」，用户根本看不出是 4 次），
+  // 且按「近窗 !JUMP≥4 且跟底类<2」才报——跟底真长高时豁免把跟底类全滤掉、
+  // 剩余上滚 JUMP 又被 <2 闸挡住，双重漏报。结束态上滚阅读历史时的跳动不该降级成 warn 吞掉。
   const allRecentJumps = (input.scrollEntries ?? []).filter(
     (e) => e.atMs >= now - SCROLL_RECENT_MS && e.jump,
   );
-  if (allRecentJumps.length >= 4 && recentJumps.length < 2) {
+  if (allRecentJumps.length >= 2) {
     const bySrc = new Map<string, number>();
     for (const e of allRecentJumps) {
       const s = e.source || "?";
@@ -769,8 +773,8 @@ export function collectViewportAnomalies(
       .join(" ");
     out.push({
       code: "SCROLL_JUMP_BURST",
-      severity: "warn",
-      title: "滚动 !JUMP 过密（上拉/贴底手感抖）",
+      severity: "error",
+      title: "结束态上滚 !JUMP 猛跳",
       detail: `近 ${Math.round(SCROLL_RECENT_MS / 1000)}s 内 !JUMP×${allRecentJumps.length} · ${srcBits}`,
     });
   }

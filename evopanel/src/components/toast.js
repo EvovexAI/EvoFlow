@@ -138,10 +138,11 @@ function scheduleToastRemove(el, duration, key) {
 /**
  * @param {string} message
  * @param {'info'|'success'|'warning'|'error'} [type]
- * @param {{ duration?: number, action?: HTMLElement, key?: string, position?: 'top-center'|'top-right', force?: boolean }} [options]
+ * @param {{ duration?: number, action?: HTMLElement, key?: string, position?: 'top-center'|'top-right', force?: boolean, avatar?: { text: string, color?: string } }} [options]
  *   key: 相同 key 只保留一条（更新文案并重置计时），避免写入过程刷屏
  *   position: 默认 top-center；唤醒等旁路提示用 top-right，避免挡屏幕正中
  *   force: 强制弹出（默认会吞掉「服务连接异常」类连通性噪声，只写日志）
+ *   avatar: 圆形字母头像（协作完成通知用，显示对方是谁）
  */
 export function toast(message, type = 'info', options = {}) {
   const text = String(message ?? '').trim()
@@ -185,6 +186,17 @@ export function toast(message, type = 'info', options = {}) {
   if (key) {
     el.dataset.toastKey = key
     _toastsByKey.set(key, el)
+  }
+
+  // 【self-evolution-bot · 2026-12-05 · 第145轮 · 模型:Xing4.1-Preview】
+  // 协作完成通知加圆形字母头像，显示对方是谁。
+  const avatar = options.avatar
+  if (avatar && avatar.text) {
+    const av = document.createElement('span')
+    av.className = 'toast-avatar'
+    av.textContent = String(avatar.text).slice(0, 2)
+    av.style.background = avatar.color || 'var(--info)'
+    el.appendChild(av)
   }
 
   const textSpan = document.createElement('span')

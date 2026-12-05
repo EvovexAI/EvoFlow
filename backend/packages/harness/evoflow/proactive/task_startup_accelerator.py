@@ -1,11 +1,12 @@
 """Task startup acceleration: create-with-assignee ⇒ auto-wake (建单即开工).
 
-When a new Task is created and assigned to another employee (or by 小V to
-anyone), immediately wake the assignee with ``related_task_id`` so they start
-without a separate ``wake`` tool call.
+When a new Task is created with an assignee (including self-assign), immediately
+wake that employee with ``related_task_id`` so work dialogue / session trail
+starts without a separate ``dispatch`` / ``wake`` call.
 
-Self-assign (raised_by / actor == assigned_to) does **not** wake — the operator
-is already in-session.
+Self-assign used to skip wake ("already in session"), but create often happens
+via platform mid-turn — without wake the board row exists while no work session
+is visible. Product rule: **创建完成 = 已派发开工**.
 
 Primary path: ``ProactiveRunner.schedule_dispatch_fire_and_forget`` (same as
 item dispatch). Fallback: ``task_assigned`` event bus when runner unavailable.
@@ -26,15 +27,17 @@ def should_auto_wake_on_create(
     actor: str | None = None,
     status: str | None = None,
 ) -> bool:
-    """True when create should schedule an immediate wake for the assignee."""
+    """True when create should schedule an immediate wake for the assignee.
+
+    ``raised_by`` / ``actor`` kept for call-site compatibility; self-assign
+    no longer skips wake (创建完成 = 派发开工，会话轨迹要可见).
+    """
+    _ = (raised_by, actor)
     assignee = str(assigned_to or "").strip()
     if not assignee:
         return False
     st = str(status or "").strip().lower().replace("-", "_")
     if st in {"completed", "failed", "cancelled", "reviewed"}:
-        return False
-    raiser = str(raised_by or "").strip() or str(actor or "").strip()
-    if raiser and raiser.lower() == assignee.lower():
         return False
     return True
 

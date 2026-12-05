@@ -1706,9 +1706,19 @@ function ConversationTurnGroupImpl({
     [unit.assistantWorkRows],
   );
   // 【V4 权威】workflow.run 等 platform 进度 CTA 在此拉开右栏（勿只改旧 AG-UI 热路径）。
+  // 【self-evolution-bot · 2026-12-05 · 第146轮 · 模型:Xing4.1-Preview】
+  // 改了什么：回放历史轮时不再重开右栏，新增 ``unit.isRunning`` 闸门。
+  // 为什么（用户实测「主对话打开的客服对话竟然在自我进化 BOT 里显示」）：
+  //   本 effect 挂在每条 ConversationTurnGroup 上，渲染**任意历史会话**时都会
+  //   重放该会话历史里的 platform 结果并重新开签。employeeProcess / shell-page
+  //   的签键跨会话共享（一人一签 / 一路径一签），A 对话开过的客服签会被
+  //   重新打开并按当前会话重打归属 —— 侧栏当场串台。store 侧已补「归属冲突
+  //   保留首次归属」，这里是源头闸门：历史回放不是实时动作，不该开任何面板。
+  //   与 CUA 截图（第104轮）、MCP 工作台同判据。
   useEffect(() => {
-    applyV4PlatformProgressAutoOpen(unit.assistantWorkRows);
-  }, [unit.assistantWorkRows]);
+    if (!unit.isRunning) return
+    applyV4PlatformProgressAutoOpen(unit.assistantWorkRows)
+  }, [unit.isLastTurn, unit.isRunning, unit.assistantWorkRows])
   // 【V4 权威】有页面的 MCP 工具调用时再开右侧工作台；仅 live 尾轮，进会话不抢开。
   useEffect(() => {
     if (!unit.isLastTurn || !unit.isRunning) return;

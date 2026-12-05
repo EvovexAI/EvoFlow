@@ -464,6 +464,10 @@ fn append_stream_compare_log_impl(
         "viewport-scroll" => "viewport-scroll.log",
         "viewport-timing" => "viewport-timing.log",
         "viewport-page" => "viewport-page.log",
+        // 【self-evolution-bot · 2026-12-05 · 第146轮 · 模型:Xing4.1-Preview】补 anomaly 通道：
+        // 前端 channelFor 已返回 "viewport-anomaly"，此前 Rust 侧无此分支 → 落盘被拒
+        // （unknown stream compare channel），「曾现」异常静默丢失，浮层重启后查不到。
+        "viewport-anomaly" => "viewport-anomaly.log",
         other => return Err(format!("unknown stream compare channel: {other}")),
     };
     /// 与前端 `sanitizeSessionLogId` 完全一致（':' 与其余非法字符一律归 '_'，截 80），

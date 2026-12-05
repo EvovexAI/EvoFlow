@@ -63,7 +63,7 @@ def test_hallucinated_tool_name_points_at_real_tool(wrong: str, expected: str) -
 
 def test_alias_targets_exist_in_alias_table_values() -> None:
     """反证：别名表的值必须是**真实工具名**，不能指向另一个幻觉名。"""
-    real = {"read", "replace", "write", "bash", "grep", "fetch_url"}
+    real = {"read", "replace", "write", "bash", "grep", "fetch_url", "assets", "knowledge"}
     bad = {v for v in _HALLUCINATED_TOOL_ALIASES.values() if v not in real}
     assert not bad, f"别名指向了非真实工具: {bad}"
 
@@ -181,3 +181,82 @@ def test_toolnode_receipt_unchanged_for_known_tool() -> None:
     call = {"id": "c3", "name": "read", "args": {"query": "x"}, "type": "tool_call"}
     res = node._run_one(call, "dict", _runtime())
     assert str(getattr(res, "content", "") or "") == "ok"
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    ["assets search", "assets_search", "assets.search", "assets read", "assets list"],
+)
+def test_assets_spaced_name_hint_points_at_assets_with_action(wrong: str) -> None:
+    """提示词 shorthand ``assets search`` 必须点名 assets + action，不能只列清单。"""
+    hint = _alias_hint_for_tool(wrong)
+    assert hint
+    assert "assets" in hint
+    assert "action=" in hint
+    assert "再调用" in hint or "改用" in hint
+
+
+def test_parse_assets_search_dispatcher_name() -> None:
+    from evoflow.agents.middlewares.invalid_tool_call_middleware import (
+        _parse_action_dispatcher_tool_name,
+    )
+
+    assert _parse_action_dispatcher_tool_name("assets search") == ("assets", "search")
+    assert _parse_action_dispatcher_tool_name("assets_search") == ("assets", "search")
+    assert _parse_action_dispatcher_tool_name("assets.search") == ("assets", "search")
+    assert _parse_action_dispatcher_tool_name("assets read") == ("assets", "read")
+    assert _parse_action_dispatcher_tool_name("assets") is None
+    assert _parse_action_dispatcher_tool_name("assets foo") is None
+
+
+def test_rewrite_assets_search_injects_action_and_binds_tool() -> None:
+    """``assets search`` + {query,kinds} → 真 assets 工具且 args.action=search。"""
+    from dataclasses import dataclass
+
+    from evoflow.agents.middlewares.invalid_tool_call_middleware import (
+        _try_rewrite_action_dispatcher_request,
+    )
+    from evoflow.tools.builtins.assets_tool import assets_tool
+    from langgraph.prebuilt.tool_node import ToolCallRequest
+
+    @dataclass
+    class _Req:
+        tool_call: dict
+        tool: object
+        state: object = None
+        runtime: object = None
+
+        def override(self, **kw):
+            return _Req(
+                tool_call=kw.get("tool_call", self.tool_call),
+                tool=kw.get("tool", self.tool),
+                state=self.state,
+                runtime=self.runtime,
+            )
+
+    req = _Req(
+        tool_call={
+            "id": "c_assets",
+            "name": "assets search",
+            "args": {"query": "知识科普 vibe", "kinds": "craft"},
+            "type": "tool_call",
+        },
+        tool=None,
+    )
+    # ToolCallRequest.override is what production uses; monkey via real class if possible.
+    try:
+        real = ToolCallRequest(
+            tool_call=req.tool_call,
+            tool=None,
+            state={},
+            runtime=_runtime(),
+        )
+        out = _try_rewrite_action_dispatcher_request(real)
+    except Exception:
+        out = _try_rewrite_action_dispatcher_request(req)  # type: ignore[arg-type]
+    assert out is not None
+    assert out.tool is assets_tool or getattr(out.tool, "name", None) == "assets"
+    assert out.tool_call["name"] == "assets"
+    assert out.tool_call["args"]["action"] == "search"
+    assert out.tool_call["args"]["query"] == "知识科普 vibe"
+    assert out.tool_call["args"]["kinds"] == "craft"

@@ -15,6 +15,48 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+
+# 【self-evolution-bot · 2026-12-05 · 第145轮 · 模型:Xing4.1-Preview】
+# 改了什么：新增 _log_chat_event —— 每次员工对话的关键节点写一条结构化 JSON 日志。
+# 为什么：用户要求以后排查能直接 grep 到「谁发的、谁回的、有没有回执、成功还是失败、
+#   时间点、对话标识、员工编码」。原有日志散落在各处且格式不统一，排查要拼多条。
+#   本函数一次输出全部字段，grep `[collab_chat]` 即得完整链路。
+import json as _json  # noqa: E402
+
+_LOG_EVENT_TAG = "[collab_chat]"
+
+
+def _log_chat_event(
+    *,
+    event: str,
+    call_id: str = "",
+    initiator_agent: str = "",
+    target_agent: str = "",
+    initiator_session_key: str = "",
+    target_session_key: str = "",
+    status: str = "",
+    success: bool | None = None,
+    detail: str = "",
+) -> None:
+    """Write one structured log line for a collab chat lifecycle event.
+
+    Fields: event / call_id / initiator_agent / target_agent /
+    initiator_session_key / target_session_key / status / success / detail.
+    """
+    payload = {
+        "event": event,
+        "call_id": str(call_id or ""),
+        "initiator_agent": str(initiator_agent or ""),
+        "target_agent": str(target_agent or ""),
+        "initiator_session_key": str(initiator_session_key or "")[:80],
+        "target_session_key": str(target_session_key or "")[:80],
+        "status": str(status or ""),
+        "success": success,
+        "detail": str(detail or "")[:200],
+    }
+    logger.info("%s %s", _LOG_EVENT_TAG, _json.dumps(payload, ensure_ascii=False))
+
+
 _TERMINAL_ALREADY = frozenset(
     {
         "finished",
@@ -95,6 +137,16 @@ def register_collab_chat_call(
                 "notify_on_complete": notify,
             },
             actor="system",
+        )
+    if doc:
+        _log_chat_event(
+            event="registered",
+            call_id=str(doc.get("call_id") or ""),
+            initiator_agent=init_agent,
+            target_agent=target_agent,
+            initiator_session_key=init_sk,
+            target_session_key=str(target_session_key or ""),
+            status=status,
         )
     return doc or {}
 
@@ -309,6 +361,17 @@ def on_target_run_finished(
         rid[:32],
         (raw_summ or "")[:80],
     )
+    # 【self-evolution-bot · 2026-12-05 · 第145轮 · 模型:Xing4.1-Preview】
+    # 目标会话 run 结束时写一条结构化日志：谁的目标会话结束了、run_status 是什么。
+    _log_chat_event(
+        event="target_run_finished",
+        initiator_agent="",
+        target_agent=code,
+        initiator_session_key="",
+        target_session_key=sk,
+        status=run_status,
+        detail=f"duty_run={rid[:32]} soft={soft} calls={len(calls)}",
+    )
 
     results: list[dict[str, Any]] = []
     for call in calls:
@@ -323,33 +386,13 @@ def on_target_run_finished(
                 )
                 if real:
                     summ = real
-            # Soft idle/done without a post-call assistant reply = premature heal.
-            # Keep the call open until the target actually answers.
-            if soft and not _target_replied_after_call(call, sk):
-                logger.info(
-                    "collab_chat_callback: finish_deferred soft_without_reply call=%s",
-                    cid,
-                )
-                if cid:
-                    repo.append_call_event(
-                        cid,
-                        "finish_deferred",
-                        detail={
-                            "reason": "soft_finish_without_reply",
-                            "run_status": run_status,
-                            "summary": str(summary or "")[:200],
-                        },
-                        actor="system",
-                    )
-                results.append(
-                    {
-                        "ok": True,
-                        "skipped": True,
-                        "reason": "soft_finish_without_reply",
-                        "call_id": cid,
-                    }
-                )
-                continue
+            # 【self-evolution-bot · 2026-12-05 · 第145轮 · 模型:Xing4.1-Preview】
+            # 改了什么：去掉 finish_deferred 分支，soft finish 也直接推通知。
+            # 为什么（用户 2026-12-05 实测）：目标会话报 done/idle 但没检测到回复时，
+            #   旧逻辑 defer 等真回复，导致通知延迟 26 秒（目标 26 秒后才真回复「收到」）。
+            #   用户明确要求修复时效性。改为直接推通知（用 lifecycle 文案），
+            #   后续目标真回复了再通过 on_target_run_finished 更新摘要。
+            # 边界：soft finish 的检测保留（用于日志），不再跳过投递。
             # Late-bind so audit trail shows the real target session / duty run.
             if cid and (rid or sk):
                 if not str(call.get("target_duty_run_id") or "").strip() or not str(
@@ -467,6 +510,19 @@ def _finish_and_deliver(
         },
         actor="system",
     )
+    # 【self-evolution-bot · 2026-12-05 · 第145轮 · 模型:Xing4.1-Preview】
+    # 回执完成时写一条结构化日志：谁发的、谁回的、有没有回执、成功还是失败。
+    _log_chat_event(
+        event="receipt",
+        call_id=cid,
+        initiator_agent=init_agent,
+        target_agent=str(cur.get("target_agent") or ""),
+        initiator_session_key=init_sk,
+        target_session_key=str(cur.get("target_session_key") or ""),
+        status=final_status,
+        success=final_status != "delivery_failed",
+        detail=f"run_status={rs} desktop={desktop_ok} injected={inject_ok} resumed={resume_ok} deferred={resume_deferred}",
+    )
     return {
         "ok": final_status != "delivery_failed",
         "call_id": cid,
@@ -517,8 +573,9 @@ def _push_desktop(call: dict[str, Any]) -> bool:
 
     pushed = False
     try:
-        from evoflow.collab.ws_notify import broadcast_to_channels
         import asyncio
+
+        from evoflow.collab.ws_notify import broadcast_to_channels
 
         async def _go() -> None:
             await broadcast_to_channels(
@@ -818,6 +875,19 @@ def _maybe_resume_initiator(call: dict[str, Any]) -> bool:
                 init_sk[:64],
                 thread_id[:36],
                 mid,
+            )
+            # 【self-evolution-bot · 2026-12-05 · 第145轮 · 模型:Xing4.1-Preview】
+            # 续聊投递成功时写结构化日志。
+            _log_chat_event(
+                event="resume_delivered",
+                call_id=cid,
+                initiator_agent=init_agent,
+                target_agent=str(call.get("target_agent") or ""),
+                initiator_session_key=init_sk,
+                target_session_key=str(call.get("target_session_key") or ""),
+                status="resumed",
+                success=True,
+                detail=f"thread={thread_id[:36]} mid={mid}",
             )
             return True
         # Dedup / already claimed — treat as success so we don't soft-wake again.

@@ -434,7 +434,36 @@ export async function handleCollabChatComplete(payload) {
   } catch {
     /* ignore */
   }
-  toast(body ? `${title}：${body.slice(0, 80)}` : title, payload?.ok === false ? 'warn' : 'info')
+  // 【self-evolution-bot · 2026-12-05 · 第145轮 · 模型:Xing4.1-Preview】
+  // 协作完成通知加头像 + 状态标注，让用户一眼看出是谁、什么状态。
+  const targetAgent = String(payload?.target_agent || payload?.targetAgent || '').trim()
+  // poll 路径不传 target_role_name，从 agents 缓存解析中文岗位名
+  let targetRole = String(payload?.target_role_name || payload?.targetRoleName || '').trim()
+  if (!targetRole || targetRole === targetAgent) {
+    try {
+      const { getAgentsDisplayCache } = await import('../react/lib/agents-display-cache.js')
+      const agents = getAgentsDisplayCache() || []
+      const hit = agents.find(
+        (a) => String(a?.agent_code || '').trim().toLowerCase() === targetAgent.toLowerCase(),
+      )
+      if (hit) targetRole = String(hit?.agent_name || '').trim() || targetAgent
+    } catch { /* ignore */ }
+  }
+  if (!targetRole) targetRole = targetAgent
+  const isOk = payload?.ok !== false
+  const statusLabel = isOk ? '已回复' : '已完成'
+  const avatarText = targetRole.slice(0, 2) || targetAgent.slice(0, 2) || '?'
+  const avatarColor = isOk ? 'var(--success)' : 'var(--warning)'
+  toast(
+    body
+      ? `${targetRole} ${statusLabel}：${body.slice(0, 60)}`
+      : `${targetRole} ${statusLabel}`,
+    isOk ? 'info' : 'warn',
+    {
+      avatar: { text: avatarText, color: avatarColor },
+      duration: 4000,
+    },
+  )
   try {
     window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: { ...payload, href } }))
   } catch {
@@ -455,7 +484,9 @@ async function bootstrapCatchupIfViewing(rows) {
   let newest = null
   for (const row of rows) {
     const st = String(row?.status || '').trim()
-    if (!['delivered', 'resumed'].includes(st)) continue
+    // 【self-evolution-bot · 2026-12-05 · 第145轮 · 模型:Xing4.1-Preview】
+    // 同上：加 awaiting_resume，冷启动补刷也要认这个状态。
+    if (!['delivered', 'resumed', 'awaiting_resume'].includes(st)) continue
     const initSk = String(row?.initiator_session_key || row?.initiatorSessionKey || '').trim()
     if (initSk !== selected) continue
     newest = row
@@ -484,7 +515,13 @@ async function pollOnce() {
     const wasBoot = !_bootstrapped
     for (const row of rows) {
       const st = String(row?.status || '').trim()
-      if (!['delivered', 'resumed'].includes(st)) continue
+      // 【self-evolution-bot · 2026-12-05 · 第145轮 · 模型:Xing4.1-Preview】
+      // 改了什么：poll 过滤器加 awaiting_resume。
+      // 为什么：awaiting_resume = 桌面通知已推、续聊延迟到发起方 idle。
+      //   旧过滤器只认 delivered/resumed，awaiting_resume 的单要等状态变 resumed
+      //   （发起方回合结束续聊跑完）才捞——用户看到通知延迟了 20+ 秒。
+      //   用户明确要求：员工处理完就该推通知，不是对话结束后才推。
+      if (!['delivered', 'resumed', 'awaiting_resume'].includes(st)) continue
       const id = callId(row)
       if (!id || _seen.has(id)) continue
       if (!_bootstrapped) {

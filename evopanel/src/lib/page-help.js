@@ -179,8 +179,8 @@ const GUIDE = {
       {
         title: '我的事项 · 登记 / 派发',
         example:
-          '```bash\nevoflow items create --file item.json   # title 必填\nevoflow items dispatch <item_id> --agent <agent_code>\n```\n```bash\ncurl -s http://127.0.0.1:8001/api/platform \\\n  -H "Content-Type: application/json" \\\n  -d \'{"action":"items.create","args":{"title":"周五交报告"},"confirm":true}\'\n```',
-        desc: '**怎么调**：platform `items.*` 或 CLI `evoflow items …`。\n\n**易混**：**tasks ≠ items**——备忘用 items；正式台账结案用 tasks。`items.create` 只记事，不自动开跑；要员工干再 `items.dispatch`。\n\n**入参（create）**：`title` 必填；`notes?`、`priority?`、`due_at?`、`tags?`。\n\n**入参（dispatch）**：`item_id`、`agent_code`；`wake_now?`。\n\n**出参**：`item_id` / 派生的可执行 Task。',
+          '```bash\nevoflow items create --file item.json   # title 必填；带 assignee 即派发\nevoflow items dispatch <item_id> --agent <agent_code>   # 仅补派未指定责任人的备忘\n```\n```bash\ncurl -s http://127.0.0.1:8001/api/platform \\\n  -H "Content-Type: application/json" \\\n  -d \'{"action":"items.create","args":{"title":"周五交报告","assignee":"code-agent"},"confirm":true}\'\n```',
+        desc: '**怎么调**：platform `items.*` 或 CLI `evoflow items …`。\n\n**易混**：**tasks ≠ items**——备忘用 items；正式台账结案用 tasks。`items.create` **带责任人时创建即派发开工**（勿再二次 dispatch）；无责任人仅备忘。\n\n**入参（create）**：`title` 必填；`assignee`/`assignee_intent?`、`notes?`、`priority?`、`due_at?`、`tags?`。\n\n**入参（dispatch）**：`item_id`、`agent_code`（一律立刻叫醒）。\n\n**出参**：`item_id` / 派生的可执行 Task。',
         search: 'items.create items.dispatch 我的事项',
       },
     ],

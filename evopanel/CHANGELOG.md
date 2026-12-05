@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.68] - 2026-12-05
+
+相对 **1.3.67**：工具别名纠偏；协作回调/完成通知；右栏 expand；事项与 V4 小修。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.68.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **工具别名**：`assets search` 等误名纠到真实工具并提示 action
+- **协作回调 / 完成通知**：回调与完成 toast 更稳
+- **右栏 expand**：`ui.show` 可按需撑开
+
+### Changed
+
+- **V4 / 事项 / 记忆提示**：时间线、事项页与读路径文案微调
+
 ## [1.3.67] - 2026-12-04
 
 相对 **1.3.66**：V4 滚动锚点与视口诊断；资产 Hub 边缘读写。

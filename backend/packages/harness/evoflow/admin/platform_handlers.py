@@ -3169,23 +3169,43 @@ def items_create(args: dict[str, Any]) -> dict[str, Any]:
             '把它放进 args_json，例如 args_json={"title":"...","notes":"..."}'
             "（放在工具顶层的散字段现在也会被自动并入 args_json）。"
         )
-    return {
-        **items_admin.create_item(
-            {
-                "title": title,
-                "notes": _arg_str(args, "notes", "description"),
-                "conclusion": _arg_str(args, "conclusion", "result"),
-                "status": _arg_str(args, "status") or None,
-                "priority": _arg_str(args, "priority") or None,
-                "due_at": _arg_str(args, "due_at", "due") or None,
-                "tags": args.get("tags"),
-                "assignee_intent": _arg_str(args, "assignee_intent", "assignee", "agent_code") or None,
-                "assignee_label": _arg_str(args, "assignee_label", "role") or None,
-                "source": _arg_str(args, "source") or "xiaomi",
-                "progress": int(args["progress"]) if args.get("progress") is not None else None,
+    assignee = _arg_str(args, "assignee_intent", "assignee", "agent_code") or None
+    created = items_admin.create_item(
+        {
+            "title": title,
+            "notes": _arg_str(args, "notes", "description"),
+            "conclusion": _arg_str(args, "conclusion", "result"),
+            "status": _arg_str(args, "status") or None,
+            "priority": _arg_str(args, "priority") or None,
+            "due_at": _arg_str(args, "due_at", "due") or None,
+            "tags": args.get("tags"),
+            "assignee_intent": assignee,
+            "assignee_label": _arg_str(args, "assignee_label", "role") or None,
+            "source": _arg_str(args, "source") or "xiaomi",
+            "progress": int(args["progress"]) if args.get("progress") is not None else None,
+        }
+    )
+    # 指定了员工 → 创建即派发开工（不再要求二次 items.dispatch）
+    if assignee:
+        item_id = str(created.get("id") or created.get("item_id") or "").strip()
+        if item_id:
+            dispatched = items_admin.dispatch_item(
+                item_id,
+                agent_code=assignee,
+                wake_now=True,
+                goal=_arg_str(args, "goal") or None,
+                force=_arg_bool(args, "force", False),
+                interrupt=_arg_bool(args, "interrupt", False),
+            )
+            return {
+                **created,
+                **{k: v for k, v in dispatched.items() if k not in created or k in {"task_id", "woke", "queued", "dispatched"}},
+                "auto_dispatched": True,
+                "hint": "事项已登记并派发给员工开工；勿再单独 items.dispatch。",
             }
-        ),
-        "hint": "已记入「事项」表；若要员工立刻干活请再用 items.dispatch。",
+    return {
+        **created,
+        "hint": "已记入「事项」备忘（未指定员工）。要员工干活请带 assignee / assignee_intent 再 create，或事后 items.dispatch。",
     }
 
 
@@ -3228,10 +3248,11 @@ def items_dispatch(args: dict[str, Any]) -> dict[str, Any]:
         raise ValidationError("item_id is required")
     if not agent_code:
         raise ValidationError("agent_code is required")
+    # wake_now 默认且强制为 True：派发 = 立刻开工（不再支持「只建任务等值班」）
     return items_admin.dispatch_item(
         item_id,
         agent_code=agent_code,
-        wake_now=_arg_bool(args, "wake_now", True),
+        wake_now=True,
         goal=_arg_str(args, "goal") or None,
         force=_arg_bool(args, "force", False),
         interrupt=_arg_bool(args, "interrupt", False),
@@ -3940,7 +3961,20 @@ def ui_kinds(_args: dict[str, Any]) -> dict[str, Any]:
         "readOnlyActions": sorted(READ_ONLY_ACTIONS),
         "rules": {
             "auto": "只有 autoOpenActions 里的动作会自动展开右栏；只读动作永不自动弹。",
-            "agent": "ui.show 属于「申请展示」：会写入标签但不抢用户视线，用户点了才展开。",
+            # 【self-evolution-bot · 2026-12-05 · 第142轮 · 模型:Xing4.1-Preview】
+            # 改了什么：agent 规则由「用户点了才展开」改为写清 expand=true 的三个
+            #   触发条件与反例。
+            # 为什么：与 platform_actions.py 的 ui.show 描述同一次修复——旧文案
+            #   教模型永不撑开，13:21:43 现网日志里 agent 开面板 collapsed=True
+            #   就是这条文案的直接后果（实测带 expand=true 0.5s 内撑开）。
+            "agent": (
+                "ui.show 属于「申请展示」：不传 expand 时只写标签、不撑开右栏"
+                "（尊重用户收起意图）；传 expand=true 才会撑开。"
+                "何时传 expand=true：① 用户明确要求「打开/给我看」；"
+                "② 用户右栏当前没有任何面板（before.collapsed=true 且 tabs=0，"
+                "此时不撑开等于白开）；③ 用户主动让你展示刚产出的内容。"
+                "反例：用户正盯着一页时不要传，那会抢视线。"
+            ),
             "user": "用户亲手点的才会强制撑开（forceExpand）。",
             "artifacts": "已退役，勿用；产物走侧栏 Info Rail。",
             # 【self-evolution-bot · 2026-11-22 · 第122轮 · 模型:deepseek-v4.1-flash】

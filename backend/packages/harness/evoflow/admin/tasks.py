@@ -1742,8 +1742,9 @@ def create_task(
     ``assigned_role`` stamps the 岗位显示名.
     ``raised_by`` (派发人): when an employee/小V actor is ambient, stamped from
     that operator (model/CLI guess ignored). Otherwise uses the arg or ``user``.
-    ``start``: when True (default), wake the assignee to begin work (建单即开工);
-    set False to only queue the board row. Self-assign never wakes.
+    ``start``: when True (default), wake the assignee to begin work (建单即开工),
+    including self-assign. Callers should not pass False for real assignees —
+    create-without-dispatch is removed; only unresolved fallback owners skip wake.
     ``bypass_handoff_gate``: system dispatch may create children while parent
     still carries ``handlers_pending_approval``.
     """
@@ -1772,6 +1773,8 @@ def create_task(
     assignee_res = resolve_task_assignee(assignee)
     assignee_norm = assignee_res.code
     role_norm = str(assigned_role or "").strip() or assignee_res.role_name or None
+    # Real assignees always 建单即开工；仅无法解析责任人落前台的空壳单跳过叫醒。
+    force_start = True
     if assignee_res.is_fallback:
         # The caller asked for an owner we could not honour ("me", ...).
         # If the ambient actor is itself a writer -- an automation run key --
@@ -1790,6 +1793,9 @@ def create_task(
             # desk so it is owned by somebody who can act on it -- and do not
             # wake it for a shell task nobody asked for.
             start = False
+            force_start = False
+    if force_start:
+        start = True
     raised_norm = stamp_raised_by(raised_by_arg=raised_by) or None
     risk_norm = str(risk_level or "").strip() or None
     action_norm = str(action_type or "").strip() or None
@@ -1952,8 +1958,11 @@ def create_task(
         "round_id": round_norm,
         "is_subtask": False,
     }
+    # 建单即开工：真实责任人一律叫醒（含自派）；忽略调用方 start=false。
+    # 仅「无法兑现责任人、落到前台壳单」时保留 start=False（见上方 is_fallback 分支）。
+    if assignee_norm and not assignee_res.is_fallback:
+        start = True
     out["start"] = bool(start)
-    # 建单即开工：start=true 且派给他人时系统叫醒，无需再单独 wake。
     if start:
         try:
             from evoflow.authz.agent_actor import get_current_agent_actor

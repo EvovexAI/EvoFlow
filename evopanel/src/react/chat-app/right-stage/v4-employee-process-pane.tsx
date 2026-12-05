@@ -137,6 +137,16 @@ const STATUS_LABEL: Record<string, string> = {
   none: '可对话',
 }
 
+/** 【self-evolution-bot · 2026-12-05 · 第145轮 · 模型:Xing4.1-Preview】
+ * 对话已结束态（区别于 idle=可对话）。done/failed/cancelled 等表示本轮已收尾，
+ * 页面应显示「对话已结束」而非绿色「可对话」，让上下文感知对话已结束。 */
+const CONVERSATION_ENDED = new Set([
+  'done', 'completed', 'success',
+  'failed', 'error',
+  'cancelled', 'canceled',
+  'timeout', 'timed_out',
+])
+
 export type V4EmployeeProcessPaneProps = {
   agentCode: string
   roleName?: string
@@ -535,6 +545,13 @@ export function V4EmployeeProcessPane(props: V4EmployeeProcessPaneProps) {
     }
   }, [threadId, sending, running, statusLow])
   const turnBusy = sending || running || v4LiveBusy
+  // 【self-evolution-bot · 2026-12-05 · 第145轮 · 模型:Xing4.1-Preview】
+  // 改了什么：新增 conversationEnded —— turnBusy=false 且 statusLow 命中
+  //   CONVERSATION_ENDED 集合时为真，表示本轮对话已收尾。
+  // 为什么：对话结束后 turnBusy=false，徽标回退到 STATUS_LABEL[idle]="可对话"
+  //   （绿色），用户以为还能继续聊；输入框也无任何提示。
+  //   conversationEnded=true 时徽标改灰「对话已结束」，placeholder 提示已结束。
+  const conversationEnded = !turnBusy && statusLow ? CONVERSATION_ENDED.has(statusLow) : false
 
   useEffect(() => {
     // 【self-evolution-bot · 2026-11-22 · 第113轮 · 模型:deepseek-v4.1-flash-1017】
@@ -1207,9 +1224,11 @@ export function V4EmployeeProcessPane(props: V4EmployeeProcessPaneProps) {
           onSend={handleSendForComposer}
           onAbort={handleAbort}
           placeholder={
-            displayRole
-              ? `跟「${displayRole}」说点什么…`
-              : '输入消息，继续与该员工对话…'
+            conversationEnded
+              ? '上一轮对话已结束，输入新消息开始新一轮…'
+              : displayRole
+                ? `跟「${displayRole}」说点什么…`
+                : '输入消息，继续与该员工对话…'
           }
           speechEnabled={false}
           bottomMoreTriggerRef={moreTriggerRef}
@@ -1264,12 +1283,16 @@ export function V4EmployeeProcessPane(props: V4EmployeeProcessPaneProps) {
             'rounded px-1.5 py-0.5 text-[11px] ' +
             (turnBusy
               ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
-              : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400')
+              : conversationEnded
+                ? 'bg-gray-500/10 text-gray-500 dark:text-gray-400'
+                : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400')
           }
         >
           {turnBusy
             ? '执行中'
-            : STATUS_LABEL[statusLow] || runStatus || (loaded ? '可对话' : '加载中')}
+            : conversationEnded
+              ? '对话已结束'
+              : STATUS_LABEL[statusLow] || runStatus || (loaded ? '可对话' : '加载中')}
         </span>
         <div className="flex-1" />
         <div className="relative flex shrink-0 items-center gap-0.5" ref={histMenuRef}>

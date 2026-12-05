@@ -195,18 +195,19 @@ def test_should_auto_wake_on_create():
     # Cross-person create → wake
     assert should_auto_wake_on_create(assigned_to="peer", raised_by="me") is True
     assert should_auto_wake_on_create(assigned_to="peer", raised_by="xiaomi") is True
-    # Self-assign → no wake
-    assert should_auto_wake_on_create(assigned_to="me", raised_by="me") is False
-    assert should_auto_wake_on_create(assigned_to="me", actor="me") is False
+    # Self-assign also wakes（创建即开工，会话轨迹可见）
+    assert should_auto_wake_on_create(assigned_to="me", raised_by="me") is True
+    assert should_auto_wake_on_create(assigned_to="me", actor="me") is True
     # No assignee / terminal status → no wake
     assert should_auto_wake_on_create(assigned_to="", raised_by="me") is False
     assert should_auto_wake_on_create(assigned_to="peer", raised_by="me", status="completed") is False
 
 
 def test_start_flag_gates_auto_wake():
-    """create ``start`` switch: True + cross-person ⇒ wake; False ⇒ queue only."""
+    """Wake decision is assignee-based; start=false no longer suppresses real assignees."""
     from evoflow.proactive.task_startup_accelerator import should_auto_wake_on_create
 
     cross = should_auto_wake_on_create(assigned_to="peer", raised_by="me")
-    assert (True and cross) is True
-    assert (False and cross) is False
+    assert cross is True
+    self_assign = should_auto_wake_on_create(assigned_to="me", raised_by="me")
+    assert self_assign is True

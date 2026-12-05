@@ -183,7 +183,7 @@ def format_hub_asset_recall(
 
     lines: list[str] = [
         "<!-- ASSET HUB RECALL — title match only; read these filenames if relevant -->",
-        "下列资产标题与本轮用户话匹配。需要细节 → `assets read` 该文件名（勿凭空编）。",
+        "下列资产标题与本轮用户话匹配。需要细节 → `assets(action=read, path=该文件名)`（勿凭空编）。",
     ]
     used = 0
     budget = max(120, int(max_chars))

@@ -303,10 +303,10 @@ def build_user_prompt(
     parts.extend(
         [
             "## 长期记忆",
-            "对照上方 Entity assets 目录检索相关细节：",
-            "  - `assets read standing.md` — 用户长期记忆（推荐先读）",
-            "  - `assets search <关键词>` — 按关键词搜索记忆",
-            "  - `assets list craft` — 查看心得/做法列表",
+            "对照上方 Entity assets 目录检索相关细节（工具名只有 `assets`，action 写在参数里）：",
+            "  - `assets(action=read, path=standing.md)` — 用户长期记忆（推荐先读）",
+            "  - `assets(action=search, query=<关键词>)` — 按关键词搜索记忆",
+            "  - `assets(action=list, kinds=craft)` — 查看心得/做法列表",
             "",
             "## 本轮行动",
             "对照职责与上方看板：有具体待办就推进；没有则结束本轮，不要空建单，也不要硬写「巡检完成」报告。",

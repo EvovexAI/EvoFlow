@@ -128,7 +128,7 @@ DOMAIN_GUIDES: dict[str, dict[str, str]] = {
     "items": {
         "title": "用户事项/备忘",
         "when": "用户要记待办、备忘、截止日期；或把事项派给员工派生 Task 时",
-        "not": "不自动开跑；对话内临时勾选用 todo；岗位执行中的工单用 tasks",
+        "not": "无责任人时仅备忘；对话内临时勾选用 todo；岗位执行中的工单用 tasks",
     },
     "skills": {
         "title": "技能",
@@ -651,12 +651,20 @@ def _build_registry() -> dict[str, PlatformAction]:
             "切回刚才那个员工执行过程标签",
             "让用户看回他开着的文件页",
         ),
+        # 【self-evolution-bot · 2026-12-05 · 第142轮 · 模型:Xing4.1-Preview】
+        # 改了什么：ui.show 的描述由「会写入标签但不抢用户视线，用户点了才展开」
+        #   改为明确写 expand 参数及其触发条件；参数串补 expand?。
+        # 为什么（现网日志取证）：13:21:43 agent 开文件面板 emit 的 surface 里没有
+        #   expand 字段 → 前端 collapsed=True，用户屏幕空白；同一文件我带
+        #   expand=true 重发，0.5s 内 collapsed=False。机制没坏，是这句旧文案
+        #   在教模型「永不撑开」，模型照做就白开。文案即上下文注入，判据同第122轮。
         _A(
             "ui.show",
             "ui",
-            "申请在右侧展示面板（进度/网页/内嵌页等；会写入标签但不抢用户视线，用户点了才展开）",
+            "申请在右侧展示面板（进度/网页/内嵌页等；不传 expand 只写标签不撑开；"
+            "用户明确要求当场看、或用户右栏当前没有任何面板时传 expand=true 才会撑开）",
             "read",
-            "kind, data?, title?, layout?",
+            "kind, data?, title?, layout?, expand?",
             H.ui_show,
             "打开任务工作流图 kind=collab-workflow data.mainTaskId",
             "打开员工执行过程 kind=employeeProcess data.agentCode",
@@ -1154,7 +1162,7 @@ def _build_registry() -> dict[str, PlatformAction]:
         _A(
             "items.create",
             "items",
-            "登记用户事项/备忘（记事，不自动开跑；要执行再 items.dispatch）",
+            "登记用户事项；带 assignee/assignee_intent 时创建即派发开工（勿再单独 dispatch）",
             "write",
             "title, notes?, conclusion?, status?, priority?, due_at?, tags?, assignee_intent?",
             H.items_create,
@@ -1167,7 +1175,7 @@ def _build_registry() -> dict[str, PlatformAction]:
             "items",
             "从事项派发给员工并派生可执行 Task",
             "write",
-            "item_id, agent_code, wake_now?, force?, interrupt?",
+            "item_id, agent_code, force?, interrupt?（一律立刻叫醒；创建时已带 assignee 则不必再调）",
             H.items_dispatch,
             "让拆解岗处理这条事项",
         ),

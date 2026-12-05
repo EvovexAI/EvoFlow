@@ -440,7 +440,21 @@ export class RightStageStore {
       // 否则保留原签归属——resolveTabSessionKey(当前 UI 会话) 会在 current 抖动时
       // 把 browser:primary 改成别的 key，过滤后表现为「第一签突然消失」。
       const explicitSk = String(input.sessionKey || '').trim()
-      if (explicitSk) next.sessionKey = explicitSk
+      // 【self-evolution-bot · 2026-12-05 · 第146轮 · 模型:Xing4.1-Preview】
+      // 改了什么：归属冲突时保留首次归属，不再让另一条对话的写入把签抢过去。
+      // 为什么（用户实测「主对话打开的客服对话竟然在自我进化 BOT 里显示」）：
+      //   employeeProcess（一人一签 process:live:{agentCode}）与 shell-page（一路径一签）
+      //   的签键**跨对话共享**。对话 A 开过的签留在 live 表后，对话 B 的写入
+      //   （显式传 sk、或按当前 UI 会话冻结出 sk）会把它改判给 B——
+      //   V4 渲染回放历史 platform 结果时就会重开同键签，归属当场翻转，
+      //   于是主对话开的客服对话出现在自我进化 BOT 的右栏里。
+      // 判据：存量签有归属且与本次解析出的归属不同 → 只更新内容，归属不动；
+      //   切回 A 时 A 的会话记忆里那份照旧可见（各会话记忆独立，不互相污染）。
+      const prevSk = String(prev.sessionKey || '').trim()
+      const nextSk = String(next.sessionKey || '').trim()
+      if (prevSk && nextSk && prevSk !== nextSk) {
+        next.sessionKey = prev.sessionKey
+      } else if (explicitSk) next.sessionKey = explicitSk
       else if (prev.sessionKey) next.sessionKey = prev.sessionKey
       else delete next.sessionKey
       // 【self-evolution-bot · 2026-11-23 · 第128轮 · 模型:deepseek-v4.1-flash】

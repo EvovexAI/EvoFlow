@@ -246,8 +246,9 @@ def test_finish_matches_unbound_task_create_call(_schema_ready, monkeypatch):
     assert trail.get("summary") == "对方已回复：收到"
 
 
-def test_soft_finish_without_reply_defers(_schema_ready, monkeypatch):
-    """langgraph_idle heal before target answers must not close the call."""
+def test_soft_finish_without_reply_delivers_directly(_schema_ready, monkeypatch):
+    """【self-evolution-bot · 2026-12-05 · 第145轮 · 模型:Xing4.1-Preview】
+    soft finish 不再 defer，直接推通知（用户要求修复时效性）。"""
     from evoflow.collab import chat_callback as cb
     from evoflow.collab.chat_callback import get_call_with_trail, on_target_run_finished, register_collab_chat_call
 
@@ -268,12 +269,13 @@ def test_soft_finish_without_reply_defers(_schema_ready, monkeypatch):
         run_status="done",
         summary="session_run_ended:langgraph_idle",
     )
-    assert results and results[0].get("skipped") is True
-    assert results[0].get("reason") == "soft_finish_without_reply"
+    # 不再 defer，直接投递
+    assert results and results[0].get("ok") is True
+    assert results[0].get("skipped") is not True
     trail = get_call_with_trail(cid)
-    assert trail and trail["status"] == "open"
+    assert trail and trail["status"] in {"delivered", "awaiting_resume", "resumed"}
     kinds = [e.get("kind") for e in trail.get("events") or []]
-    assert "finish_deferred" in kinds
+    assert "finish_deferred" not in kinds
 
 
 def test_busy_initiator_defers_resume_then_flush(_schema_ready, monkeypatch):

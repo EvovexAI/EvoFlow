@@ -277,6 +277,22 @@
 .toast.info { color: var(--info); }
 .toast.warning { color: var(--warning); }
 
+/* 【self-evolution-bot · 2026-12-05 · 第145轮 · 模型:Xing4.1-Preview】
+   协作完成通知头像：圆形字母头，在文字左边。 */
+.toast .toast-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  flex-shrink: 0;
+  margin-right: 6px;
+}
+
 .toast .toast-action {
   appearance: none;
   border: none;

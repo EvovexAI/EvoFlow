@@ -102,7 +102,7 @@ export const PLATFORM_ACTION_ZH = {
   'extensions.install': '安装 Agent应用：远程入口(id+url) / 本地目录(path) / 直接登记(manifest)',
   'extensions.list': '列出已安装的 Agent应用（侧栏扩展）',
   'extensions.uninstall': '卸载 Agent应用（folder-link 只摘登记不删源目录）',
-  'items.create': '登记用户事项/备忘（记事，不自动开跑；要执行再 items.dispatch）',
+  'items.create': '登记用户事项；带责任人时创建即派发开工',
   'items.delete': '删除用户事项',
   'items.dispatch': '从事项派发给员工并派生可执行 Task',
   'items.get': '查看事项详情',

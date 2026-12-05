@@ -24,7 +24,12 @@ from typing import Any, Final, Literal
 
 # ── 触发者语义 ────────────────────────────────────────────────────────────────
 # user      = 用户点击（可 forceExpand 抢焦点，撑开右栏）
-# agent     = 模型调 ui.show 申请展示（只写标签，不自动撑开；用户点了才展开）
+# agent     = 模型调 ui.show 申请展示（只写标签不自动撑开；调用方传 expand=true 才撑开）
+# 【self-evolution-bot · 2026-12-05 · 第143轮 · 模型:Xing4.1-Preview】
+# 改了什么：本行注释由「用户点了才展开」改为「调用方传 expand=true 才撑开」。
+# 为什么：与第142轮已修的两处工具描述（platform_actions.py ui.show / platform_handlers.py
+#   ui.kinds rules）对齐——本文件是那份规则的唯一真源，留一句旧口径就会让下一个人
+#   以为「agent 永不撑开」仍是设计意图，把 expand 修回去。
 # auto      = 系统按事件自动打开（仅限「真在办事」的动作；只读一律不自动开）
 TriggerKind = Literal["user", "agent", "auto"]
 
