@@ -14,6 +14,7 @@ import {
   setCurrentRightStageSessionKey,
 } from './right-stage-scope.js'
 import { isTaskCenterStageSessionKey } from './task-center-stage-key.js'
+import { resetBrowserStageSwitchTracking } from './browser-stage-switch-tracking.js'
 import {
   RIGHT_STAGE_PERSIST_LIMITS,
   readPersistedSessionEntries,
@@ -368,6 +369,14 @@ export function switchRightStageSession(
   if (from) saveRightStageSessionMemory(from)
   // 切会话是"紧接着可能刷新页面"的时刻，这里把待写内容刷盘，不等 debounce。
   flushRightStageSessionPersistence()
+  // 【self-evolution-bot · 2026-12-05 · 第146轮 · 模型:Xing4.1-Preview】
+  // 改了什么：清空浏览器「上一激活标签」去重状态挪到公共入口（换表**之前**同步执行）。
+  // 为什么（用户实测「打开浏览器串其他页面」）：reset 原先只接在 use-chat-app-controller
+  //   一处，小V adopt/release 等路径直接调本函数换表就绕过了它；且 restore 换表会
+  //   同步触发 store 订阅者，异步 reset 来得太晚等于没清。A/B 都用 browser:primary
+  //   时 key 相同会跳过导航，HWND 仍停在 A 的页面。
+  // 判据：无依赖模块同步清空，任何换表路径都先经过这里。
+  resetBrowserStageSwitchTracking()
   // 换入目标会话期间暂挂 autosave（抑制在 restoreRightStageSessionMemory 内部
   // 统一处理，那里也是 bump 真正发生的地方）。
   restoreRightStageSessionMemory(to || null, options)

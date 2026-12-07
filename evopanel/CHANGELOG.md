@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.70] - 2026-12-07
+
+相对 **1.3.69**：修复正式包缺导出；浏览器切会话清空激活跟踪防串页。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.70.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **正式包构建**：重新导出 `resetBrowserStageSwitchTracking`
+- **浏览器串页**：切会话时清空上一激活 tab 跟踪
+
+### Changed
+
+- **浏览器面板 / 渠道注入 / UI 缩放**：面板与中途注入相关小修
+
 ## [1.3.69] - 2026-12-06
 
 相对 **1.3.68**：修复正式包 Vite 构建；协作回执可注入会话水合上下文。

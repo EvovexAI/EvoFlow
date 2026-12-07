@@ -1157,19 +1157,68 @@ function BrowserEmbedHost({
         })
     }
 
+    // 【self-evolution-bot · 2026-12-06 · 第147轮 · 模型:deepseek-v4.1-flash】
+    // 贴位链路取证：applyCorners 原有 5 条静默 early-return，现网只能看到 Rust 侧
+    // SCALE/REGION，分不清「ui-zoom-change 没送到」和「送到了但被 skip」。这里按
+    // (reason,stage) 去重 + 300ms 限流，rAF 的 raf/tick 一律不打，避免刷屏。
+    const lastTraceAt = new Map<string, number>()
+    const traceEmbed = (reason: string, stage: string, detail = '') => {
+      if (/^(raf|tick)/.test(reason)) return
+      const k = `${reason}|${stage}`
+      const now = performance.now()
+      if (now - (lastTraceAt.get(k) || 0) < 300) return
+      lastTraceAt.set(k, now)
+      blog(
+        'info',
+        `[embed贴位] ${stage} reason=${reason} uiZoom=${getUiZoom() || 1} ${detail}`.trim(),
+      )
+    }
+
     const applyCorners = (force = false, reason = 'tick', withCompare = false) => {
-      if (!surfaceActiveRef.current) return
+      if (!surfaceActiveRef.current) {
+        traceEmbed(reason, 'skip-surface', `force=${force}`)
+        return
+      }
       // Model/dropdown overlays bump overlayDepth; do not fight park with rAF setBounds.
-      if (getGlobalOverlayDepth() > 0) return
+      if (getGlobalOverlayDepth() > 0) {
+        traceEmbed(reason, 'skip-overlay', `depth=${getGlobalOverlayDepth()} force=${force}`)
+        return
+      }
       const bounds = readEmbedBounds(slotRef.current)
-      if (!bounds) return
+      if (!bounds) {
+        traceEmbed(reason, 'skip-nobounds', `force=${force} slot=${!!slotRef.current}`)
+        return
+      }
       const key =
         `${bounds.x},${bounds.y},${bounds.width}x${bounds.height}:` +
         `${bounds.viewportWidth}x${bounds.viewportHeight}`
-      if (!force && key === lastKey) return
+      if (!force && key === lastKey) {
+        traceEmbed(reason, 'skip-same-key', key)
+        return
+      }
       const now = performance.now()
-      if (!force && now < backoffUntil) return
-      if (!force && now - lastIpcAt < 32) return
+      if (!force && now < backoffUntil) {
+        traceEmbed(reason, 'skip-backoff', `left=${Math.round(backoffUntil - now)}ms`)
+        return
+      }
+      if (!force && now - lastIpcAt < 32) {
+        traceEmbed(reason, 'skip-throttle', `dt=${Math.round(now - lastIpcAt)}ms`)
+        return
+      }
+      traceEmbed(
+        reason,
+        'report',
+        // raw = 未乘 uiZoom 的 getBoundingClientRect。若 uiZoom≠1 且 raw 已经等于
+        // 终值（说明走的是 CSS zoom 回退），这里一眼就能看出重复计数。
+        `key=${key} raw=${
+          slotRef.current
+            ? (() => {
+                const r = slotRef.current.getBoundingClientRect()
+                return `(${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)})`
+              })()
+            : '(none)'
+        } force=${force}`,
+      )
       lastIpcAt = now
       const gen = ++applyGen
       if (withCompare) {
@@ -1183,6 +1232,9 @@ function BrowserEmbedHost({
       // 若此处先锁 key，HWND 停在旧左侧而右侧槽位已就位。
       void reportEmbedSlot(stageIdRef.current, bounds, { force: true }).then((ok) => {
         if (gen !== applyGen) return
+        // 【self-evolution-bot · 2026-12-06 · 第147轮 · 模型:deepseek-v4.1-flash】
+        // 回执终态：ok=false 是 Rust 侧 defer（拖动/最大化 grace），不是失败；两者要分开看。
+        traceEmbed(reason, ok ? 'ipc-ok' : 'ipc-defer', `key=${key} gen=${gen}/${applyGen}`)
         if (ok) {
           lastKey = key
           backoffUntil = 0
@@ -1206,6 +1258,9 @@ function BrowserEmbedHost({
     }
 
     const wake = (reason = 'wake') => {
+      // 【self-evolution-bot · 2026-12-06 · 第147轮 · 模型:deepseek-v4.1-flash】
+      // 事件送达点：与 [embed贴位] 串起来就能判定「ui-zoom-change 有没有到本组件」。
+      traceEmbed(reason, 'wake-entry', `surface=${surfaceActiveRef.current}`)
       lastKey = ''
       backoffUntil = 0
       applyGen++

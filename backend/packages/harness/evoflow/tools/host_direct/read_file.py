@@ -412,8 +412,9 @@ def _resolve_image_ref(ref: str, *, runtime: ToolRuntime) -> str:
 
 @tool("read", description=READ_TOOL_DESCRIPTION, parse_docstring=False)
 def read_file_hd(
-    path: str | list[str],
+    path: str | list[str] | None = None,
     *,
+    file_path: str | list[str] | None = None,
     offset: int | None = None,
     limit: int | None = None,
     symbol: str | None = None,
@@ -421,6 +422,14 @@ def read_file_hd(
     runtime: ToolRuntime,
 ) -> str | Command:
     """Read one file (text) or load/analyze image(s) from the local filesystem or URLs."""
+    # 【self-evolution-bot · 2026-12-07 · 第148轮 · 模型:Xing4.1-Preview】
+    # 模型常把 read 的参数名写成 file_path（近4天 obs 实测 31 次被参数校验拦掉，
+    # 其中 10 次是 douyin 视频帧 jpg 的真图片读取）。这里把 file_path 作为 path 的
+    # 别名容错：path 优先，path 空时回落 file_path，避免模型传别名就被拦死。
+    if not path and file_path:
+        path = file_path
+    if not path:
+        return "Error: path is required (file_path is accepted as an alias)."
     from evoflow.tools.builtins.view_image_tool import (
         normalize_image_path_args,
         run_view_image_refs,

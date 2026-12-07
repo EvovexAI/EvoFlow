@@ -137,7 +137,9 @@ function scheduleToastRemove(el, duration, key) {
 
 /**
  * @param {string} message
- * @param {'info'|'success'|'warning'|'error'} [type]
+ * @param {'info'|'success'|'warning'|'warn'|'error'} [type]
+ *   `warn` 是 `warning` 的别名：全仓 pages/*.js 有十余处写 `'warn'`，而下面判样式
+ *   只认 `warning`，传 warn 会落到默认样式（看着不黄）。入口归一化，一处修全部。
  * @param {{ duration?: number, action?: HTMLElement, key?: string, position?: 'top-center'|'top-right', force?: boolean, avatar?: { text: string, color?: string } }} [options]
  *   key: 相同 key 只保留一条（更新文案并重置计时），避免写入过程刷屏
  *   position: 默认 top-center；唤醒等旁路提示用 top-right，避免挡屏幕正中
@@ -147,11 +149,15 @@ function scheduleToastRemove(el, duration, key) {
 export function toast(message, type = 'info', options = {}) {
   const text = String(message ?? '').trim()
   if (!text) return
+  // 【self-evolution-bot · 2026-12-06 · 第147轮 · 模型:deepseek-v4.1-flash】
+  // `warn` → `warning` 归一化。此前判样式只认 'warning'，十余处 JS 调用点传 'warn'，
+  // 结果警告提示显示成 info 灰样式（静默错型），且 TS 调用点被 tsc 判红。
+  const t = type === 'warn' ? 'warning' : type
 
   // 服务连不上 / 启动中一类文案：用户看着难受，且 boot banner 已覆盖冷启动；
   // 默认只写 frontend 日志 + DevTools，不弹顶部通知。需要显示时传 force: true。
   if (!options.force && isConnectivityToastNoise(text)) {
-    logConnectivityToastNoise(text, type)
+    logConnectivityToastNoise(text, t)
     return
   }
 
@@ -165,14 +171,14 @@ export function toast(message, type = 'info', options = {}) {
   const container = ensureContainer(position)
   syncToastLayer()
 
-  if ((type === 'error' || type === 'warning') && isSettingsModalOpen()) {
+  if ((t === 'error' || t === 'warning') && isSettingsModalOpen()) {
     showSettingsErrorBanner(text)
   }
 
   if (key) {
     const existing = _toastsByKey.get(key)
     if (existing && existing.isConnected) {
-      existing.className = `toast ${type}`
+      existing.className = `toast ${t}`
       const textSpan = existing.querySelector('span')
       if (textSpan) textSpan.textContent = text
       else existing.textContent = text
@@ -182,7 +188,7 @@ export function toast(message, type = 'info', options = {}) {
   }
 
   const el = document.createElement('div')
-  el.className = `toast ${type}`
+  el.className = `toast ${t}`
   if (key) {
     el.dataset.toastKey = key
     _toastsByKey.set(key, el)

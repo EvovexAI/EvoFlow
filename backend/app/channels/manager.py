@@ -150,26 +150,22 @@ def _im_should_omit_shortcut_hint(run_context: dict[str, Any] | None, msg: Inbou
 def _im_new_session_reply(
     channel_name: str,
     new_thread_id: str,
-    *,
-    include_shortcut_hint: bool = True,
 ) -> str:
-    """Reply body for ``/new`` — wording matches the IM channel (Feishu / Weixin / …)."""
+    """Reply body for ``/new`` — short plain text (IM users must not see markup).
+
+    【self-evolution-bot · 2026-12-07 · 第149轮 · 模型:Xing4.1-Preview】
+    为什么改成一句短文本：旧文案带 ``**`` 加粗、列表 ``-``、反引号与代码块，按
+    ``<im_channel>`` 的硬性禁令这些符号一个都不该出现在用户可见正文里；飞书走
+    ``msg_type=text`` 的 ``_reply_plain_text``，text 消息不渲染 Markdown，用户看到
+    的就是原文符号。同一问题也出现在 tree_receipt 的 ``**协作待闭环**`` 等系统
+    推送里（那批因无绑定目标实际都没发出去，暂不修）。本函数只收敛 /new 这一处
+    已在现网发出去、带格式的系统回复。
+    """
     label = _CHANNEL_SESSION_TITLE_LABEL.get(channel_name) or str(channel_name or "IM")
-    if channel_name == "feishu":
-        window_note = "飞书侧仍是同一个群窗口，新建的是**服务端 Agent 线程**，不是新开一个飞书会话。"
-    elif channel_name == "weixin":
-        window_note = "微信侧仍是同一个聊天窗口，新建的是**服务端 Agent 线程**，不是新开一个微信会话。"
-    else:
-        window_note = f"{label}侧仍是同一个聊天窗口，新建的是**服务端 Agent 线程**，不是新开一个 {label} 会话。"
-    body = (
-        "已为当前会话绑定 **新的** LangGraph 线程（全新上下文，机器人不再读取旧线程里的上文）。\n"
-        f"- 新线程 ID：`{new_thread_id}`\n"
-        f"- **{label}聊天记录不会被系统删除**；只是后续消息会走这条新线程。\n"
-        f"若你感觉「像清空而不是新建」：{window_note}"
+    return (
+        f"已切到新线程，上下文重置。{label}聊天记录还在，后续消息走新线程。\n"
+        f"新线程ID：{new_thread_id}"
     )
-    if include_shortcut_hint:
-        return body + "\n\n" + _im_shortcut_commands_hint_text()
-    return body
 
 
 def _parse_im_claude_resume_session_id(raw: str | None) -> str | None:
@@ -2670,11 +2666,121 @@ class ChannelManager:
         # Stable fallback so pending-inject dedupe still works within a process.
         return f"im-{msg.channel_name}-{msg.chat_id}-{uuid.uuid4().hex[:12]}"
 
+    def _patch_active_im_run(self, routing_key: str, **fields: Any) -> dict[str, Any]:
+        """Merge fields into ``_active_im_runs[routing_key]`` (preserve unknown keys)."""
+        key = str(routing_key or "").strip()
+        tracked = dict(self._active_im_runs.get(key) or {})
+        tracked.update(fields)
+        if key:
+            self._active_im_runs[key] = tracked
+        return tracked
+
+    @staticmethod
+    def _im_steer_ack_text(*, body: str, has_files: bool) -> str:
+        """Plain-text IM ack when a busy-turn follow-up is accepted as latest steer."""
+        preview = str(body or "").strip().replace("\n", " ")
+        if len(preview) > 40:
+            preview = preview[:40] + "…"
+        if preview:
+            return f"已收到最新消息，正在按此调整：{preview}"
+        if has_files:
+            return "已收到最新附件，正在按此调整"
+        return "已收到最新消息，正在按此调整"
+
+    async def _publish_im_steer_ack(
+        self,
+        msg: InboundMessage,
+        *,
+        thread_id: str,
+        body: str,
+        has_files: bool,
+    ) -> None:
+        """Visible receipt so the user knows the follow-up was accepted as steer."""
+        if self.bus is None:
+            return
+        text = self._im_steer_ack_text(body=body, has_files=has_files)
+        try:
+            await self.bus.publish_outbound(
+                OutboundMessage(
+                    channel_name=msg.channel_name,
+                    chat_id=msg.chat_id,
+                    thread_id=thread_id or "",
+                    text=text,
+                    is_final=True,
+                    thread_ts=msg.thread_ts,
+                    topic_id=msg.topic_id,
+                    metadata={
+                        **self._outbound_metadata_from_inbound(msg),
+                        "im_steer_ack": True,
+                    },
+                    account_id=self._inbound_account_id(msg),
+                )
+            )
+        except Exception:
+            logger.debug(
+                "[Manager] im steer ack publish failed channel=%s chat=%s",
+                msg.channel_name,
+                msg.chat_id,
+                exc_info=True,
+            )
+
+    async def _soft_interrupt_im_run_for_steer(
+        self,
+        *,
+        routing_key: str,
+        thread_id: str,
+    ) -> None:
+        """Stop the in-flight LangGraph run so pending inject can continue ASAP.
+
+        Does **not** set ``cancelled=True``: that path surfaces「已停止生成」and
+        blocks ``_continue_im_pending_injects_if_needed``. Steer uses
+        ``steer_interrupt`` instead.
+        """
+        tid = str(thread_id or "").strip()
+        self._patch_active_im_run(routing_key, steer_interrupt=True)
+        if not tid:
+            return
+        try:
+            client = self._get_client()
+            n = await self._cancel_pending_runs_on_thread(client, tid)
+            if n:
+                logger.info(
+                    "[Manager] soft-cancelled %d run(s) for mid-turn steer thread=%s",
+                    n,
+                    tid,
+                )
+        except Exception:
+            logger.debug(
+                "[Manager] soft-cancel for steer failed thread=%s",
+                tid,
+                exc_info=True,
+            )
+        try:
+            from evoflow.subagents.executor import cancel_background_tasks_for_parent_thread
+
+            bg = cancel_background_tasks_for_parent_thread(tid, reason="im_mid_turn_steer")
+            if bg:
+                logger.info(
+                    "[Manager] cancelled %d subagent(s) for mid-turn steer thread=%s",
+                    len(bg),
+                    tid,
+                )
+        except Exception:
+            logger.debug(
+                "[Manager] cancel subagents for steer failed thread=%s",
+                tid,
+                exc_info=True,
+            )
+
     async def _enqueue_im_mid_turn_inject(self, msg: InboundMessage) -> bool:
         """Steer a busy IM chat via pending_inject (panel ↑ 加塞), no new LangGraph run.
 
         Returns True when the inbound was accepted into the mid-turn queue (caller
         must not start another turn / publish a second final card).
+
+        After enqueue: visible IM ack + soft-cancel the in-flight run so the
+        follow-up is treated as the latest instruction ASAP (continue kick drains
+        the inject), instead of waiting out a long tool round in silence.
         """
         if msg.channel_name not in IM_CHANNEL_NAMES:
             return False
@@ -2771,8 +2877,17 @@ class ChannelManager:
                     text_preview=body[:120],
                     files=len(ctx_files),
                 )
-        # No outbound card: OK reaction already acked on Feishu; model picks this
-        # up on the next before_model (after the current tool round).
+        # Soft-interrupt current run (keep continue-inject path alive), then ack.
+        await self._soft_interrupt_im_run_for_steer(
+            routing_key=routing_key,
+            thread_id=thread_id,
+        )
+        await self._publish_im_steer_ack(
+            msg,
+            thread_id=thread_id,
+            body=body,
+            has_files=bool(ctx_files),
+        )
         return True
 
     async def _handle_message(self, msg: InboundMessage) -> None:
@@ -3020,6 +3135,7 @@ class ChannelManager:
             "thread_id": thread_id,
             "preview": str(prev_tracked.get("preview") or ""),
             "cancelled": bool(prev_tracked.get("cancelled")),
+            "steer_interrupt": bool(prev_tracked.get("steer_interrupt")),
             "session_key": session_key,
             "run_id": channel_run_id,
         }
@@ -3141,10 +3257,12 @@ class ChannelManager:
             cfg, continue_context = _langgraph_merge_configurable_into_context(run_config, continue_context)
 
             prev = self._active_im_runs.get(routing_key) or {}
+            # Clear steer_interrupt: this kick IS the follow-up turn that should reply.
             self._active_im_runs[routing_key] = {
                 "thread_id": tid,
                 "preview": str(prev.get("preview") or ""),
                 "cancelled": bool(prev.get("cancelled")),
+                "steer_interrupt": False,
                 "session_key": sk,
                 "run_id": continue_run_id,
             }
@@ -3402,6 +3520,22 @@ class ChannelManager:
         if send_shortcut_hint:
             response_text = await self._append_im_shortcut_hint(msg, response_text)
 
+        # Mid-turn steer soft-interrupt: skip this turn's final; continue-inject replies.
+        wait_routing_key = self._im_routing_key(msg)
+        wait_tracked = self._active_im_runs.get(wait_routing_key) or {}
+        if (
+            msg.channel_name in IM_CHANNEL_NAMES
+            and wait_tracked.get("steer_interrupt")
+            and not wait_tracked.get("cancelled")
+        ):
+            logger.info(
+                "[Manager] skipping wait-path final (steer): channel=%s thread_id=%s",
+                msg.channel_name,
+                thread_id,
+            )
+            _finalize_channel_transcript_turn(session_key, thread_id)
+            return
+
         outbound = OutboundMessage(
             channel_name=msg.channel_name,
             chat_id=msg.chat_id,
@@ -3452,6 +3586,8 @@ class ChannelManager:
             "thread_id": active_thread_id,
             "preview": str(tracked0.get("preview") or ""),
             "cancelled": bool(tracked0.get("cancelled")),
+            # Preserve mid-turn steer flag across stream marker refresh.
+            "steer_interrupt": bool(tracked0.get("steer_interrupt")),
             "session_key": sk or str(tracked0.get("session_key") or ""),
             "run_id": str(
                 run_context.get("evf_channel_run_id")
@@ -3651,10 +3787,12 @@ class ChannelManager:
                         if isinstance(tracked, dict):
                             tracked["preview"] = latest_text[:800]
                             tracked["thread_id"] = active_thread_id
-                            if tracked.get("cancelled"):
+                            if tracked.get("cancelled") or tracked.get("steer_interrupt"):
                                 logger.info(
-                                    "[Manager] stream stop requested mid-flight: thread_id=%s",
+                                    "[Manager] stream stop requested mid-flight: thread_id=%s cancelled=%s steer=%s",
                                     active_thread_id,
+                                    bool(tracked.get("cancelled")),
+                                    bool(tracked.get("steer_interrupt")),
                                 )
                                 break
                         continue
@@ -3701,10 +3839,12 @@ class ChannelManager:
                     if isinstance(tracked, dict):
                         tracked["preview"] = latest_text[:800]
                         tracked["thread_id"] = active_thread_id
-                        if tracked.get("cancelled"):
+                        if tracked.get("cancelled") or tracked.get("steer_interrupt"):
                             logger.info(
-                                "[Manager] stream stop requested mid-flight: thread_id=%s",
+                                "[Manager] stream stop requested mid-flight: thread_id=%s cancelled=%s steer=%s",
                                 active_thread_id,
+                                bool(tracked.get("cancelled")),
+                                bool(tracked.get("steer_interrupt")),
                             )
                             break
                 break
@@ -3829,6 +3969,9 @@ class ChannelManager:
         # Pop happens in ``_handle_chat`` finally so wait-path / errors also clear busy.
         tracked_end = dict(self._active_im_runs.get(routing_key) or {})
         was_cancelled = bool(tracked_end.get("cancelled"))
+        # Mid-turn steer: soft-interrupted so pending_inject continue can reply.
+        # Do not publish「已停止生成」or the interrupted turn's partial final.
+        steer_interrupt = bool(tracked_end.get("steer_interrupt")) and not was_cancelled
 
         if was_cancelled:
             preview = str(tracked_end.get("preview") or latest_text or "").strip()
@@ -3837,6 +3980,14 @@ class ChannelManager:
                 response_text += f"\n\n（已生成部分）\n{preview[:1500]}"
             attachments = []
             artifacts = []
+        elif steer_interrupt:
+            logger.info(
+                "[Manager] skipping interrupted-turn final (steer): channel=%s thread_id=%s",
+                msg.channel_name,
+                active_thread_id,
+            )
+            _finalize_channel_transcript_turn(sk, active_thread_id)
+            return
         elif stream_error:
             if _is_thread_busy_error(stream_error):
                 response_text = THREAD_BUSY_MESSAGE
@@ -4023,7 +4174,6 @@ class ChannelManager:
             reply = _im_new_session_reply(
                 msg.channel_name,
                 new_thread_id,
-                include_shortcut_hint=not _im_should_omit_shortcut_hint(None, msg),
             )
         elif command == "status":
             thread_id = self._lookup_bound_thread_id(msg)

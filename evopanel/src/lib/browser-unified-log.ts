@@ -91,6 +91,12 @@ export type BrowserTimelinePhase =
   | '窗口贴位'
   | '页面内容就绪'
   | '失败'
+  // 【self-evolution-bot · 2026-12-06 · 第147轮 · 模型:deepseek-v4.1-flash】
+  // 下面两个取值在 HEAD 的调用点里已经在用了（browser-panel-store.ts:139/554），
+  // 但联合类型没收，导致 tsc 常年红两条、把「新红」埋掉。这里只补齐取值域，
+  // 不动 runtime —— 阶段名本来只是日志检索用的自由文本。
+  | '切回浏览器会话'
+  | '后台浏览器'
 
 export function blogTimeline(
   phase: BrowserTimelinePhase,

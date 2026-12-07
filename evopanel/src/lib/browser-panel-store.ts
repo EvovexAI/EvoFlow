@@ -19,6 +19,10 @@ import {
 } from './right-stage/right-stage-session-memory.js'
 import { rightStageStore } from './right-stage/right-stage-store.js'
 import { normalizeRightStageKind } from './right-stage/right-stage-types.js'
+import {
+  getLastActiveBrowserKey,
+  setLastActiveBrowserKey,
+} from './right-stage/browser-stage-switch-tracking.js'
 import type { BrowserStreamFrameMetadata } from './browser-stream-client.js'
 import type { BrowserTabSummary } from './browser-viewport-client.js'
 import { dbgLog, dbgWarn } from './browser-debug-log.js'
@@ -29,6 +33,7 @@ import {
 } from './xiaomi-voice/voice-right-stage-foreground.js'
 
 export { getBridgeOwnerSessionKey, setBridgeOwnerSessionKey } from './browser-bridge-owner.js'
+export { resetBrowserStageSwitchTracking } from './right-stage/browser-stage-switch-tracking.js'
 
 export type BrowserPanelMode = 'evopanel' | 'headed' | 'cdp' | 'headless' | 'embed'
 
@@ -397,8 +402,6 @@ function syncBrowserStageChrome(pageUrl: string, pageTitle: string, pinTabId?: s
  * 切签/新标签时这里不带实测槽位：ensureNativeEmbed 会 managed-only 导航并保持停靠，
  * 由前台 BrowserPanel 的 reportEmbedSlot 再贴回面板区域（避免估算矩形盖住标签条）。
  */
-let lastActiveBrowserKey = ''
-
 function applyStageBrowserSurface(tabId: string, pageUrl: string, pageTitle: string, reason: string) {
   const raw = String(pageUrl || '').trim() || 'about:blank'
   const url = sanitizeBrowserPageUrl(raw, 'about:blank') || 'about:blank'
@@ -448,24 +451,16 @@ function applyStageBrowserSurface(tabId: string, pageUrl: string, pageTitle: str
   })
 }
 
-/**
- * 切会话时清空「上一激活浏览器 tab」跟踪。
- * 否则 A/B 都用 browser:primary 时，key 相同会跳过导航，HWND 仍停在 A 的页面。
- */
-export function resetBrowserStageSwitchTracking() {
-  lastActiveBrowserKey = ''
-}
-
 function onRightStageBrowserChange() {
   const snap = rightStageStore.getSnapshot()
   const key = String(snap.activeKey || '')
   if (!key.startsWith('browser:')) {
-    lastActiveBrowserKey = ''
+    setLastActiveBrowserKey('')
     return
   }
-  if (key === lastActiveBrowserKey) return
-  const prev = lastActiveBrowserKey
-  lastActiveBrowserKey = key
+  if (key === getLastActiveBrowserKey()) return
+  const prev = getLastActiveBrowserKey()
+  setLastActiveBrowserKey(key)
   const tab = snap.tabs.find((t) => `browser:${t.id}` === key)
   if (!tab) return
   const url =
@@ -583,7 +578,7 @@ export function ensureBrowserStage(opts?: {
 
   if (opts?.forceNew) {
     // 新标签：空白页。只建 chrome + park HWND，不 navigate about:blank（会毁上一标签文档）。
-    lastActiveBrowserKey = `browser:${id}`
+    setLastActiveBrowserKey(`browser:${id}`)
     patch({
       pageUrl: '',
       pageTitle: '',
@@ -644,7 +639,7 @@ export function ensureBrowserStage(opts?: {
   // lastActiveBrowserKey is still empty, onRightStageBrowserChange treats this
   // as stage-restore and upsert-navigates — undoing soft-decouple (CDP already
   // owns the page; FE then rebuilds HWND → guest-poll / COM death).
-  lastActiveBrowserKey = `browser:${id}`
+  setLastActiveBrowserKey(`browser:${id}`)
   // 浏览器必须强制撑开：agent soft-decouple 建窗后会 park HWND 等面板量槽位；
   // 若尊重 userCollapsed，侧栏一直收着 → 永远没有 set_bounds present=true，
   // 用户只看到「操作正常但浏览器没打开」（2026-11-08 plugin-control）。

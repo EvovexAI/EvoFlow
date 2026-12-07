@@ -2081,9 +2081,29 @@ pub fn get_profile_info() -> serde_json::Value {
 /// Set the webview page zoom factor (UI zoom feature).
 #[tauri::command]
 pub fn set_webview_zoom(window: tauri::WebviewWindow, scale: f64) -> Result<(), String> {
+    let clamped = scale.clamp(0.5, 2.5);
+    let before = window.inner_size().map(|s| (s.width, s.height)).unwrap_or((0, 0));
     window
-        .set_zoom(scale.clamp(0.5, 2.5))
-        .map_err(|e| e.to_string())
+        .set_zoom(clamped)
+        .map_err(|e| e.to_string())?;
+    // 【self-evolution-bot · 2026-12-06 · 第147轮 · 模型:deepseek-v4.1-flash】
+    // 界面缩放落地后打一条真实物理客户区+DPI。前端 [ui-zoom] 探针报的是 CSS 口径
+    // （innerWidth/dpr），这里报物理口径；两条对齐才能判定内嵌 HWND 该乘 uiZoom
+    // 还是已被 WebView2 自己缩过了（此前只有注释假设，现网零样本）。
+    // inner_size 不必等：WebView2 ZoomFactor 不改变窗口物理尺寸，改的只是 CSS 视口。
+    let after = window.inner_size().map(|s| (s.width, s.height)).unwrap_or((0, 0));
+    let dpi = window.scale_factor().unwrap_or(1.0);
+    super::browser_cdp_server::log_line(&format!(
+        "[browser-embed] set_webview_zoom scale={clamped:.3} \
+         inner_phys=({}x{}) inner_before=({}x{}) dpi={dpi:.3} \
+         css_would_be≈{:.0}",
+        after.0,
+        after.1,
+        before.0,
+        before.1,
+        after.0 as f64 / (dpi * clamped).max(1e-6)
+    ));
+    Ok(())
 }
 
 #[tauri::command]

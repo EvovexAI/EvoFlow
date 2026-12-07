@@ -87,6 +87,10 @@ def test_try_claim_chat_turn_exclusive():
 @pytest.mark.asyncio
 async def test_enqueue_im_mid_turn_inject_queues_pending():
     mgr = _mgr()
+    bus = SimpleNamespace(publish_outbound=AsyncMock())
+    mgr.bus = bus
+    mgr._get_client = lambda: SimpleNamespace()  # type: ignore[method-assign]
+    mgr._cancel_pending_runs_on_thread = AsyncMock(return_value=1)  # type: ignore[method-assign]
     msg = _msg(text="不对，改用 B 方案", message_id="om_steer")
     key = ChannelManager._im_routing_key(msg)
     sk = "proactive:employee-a:chat:feishu:oc_test"
@@ -105,6 +109,15 @@ async def test_enqueue_im_mid_turn_inject_queues_pending():
     assert len(pending) == 1
     assert pending[0]["message_id"] == "om_steer"
     assert "B 方案" in str(pending[0].get("text") or "")
+    tracked = mgr._active_im_runs[key]
+    assert tracked.get("steer_interrupt") is True
+    assert tracked.get("cancelled") is not True
+    mgr._cancel_pending_runs_on_thread.assert_awaited()
+    bus.publish_outbound.assert_awaited()
+    ack = bus.publish_outbound.await_args.args[0]
+    assert "已收到最新消息" in str(ack.text)
+    assert "B 方案" in str(ack.text)
+    assert ack.metadata.get("im_steer_ack") is True
 
 
 @pytest.mark.asyncio
@@ -115,12 +128,22 @@ async def test_enqueue_im_mid_turn_inject_requires_active_run():
     assert await mgr._enqueue_im_mid_turn_inject(msg) is False
 
 
+def test_im_steer_ack_text_truncates_preview():
+    long = "改" * 80
+    text = ChannelManager._im_steer_ack_text(body=long, has_files=False)
+    assert text.startswith("已收到最新消息，正在按此调整：")
+    assert text.endswith("…")
+    assert ChannelManager._im_steer_ack_text(body="", has_files=True) == "已收到最新附件，正在按此调整"
+
+
 @pytest.mark.asyncio
 async def test_handle_message_busy_steers_instead_of_second_turn():
     mgr = _mgr()
     bus = SimpleNamespace(publish_outbound=AsyncMock())
     mgr.bus = bus
     mgr._semaphore = asyncio.Semaphore(8)
+    mgr._get_client = lambda: SimpleNamespace()  # type: ignore[method-assign]
+    mgr._cancel_pending_runs_on_thread = AsyncMock(return_value=1)  # type: ignore[method-assign]
     handled_chat = {"n": 0}
 
     async def fake_chat(msg, extra_context=None):
@@ -166,4 +189,7 @@ async def test_handle_message_busy_steers_instead_of_second_turn():
     pending = list_unconsumed_pending_injects(sk)
     assert len(pending) == 1
     assert pending[0]["message_id"] == "om_b"
-    bus.publish_outbound.assert_not_awaited()
+    bus.publish_outbound.assert_awaited()
+    ack = bus.publish_outbound.await_args.args[0]
+    assert "加塞纠正" in str(ack.text)
+    assert ack.metadata.get("im_steer_ack") is True
