@@ -1717,7 +1717,50 @@ class BrowserEngine:
             )
         return CommandResult(ok=True, state=state)
 
+    async def _ensure_webview_for_read(self, session: _Session, *, reason: str) -> None:
+        """Wake the embed HWND before Runtime.evaluate-based reads.
+
+        Tauri only auto-creates ``browser-embed-*`` on ``Page.navigate`` /
+        reload. Cold/destroyed panels make ``snapshot`` / ``evaluate`` fail
+        with ``webview not ready … Page.navigate first`` — the model then
+        burns a recovery tool round, and that follow-up has been observed to
+        abort mid-flight (empty completed turn). Probe once; on transient
+        not-ready, navigate to ``last_url`` or ``about:blank`` and settle.
+        """
+        tid = session.tid
+        try:
+            await self._read_settle_once(tid)
+            return
+        except Exception as exc:
+            if not self._settle_error_is_transient(exc):
+                raise
+            probe_err = str(exc)
+        boot = str(session.last_url or "").strip()
+        if not boot.startswith(("http://", "https://", "file://")):
+            boot = "about:blank"
+        try:
+            from evoflow.tools.builtins.browser_debug_log import browser_debug_log
+
+            browser_debug_log(
+                "py",
+                f"[browser-ready] auto-wake reason={reason} tid={tid} "
+                f"url={boot[:160]!r} probe={probe_err[:180]!r}",
+            )
+        except Exception:
+            pass
+        logger.info(
+            "browser_engine auto-wake reason=%s tid=%s url=%s",
+            reason,
+            tid,
+            boot[:160],
+        )
+        await _dispatch_run(tid, "Page.navigate", {"url": boot})
+        if boot.startswith(("http://", "https://", "file://")):
+            session.last_url = boot
+        await self._settle(session, tid, 2500)
+
     async def _wv2_snapshot(self, session: _Session, command: dict[str, Any]) -> CommandResult:
+        await self._ensure_webview_for_read(session, reason="snapshot")
         snapshot = await self._take_snapshot(
             session,
             session.tid,
@@ -1935,6 +1978,7 @@ class BrowserEngine:
             await_promise,
             expr.replace("\n", " ")[:180],
         )
+        await self._ensure_webview_for_read(session, reason="evaluate")
         raw = await _dispatch_run(
             session.tid,
             "Runtime.evaluate",

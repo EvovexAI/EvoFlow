@@ -136,6 +136,24 @@ def test_im_steer_ack_text_truncates_preview():
     assert ChannelManager._im_steer_ack_text(body="", has_files=True) == "已收到最新附件，正在按此调整"
 
 
+def test_gateway_drain_clears_pending_so_continue_cannot_refire():
+    """Gateway/LangGraph split memory: drain on Gateway before continue kick."""
+    from evoflow.persistence.pending_inject_repository import (
+        count_unconsumed_pending_injects,
+        drain_pending_injects_into_chat_messages,
+        enqueue_pending_inject,
+    )
+
+    sk = "proactive:employee-a:chat:feishu:oc_drain_test"
+    assert (
+        enqueue_pending_inject(sk, message_id="om_drain", content="知道了") is not None
+    )
+    assert count_unconsumed_pending_injects(sk) == 1
+    # No real chat session — append may fail; consume must still clear the queue.
+    drain_pending_injects_into_chat_messages(sk, "thread-drain", consumed_by_run_id="run-x")
+    assert count_unconsumed_pending_injects(sk) == 0
+
+
 @pytest.mark.asyncio
 async def test_handle_message_busy_steers_instead_of_second_turn():
     mgr = _mgr()

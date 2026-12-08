@@ -2758,7 +2758,11 @@ class ChannelManager:
         try:
             from evoflow.subagents.executor import cancel_background_tasks_for_parent_thread
 
-            bg = cancel_background_tasks_for_parent_thread(tid, reason="im_mid_turn_steer")
+            bg = cancel_background_tasks_for_parent_thread(
+                tid,
+                reason="im_mid_turn_steer",
+                mark_parent=False,
+            )
             if bg:
                 logger.info(
                     "[Manager] cancelled %d subagent(s) for mid-turn steer thread=%s",
@@ -3211,6 +3215,7 @@ class ChannelManager:
         try:
             from evoflow.persistence.pending_inject_repository import (
                 count_unconsumed_pending_injects,
+                drain_pending_injects_into_chat_messages,
                 list_unconsumed_pending_injects,
             )
         except Exception:
@@ -3243,6 +3248,19 @@ class ChannelManager:
                 message_id,
             )
             continue_run_id = str(uuid.uuid4())
+            # Gateway/LangGraph are separate processes — drain here so the queue
+            # cannot keep max_continues re-firing the same steer.
+            try:
+                drain_pending_injects_into_chat_messages(
+                    sk,
+                    tid,
+                    consumed_by_run_id=continue_run_id,
+                )
+            except Exception:
+                logger.exception(
+                    "[Manager] gateway drain pending inject failed session_key=%s",
+                    sk,
+                )
             continue_context = dict(run_context or {})
             with contextlib.suppress(Exception):
                 from evoflow.session_execution.lifecycle import start_session_turn
@@ -3267,7 +3285,7 @@ class ChannelManager:
                 "run_id": continue_run_id,
             }
 
-            # Synthetic inbound for kick — transcript comes from pending_inject drain.
+            # Synthetic inbound for kick — transcript already drained above.
             from dataclasses import replace as _dc_replace
 
             continue_msg = _dc_replace(msg, text=steer_text, files=[])

@@ -20,7 +20,6 @@ import {
 import type { ChatAttachment } from '../../chat-types.js'
 import { ChatComposer } from '../../components/ChatComposer.js'
 import { PluginQuickPanel } from '../../components/PluginQuickPanel.js'
-import { SkillPickerModal } from '../../components/SkillPickerModal.js'
 import { mintEmployeeChatEpisodeId } from '../../components/EmployeeTalkModeBar.js'
 import { useComposerSkillPluginSelection } from '../../hooks/useComposerSkillPluginSelection.js'
 import {
@@ -298,13 +297,14 @@ export function V4EmployeeProcessPane(props: V4EmployeeProcessPaneProps) {
     selectedPlugins,
     setSelectedPlugins,
     persistSelectedPlugins,
-    bottomSkillOpen,
-    setBottomSkillOpen,
     skillList,
     skillListLoading,
     selectedSkills,
     setSelectedSkills,
     persistSelectedSkills,
+    selectedMcps,
+    setSelectedMcps,
+    persistSelectedMcps,
   } = plugins
 
   // 「+」面板锚定加号按钮上方（与主聊 / 小V 同款）
@@ -319,8 +319,12 @@ export function V4EmployeeProcessPane(props: V4EmployeeProcessPaneProps) {
       const r = btn.getBoundingClientRect()
       const gap = 10
       const sidePad = 10
-      const width = 420
-      const left = Math.max(sidePad, Math.min(r.left, window.innerWidth - sidePad - width))
+      const width = 300
+      const flyoutBudget = 290
+      const left = Math.max(
+        sidePad,
+        Math.min(r.left, window.innerWidth - sidePad - width - flyoutBudget),
+      )
       const bottom = Math.max(sidePad, window.innerHeight - r.top + gap)
       const maxH = Math.max(160, Math.min(window.innerHeight * 0.62, r.top - gap - sidePad))
       setPluginPanelStyle({
@@ -1531,9 +1535,36 @@ export function V4EmployeeProcessPane(props: V4EmployeeProcessPaneProps) {
           setBottomPluginPanelOpen(false)
           pickFilesRef.current?.()
         }}
-        onOpenSkillPicker={() => {
-          setBottomPluginPanelOpen(false)
-          setBottomSkillOpen(true)
+        skills={skillList}
+        skillsLoading={skillListLoading}
+        selectedSkills={selectedSkills}
+        onToggleSkill={(sk) => {
+          setSelectedSkills((prev) => {
+            const exists = prev.some((s) => s.name === sk.name)
+            const next = exists
+              ? prev.filter((s) => s.name !== sk.name)
+              : [
+                  ...prev,
+                  {
+                    name: sk.name,
+                    label: sk.label || sk.name,
+                    icon: sk.icon || '🧩',
+                  },
+                ]
+            void persistSelectedSkills(String(pluginSessionKey || ''), next)
+            return next
+          })
+        }}
+        selectedMcps={selectedMcps}
+        onToggleMcp={(item) => {
+          setSelectedMcps((prev) => {
+            const exists = prev.some((m) => m.id === item.id)
+            const next = exists
+              ? prev.filter((m) => m.id !== item.id)
+              : [...prev, { id: item.id, label: item.label || item.id }]
+            void persistSelectedMcps(String(pluginSessionKey || ''), next)
+            return next
+          })
         }}
         onOpenGoal={() => {
           setBottomPluginPanelOpen(false)
@@ -1549,19 +1580,6 @@ export function V4EmployeeProcessPane(props: V4EmployeeProcessPaneProps) {
         onPickEmployee={() => {
           setBottomPluginPanelOpen(false)
           toast('当前已是员工对话标签', 'info')
-        }}
-      />
-
-      <SkillPickerModal
-        open={bottomSkillOpen}
-        onClose={() => setBottomSkillOpen(false)}
-        skills={skillList}
-        loading={skillListLoading}
-        selected={selectedSkills}
-        onConfirm={(next) => {
-          setSelectedSkills(next)
-          void persistSelectedSkills(String(pluginSessionKey || ''), next)
-          setBottomSkillOpen(false)
         }}
       />
     </div>

@@ -154,11 +154,15 @@ def cancel_background_tasks_for_parent_thread(
     *,
     cancelled_by: str = "user",
     reason: str = "parent_session_stopped",
+    mark_parent: bool = True,
 ) -> list[str]:
     """Mark in-flight subagents spawned by a lead thread as cancelled.
 
     Used when the main chat stops: LangGraph cancel alone does not stop
     thread-pool subagents; they only exit after ``is_task_cancelled(task_id)``.
+
+    ``mark_parent=False`` for IM mid-turn steer: cancel children only, do not
+    flag the lead ``thread_id`` cancelled (that would poison the follow-up continue).
     """
     from evoflow.cancellation import mark_task_cancelled
 
@@ -167,7 +171,8 @@ def cancel_background_tasks_for_parent_thread(
         return []
 
     # Belt-and-suspenders: children also poll parent thread cancel flag.
-    mark_task_cancelled(parent, cancelled_by, reason)
+    if mark_parent:
+        mark_task_cancelled(parent, cancelled_by, reason)
 
     cancelled_ids: list[str] = []
     with _background_tasks_lock:

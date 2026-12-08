@@ -694,6 +694,126 @@ def test_navigate_timeout_mentions_webview_not_ready(monkeypatch, engine):
     assert "baidu.com" in result["state"]["url"]
 
 
+def test_snapshot_auto_wakes_webview_and_restores_last_url(monkeypatch, engine):
+    """domSnapshot on a cold/destroyed embed must Page.navigate last_url, not fail first miss."""
+    import evoflow.tools.builtins.browser_engine as engine_mod
+
+    session = engine._get_session("pytest-tid")
+    session.last_url = "https://www.douyin.com/user/MS4wLjABAAAA"
+
+    class ColdThenReadyBridge:
+        def __init__(self) -> None:
+            self.navs: list[str] = []
+            self.ready = False
+
+        async def __call__(self, tid, method, params=None):
+            params = params or {}
+            if method == "Page.navigate":
+                self.navs.append(str(params.get("url") or ""))
+                self.ready = True
+                return {"frameId": "fake"}
+            if method == "Runtime.evaluate":
+                if not self.ready:
+                    raise RuntimeError(
+                        "embedded webview not ready for Runtime.evaluate "
+                        "(label=browser-embed-primary); Page.navigate first"
+                    )
+                expr = str(params.get("expression") or "")
+                if "roleOf" in expr and "interactiveElements" in expr:
+                    return {
+                        "result": {
+                            "value": {
+                                "url": session.last_url,
+                                "title": "银泰AI实战",
+                                "elements": [],
+                                "truncated": False,
+                                "dom": [
+                                    {
+                                        "tag": "h1",
+                                        "depth": 1,
+                                        "inViewport": True,
+                                        "text": "银泰AI实战",
+                                    }
+                                ],
+                                "domTruncated": False,
+                            }
+                        }
+                    }
+                return {
+                    "result": {
+                        "value": {
+                            "ready": "complete",
+                            "url": session.last_url,
+                            "title": "银泰AI实战",
+                            "sx": 0,
+                            "sy": 0,
+                            "vw": 1280,
+                            "vh": 720,
+                            "hl": 1,
+                            "canBack": False,
+                            "canForward": False,
+                        }
+                    }
+                }
+            return {}
+
+    bridge = ColdThenReadyBridge()
+    monkeypatch.setattr(engine_mod, "_dispatch_run", bridge)
+    result = _execute(engine, {"method": "snapshot"})
+    assert result["ok"] is True, result
+    assert bridge.navs == [session.last_url]
+    assert "douyin.com" in (result.get("snapshot") or {}).get("url", "")
+
+
+def test_evaluate_auto_wakes_webview_when_not_ready(monkeypatch, engine):
+    import evoflow.tools.builtins.browser_engine as engine_mod
+
+    class ColdThenReadyBridge:
+        def __init__(self) -> None:
+            self.navs = 0
+            self.ready = False
+
+        async def __call__(self, tid, method, params=None):
+            params = params or {}
+            if method == "Page.navigate":
+                self.navs += 1
+                self.ready = True
+                return {"frameId": "fake"}
+            if method == "Runtime.evaluate":
+                expr = str(params.get("expression") or "")
+                if not self.ready:
+                    raise RuntimeError(
+                        "embedded webview not ready for Runtime.evaluate "
+                        "(label=browser-embed-primary); Page.navigate first"
+                    )
+                if "location.href" in expr or "document.readyState" in expr:
+                    return {
+                        "result": {
+                            "value": {
+                                "ready": "complete",
+                                "url": "about:blank",
+                                "title": "",
+                                "sx": 0,
+                                "sy": 0,
+                                "vw": 1280,
+                                "vh": 720,
+                                "hl": 1,
+                                "canBack": False,
+                                "canForward": False,
+                            }
+                        }
+                    }
+                return {"result": {"value": 42}}
+            return {}
+
+    bridge = ColdThenReadyBridge()
+    monkeypatch.setattr(engine_mod, "_dispatch_run", bridge)
+    result = _execute(engine, {"method": "evaluate", "expression": "1+41"})
+    assert result["ok"] is True, result
+    assert result["value"] == 42
+    assert bridge.navs == 1
+
+
 def test_back_surfaces_timeout_when_readyState_never_completes(monkeypatch, engine):
     """back navigation stuck → explicit TIMEOUT (regression for the same silent-ok bug)."""
     import evoflow.tools.builtins.browser_engine as engine_mod

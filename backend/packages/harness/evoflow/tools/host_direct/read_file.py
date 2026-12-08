@@ -263,7 +263,7 @@ def _resolve_read_target(path: str, *, runtime: ToolRuntime) -> Path | str:
         # 往上找是安全的：read 本就是 IDE-like、docstring 明写 without workspace
         # confinement，不引入新的越权面。命中就当场说清是用哪条路径读到的。
         if not _is_absolute_path(expanded, expanded):
-            up = _resolve_upward_fallback(target)
+            up = _resolve_upward_fallback(target, expanded)
             if up is not None:
                 return up
         detail = f"Error: File not found: {path}（实际查找的绝对路径：{tried}）"
@@ -301,7 +301,7 @@ def _resolve_read_target(path: str, *, runtime: ToolRuntime) -> Path | str:
     return target
 
 
-def _resolve_upward_fallback(target: Path) -> Path | None:
+def _resolve_upward_fallback(target: Path, raw_rel: str = "") -> Path | None:
     """【self-evolution-bot · 2026-11-19 · 第67轮 · 模型:deepseek-v4.1-flash-1017】
 
     相对路径拼出的 ``target`` 不存在时，沿父目录向上找**真实存在的同名文件**。
@@ -350,6 +350,31 @@ def _resolve_upward_fallback(target: Path) -> Path | None:
                 continue
             if (cur / rel).is_file():
                 return (cur / rel).resolve()
+
+        # ③ 【self-evolution-bot · 2026-12-07 · 第147轮 · 模型:deepseek-v4.1-flash】
+        # 「少一段前缀」形态：cwd 是 backend/，而 agent 写的是**仓库相对**路径
+        # （`evopanel/src/...`），拼出来是 `backend/evopanel/src/...`，
+        # 文件真在 `D:/dev/github/EvoFlow/evopanel/src/...`。
+        # ①② 都修不掉这一型：①只合并**相邻重复段**（这里没有重复段）；
+        # ②沿祖先目录用 `orig.relative_to(cur)` 重试时，rel 里仍带着多余的
+        # `backend` 前缀，所以永远不命中。
+        #
+        # 现网取证（12-05~12-07 obs，这一型共 6 次）：`evopanel/src/lib/right-stage/
+        # right-stage-store.ts`、`.../pending-send-gate.ts`、`.../collab-chat-complete-notify.js`、
+        # `.../ResponsiveBrowserViewport.tsx` —— 文件逐个核对都在仓库根下真实存在，
+        # 报错却说「已向上查找同名文件，未命中」。
+        #
+        # 语义最保守：只用调用方**自己写的那段相对路径**去祖先目录试，
+        # 不做 basename 模糊匹配，命中必须是 is_file() 的真实文件。
+        rel_raw = str(raw_rel or "").replace("\\", "/").strip("/")
+        if rel_raw:
+            cur2 = orig.parent
+            for _ in range(12):
+                if (cur2 / rel_raw).is_file():
+                    return (cur2 / rel_raw).resolve()
+                if cur2 == cur2.parent:
+                    break
+                cur2 = cur2.parent
     except (OSError, ValueError):
         return None
     return None

@@ -53,6 +53,9 @@ export function runShellWindowListenersEffect(ctx: RunShellWindowListenersEffect
       } catch {
         /* ignore */
       }
+      void import('../../../lib/tauri-titlebar.js').then((m) =>
+        m.refreshTauriMainChromeVisibility?.(),
+      )
       try {
         const pending = sessionStorage.getItem('evopanel_pending_shell_session')
         const pendingTaskId = sessionStorage.getItem('evopanel_pending_shell_task_id')

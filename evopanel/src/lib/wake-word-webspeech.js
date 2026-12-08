@@ -13,36 +13,22 @@ const DEAF_HEARTBEAT_MS = 12000
 /** ASR 听写落盘节流（同文案） */
 const HEAR_LOG_MIN_MS = 700
 
-/** Phrases that open continuous voice (normalized, no punctuation). */
+/**
+ * 唤醒口令固定「小V小V」（成对）。
+ * 下面是 ASR 常见听写变体；不认单喊「小V / 嘿小V」。
+ */
 const WAKE_PHRASES = [
   '小V小V',
   '小v小v',
   '小维小维', // spoken “V” ≈ 维
   '小微小微',
-  '小薇小薇', // 口语常写成「小薇」
+  '小薇小薇',
   '小委小委',
   '小威小威',
-  '嘿小V',
-  '嗨小V',
-  '你好小V',
-  '你好小v',
-  // Chrome ASR often hears 「小V」 as 蜜/米 — still treat as wake (product name is 小V)
+  // Chrome ASR often hears 「小V」 as 蜜/米
   '小蜜小蜜',
   '小米小米',
 ]
-
-/** 单喊一次也算唤醒（用户常只说「小薇」；成对短语仍优先） */
-const WAKE_PHRASES_ONCE = new Set([
-  '小v',
-  '小薇',
-  '小维',
-  '小微',
-  '小委',
-  '小威',
-  '小蜜',
-  '小飞', // 偶发谐音
-  // 不加「小米」：太容易误触
-])
 
 /** @type {SpeechRecognition | null} */
 let recognition = null
@@ -109,17 +95,8 @@ function matchWakePhrase(text) {
   for (const phrase of WAKE_PHRASES) {
     if (n.includes(normalizeZh(phrase))) return WAKE_WORD_LABEL
   }
-  // 「小V」×2 with Latin/Chinese V variants, even if ASR inserts odd chars
+  // 「小V」×2（含拉丁/中文谐音），中间可夹少量杂字
   if (/小[vV维微薇委威蜜米飞]小[vV维微薇委威蜜米飞]/.test(n)) return WAKE_WORD_LABEL
-  // 整句就是单次唤醒词（或末尾是）：「小薇」「嘿，小V」
-  if (WAKE_PHRASES_ONCE.has(n)) return WAKE_WORD_LABEL
-  for (const once of WAKE_PHRASES_ONCE) {
-    if (n.endsWith(once) && n.length <= once.length + 4) return WAKE_WORD_LABEL
-  }
-  // 短句里出现一次「小V」变体也算唤醒（「小薇。」「嘿小薇」「叫一下小微」）
-  // 长度上限避免闲聊长句误触；「查。」一类单字仍不命中
-  if (n.length <= 10 && /小[vV维微薇委威蜜米飞]/.test(n)) return WAKE_WORD_LABEL
-  // ASR 常把「小V小V」听成夹杂字：「小薇啊小薇」「那个小微小微」
   if (/小[vV维微薇委威蜜米飞].{0,3}小[vV维微薇委威蜜米飞]/.test(n) && n.length <= 16) {
     return WAKE_WORD_LABEL
   }

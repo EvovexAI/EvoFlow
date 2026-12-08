@@ -43,6 +43,8 @@ class Paths:
         1. Constructor argument `base_dir`
         2. EVOFLOW_HOME environment variable  <-- Use this for development (.evoflow-dev)
            Desktop sets this to ``…/profiles/<id>`` so panel settings land there.
+           If env points at the **shared** install root (``~/.evoflow`` with a
+           ``profiles/`` tree), normalize to the active profile — same as unset.
         3. When EVOFLOW_HOME unset: ``$HOME/.evoflow/profiles/<active>`` if that
            desktop profile layout exists (same DB as the installed panel / CLI parity)
         4. Local dev fallback: cwd/.evoflow  (when cwd is the backend/ dir)
@@ -111,9 +113,15 @@ class Paths:
         if env_home:
             from evoflow.config.data_paths import normalize_evoflow_base_dir
 
+            # normalize also prefers profiles/<active> when env points at the
+            # shared install root (User EVOFLOW_HOME=~/.evoflow vs panel profile).
             result = normalize_evoflow_base_dir(Path(env_home))
             if debug:
-                logger.info("[EVOFLOW_DEBUG] Using EVOFLOW_HOME path: %s", result)
+                logger.info(
+                    "[EVOFLOW_DEBUG] Using EVOFLOW_HOME path (normalized): env=%s → %s",
+                    env_home,
+                    result,
+                )
             self._resolved_base_dir = result
             return result
 

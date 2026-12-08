@@ -37,22 +37,47 @@ pub struct EmbedBridge {
     queues: Mutex<HashMap<String, VecDeque<EmbedEvalJob>>>,
     /// Last navigated URL per label (getters hang on child embeds).
     last_urls: Mutex<HashMap<String, String>>,
+    /// 【self-evolution-bot · 2026-12-07 · 第147轮 · 模型:deepseek-v4.1-flash】
+    /// 用户最近一次「明确要求打开」的目标（注意：与 last_urls 不同，这里记的是
+    /// 意图，不是已完成的导航）。缓存与意图分开的原因见 note_intent 注释。
+    intents: Mutex<HashMap<String, String>>,
     next_id: AtomicU64,
 }
 
 impl EmbedBridge {
+    /// 记录「用户/agent 这次要打开的 URL」。
+    ///
+    /// 为什么不能只靠 [`note_url`]：那是**导航完成后**才写的。面板打开一次浏览器
+    /// 会连发两个 upsert（第一个带真实 URL、第二个是面板挂载的 place_only
+    /// about:blank）。第二个走 `place_only restore` 时，第一个还没导航完，
+    /// 于是 restore 拿到的是**上一轮残留页**，把刚创建好的窗口导到旧页面，
+    /// 用户点的新链接再也没人导航过去 —— 现网 2026-12-07 15:30 就这么白掉一次：
+    /// `upsert url=smartsheet` → 140ms 后 `place_only` → restore 到旧的
+    /// `rmc-nocaptcha` 验证码页。意图单独存一份，restore 才有正确答案。
+    pub fn note_intent(&self, webview_label: &str, url: &str) {
+        let url = url.trim();
+        if url.is_empty() || is_boot_placeholder_url(url) {
+            return;
+        }
+        if let Ok(mut m) = self.intents.lock() {
+            m.insert(webview_label.to_string(), url.to_string());
+        }
+    }
+
+    /// 用户最近一次要求打开的 URL（未完成的也算）。用于 place_only restore 择优。
+    pub fn cached_intent(&self, webview_label: &str) -> Option<String> {
+        self.intents
+            .lock()
+            .ok()
+            .and_then(|m| m.get(webview_label).cloned())
+    }
     pub fn note_url(&self, webview_label: &str, url: &str) {
         let url = url.trim();
         if url.is_empty() {
             return;
         }
         // Ignore boot placeholders so recreate cannot wipe a real agent URL.
-        if url.starts_with("about:")
-            || url.starts_with("data:text/html")
-            || url.contains("/browser-embed/blank")
-            || url.contains("://example.com")
-            || url.contains("://example.org")
-        {
+        if is_boot_placeholder_url(url) {
             return;
         }
         if let Ok(mut m) = self.last_urls.lock() {
@@ -140,6 +165,21 @@ impl EmbedBridge {
         };
         tx.send(result).is_ok()
     }
+}
+
+/// 与 `browser_embed::is_embed_boot_placeholder` 同一口径的本地判定。
+///
+/// 为什么在这里再写一份：bridge 模块被 embed 模块依赖，反向引用会成环；
+/// 而两处判定必须**逐字一致**（`last_urls` 和 `intents` 都靠它过滤占位页），
+/// 否则会出现「缓存放行了、意图拦掉了」这种双标，正是本轮 15:30 白屏的同类坑。
+fn is_boot_placeholder_url(url: &str) -> bool {
+    let u = url.trim();
+    u.is_empty()
+        || u.starts_with("about:")
+        || u.starts_with("data:text/html")
+        || u.contains("/browser-embed/blank")
+        || u.contains("://example.com")
+        || u.contains("://example.org")
 }
 
 /// Init script: poll loopback CDP HTTP for evaluate jobs (no Tauri IPC).

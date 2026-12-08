@@ -16943,7 +16943,323 @@ html[data-theme='dark'] .memory-agent-dropdown-panel {
   font-weight: 600;
 }
 
-/* ========== ?????? ========== */
+/* ========== 已安装技能：分组卡片网格 + 详情页 ========== */
+.ec-skills-page #skills-installed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-bottom: 12px;
+}
+
+.skills-install-group-title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary, #64748b);
+  letter-spacing: 0.01em;
+}
+
+.skills-install-group-count {
+  font-weight: 500;
+  color: var(--text-tertiary, #94a3b8);
+}
+
+.skills-install-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.skills-install-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-light, rgba(128, 128, 128, 0.14));
+  border-radius: 12px;
+  background: var(--bg-card, #fff);
+  cursor: pointer;
+  transition: border-color var(--dur-base), box-shadow var(--dur-base), background var(--dur-fast);
+}
+
+.skills-install-card:hover {
+  border-color: color-mix(in srgb, var(--accent, #6366f1) 22%, transparent);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--text-primary, #0f172a) 6%, transparent);
+}
+
+.skills-install-card:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent, #6366f1) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.skills-install-card-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--skill-avatar, #7c5cff);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.skills-install-card-main {
+  min-width: 0;
+}
+
+.skills-install-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.skills-install-card-name {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text-primary, #0f172a);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skills-install-card-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: #6d5ef5;
+  background: color-mix(in srgb, #6d5ef5 12%, transparent);
+}
+
+.skills-install-card-desc {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary, #64748b);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skills-install-card-toggle {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.skills-install-card-toggle .skill-toggle-switch {
+  width: 36px;
+  height: 20px;
+}
+
+.skills-installed-detail {
+  padding: 4px 2px 24px;
+}
+
+.skills-detail-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.skills-detail-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  padding: 4px 2px;
+  font-size: 13px;
+  color: var(--text-secondary, #64748b);
+  cursor: pointer;
+}
+
+.skills-detail-back:hover {
+  color: var(--text-primary, #0f172a);
+}
+
+.skills-detail-back span:first-child {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.skills-detail-top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.skills-detail-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-light, rgba(128, 128, 128, 0.18));
+  font-size: 12px;
+  color: var(--text-secondary, #64748b);
+  background: var(--bg-card, #fff);
+}
+
+.skills-detail-more-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border-light, rgba(128, 128, 128, 0.14));
+  border-radius: 8px;
+  background: var(--bg-card, #fff);
+  color: var(--text-secondary, #64748b);
+  cursor: pointer;
+}
+
+.skills-detail-more-btn:hover {
+  color: var(--error, #e53935);
+  background: rgba(229, 57, 53, 0.06);
+}
+
+.skills-detail-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.skills-detail-hero-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  font-size: 20px;
+}
+
+.skills-detail-hero-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.skills-detail-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary, #0f172a);
+}
+
+.skills-detail-source {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--text-secondary, #64748b);
+}
+
+.skills-detail-source-label {
+  margin-right: 6px;
+  color: var(--text-tertiary, #94a3b8);
+}
+
+.skills-detail-lead {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-secondary, #64748b);
+}
+
+.skills-detail-section {
+  margin-top: 22px;
+}
+
+.skills-detail-section-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text-primary, #0f172a);
+}
+
+.skills-detail-section-hint {
+  margin: 6px 0 12px;
+  font-size: 12.5px;
+  color: var(--text-tertiary, #94a3b8);
+}
+
+.skills-detail-content-card {
+  padding: 14px 16px;
+  border: 1px solid var(--border-light, rgba(128, 128, 128, 0.14));
+  border-radius: 12px;
+  background: var(--bg-card, #fff);
+}
+
+.skills-detail-content-name {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text-primary, #0f172a);
+}
+
+.skills-detail-content-desc {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-secondary, #64748b);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.skills-detail-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-light, rgba(128, 128, 128, 0.14));
+  border-radius: 12px;
+  background: var(--bg-card, #fff);
+}
+
+.skills-detail-meta-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-primary, #0f172a);
+  word-break: break-word;
+}
+
+.skills-detail-meta-label {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--text-tertiary, #94a3b8);
+}
+
+.skills-detail-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--text-secondary, #64748b);
+}
+
+@media (max-width: 720px) {
+  .skills-install-grid {
+    grid-template-columns: 1fr;
+  }
+  .skills-detail-meta-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ========== skill tags ========== */
 .skill-card-tags {
   display: flex;
   flex-wrap: wrap;

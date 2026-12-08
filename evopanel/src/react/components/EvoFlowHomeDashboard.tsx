@@ -346,6 +346,7 @@ export function EvoFlowHomeDashboard({ onPrompt, workspaceLabel = '', workspaceP
   const [pluginList, setPluginList] = useState<PluginPickerItem[]>([])
   const [pluginListLoading, setPluginListLoading] = useState(false)
   const [selectedPlugins, setSelectedPlugins] = useState<PluginSelection[]>([])
+  const [selectedMcps, setSelectedMcps] = useState<Array<{ id: string; label: string }>>([])
   /** 已选插件 pills：仅在刚选择时展示，发送后隐藏（选择仍随任务注入） */
   const [pluginComposerPillsVisible, setPluginComposerPillsVisible] = useState(false)
   const [voiceReplyEnabled, setVoiceReplyEnabled] = useState(() => getVoiceReplyEnabled())
@@ -607,8 +608,9 @@ export function EvoFlowHomeDashboard({ onPrompt, workspaceLabel = '', workspaceP
       const r = btn.getBoundingClientRect()
       const gap = 10
       const sidePad = 10
-      const width = 560
-      const left = Math.max(sidePad, Math.min(r.left, window.innerWidth - sidePad - (width + 60)))
+      const width = 300
+      const flyoutBudget = 290
+      const left = Math.max(sidePad, Math.min(r.left, window.innerWidth - sidePad - (width + flyoutBudget)))
       const spaceBelow = window.innerHeight - r.bottom - gap - sidePad
       if (spaceBelow >= 260) {
         setPluginPanelStyle({
@@ -2168,7 +2170,37 @@ export function EvoFlowHomeDashboard({ onPrompt, workspaceLabel = '', workspaceP
         onToggle={toggleHomePlugin}
         onPickDocs={pickHomeAttachments}
         onPickImages={pickHomeImages}
-        onOpenSkillPicker={() => setSkillOpen(true)}
+        skills={skills}
+        skillsLoading={skillsLoading}
+        selectedSkills={selectedSkills}
+        onToggleSkill={(sk) => {
+          setSelectedSkills((prev) => {
+            const exists = prev.some((s) => s.name === sk.name)
+            const next = exists
+              ? prev.filter((s) => s.name !== sk.name)
+              : [...prev, { name: sk.name, label: sk.label || sk.name, icon: sk.icon || '🧩' }]
+            setChips((chipsPrev) => {
+              const rest = chipsPrev.filter((c) => !c.id.startsWith('skill-'))
+              return [
+                ...rest,
+                ...next.map((s) => ({
+                  id: `skill-${s.name}`,
+                  label: s.label || s.name,
+                })),
+              ]
+            })
+            return next
+          })
+        }}
+        selectedMcps={selectedMcps}
+        onToggleMcp={(item) => {
+          setSelectedMcps((prev) => {
+            const exists = prev.some((m) => m.id === item.id)
+            return exists
+              ? prev.filter((m) => m.id !== item.id)
+              : [...prev, { id: item.id, label: item.label || item.id }]
+          })
+        }}
         onOpenGoal={openGoalPanel}
         onOpenLegacyMenu={() => setPluginPanelOpen(false)}
         onInsertText={(text) => setDraft((d) => `${d}${text}`)}

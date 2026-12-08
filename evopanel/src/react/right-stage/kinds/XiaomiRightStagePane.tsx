@@ -15,7 +15,6 @@ import {
 import { XiaomiChatThread } from '../../components/XiaomiChatThread.js'
 import { ChatComposer } from '../../components/ChatComposer.js'
 import { PluginQuickPanel } from '../../components/PluginQuickPanel.js'
-import { SkillPickerModal } from '../../components/SkillPickerModal.js'
 import { useComposerSkillPluginSelection } from '../../hooks/useComposerSkillPluginSelection.js'
 import type { ChatAttachment } from '../../chat-types.js'
 import {
@@ -70,13 +69,14 @@ export function XiaomiRightStagePane() {
     selectedPlugins,
     setSelectedPlugins,
     persistSelectedPlugins,
-    bottomSkillOpen,
-    setBottomSkillOpen,
     skillList,
     skillListLoading,
     selectedSkills,
     setSelectedSkills,
     persistSelectedSkills,
+    selectedMcps,
+    setSelectedMcps,
+    persistSelectedMcps,
   } = plugins
 
   useEffect(() => {
@@ -129,8 +129,12 @@ export function XiaomiRightStagePane() {
       const r = btn.getBoundingClientRect()
       const gap = 10
       const sidePad = 10
-      const width = 420
-      const left = Math.max(sidePad, Math.min(r.left, window.innerWidth - sidePad - width))
+      const width = 300
+      const flyoutBudget = 290
+      const left = Math.max(
+        sidePad,
+        Math.min(r.left, window.innerWidth - sidePad - width - flyoutBudget),
+      )
       const bottom = Math.max(sidePad, window.innerHeight - r.top + gap)
       const maxH = Math.max(160, Math.min(window.innerHeight * 0.62, r.top - gap - sidePad))
       setPluginPanelStyle({
@@ -503,9 +507,36 @@ export function XiaomiRightStagePane() {
           setBottomPluginPanelOpen(false)
           pickFilesRef.current?.()
         }}
-        onOpenSkillPicker={() => {
-          setBottomPluginPanelOpen(false)
-          setBottomSkillOpen(true)
+        skills={skillList}
+        skillsLoading={skillListLoading}
+        selectedSkills={selectedSkills}
+        onToggleSkill={(sk) => {
+          setSelectedSkills((prev) => {
+            const exists = prev.some((s) => s.name === sk.name)
+            const next = exists
+              ? prev.filter((s) => s.name !== sk.name)
+              : [
+                  ...prev,
+                  {
+                    name: sk.name,
+                    label: sk.label || sk.name,
+                    icon: sk.icon || '🧩',
+                  },
+                ]
+            void persistSelectedSkills(String(sessionKey || ''), next)
+            return next
+          })
+        }}
+        selectedMcps={selectedMcps}
+        onToggleMcp={(item) => {
+          setSelectedMcps((prev) => {
+            const exists = prev.some((m) => m.id === item.id)
+            const next = exists
+              ? prev.filter((m) => m.id !== item.id)
+              : [...prev, { id: item.id, label: item.label || item.id }]
+            void persistSelectedMcps(String(sessionKey || ''), next)
+            return next
+          })
         }}
         onOpenGoal={() => {
           setBottomPluginPanelOpen(false)
@@ -525,19 +556,6 @@ export function XiaomiRightStagePane() {
           setBottomPluginPanelOpen(false)
           navigate('/proactive')
           toast('其他 Agent 请在智能体员工里对话', 'info')
-        }}
-      />
-
-      <SkillPickerModal
-        open={bottomSkillOpen}
-        onClose={() => setBottomSkillOpen(false)}
-        skills={skillList}
-        loading={skillListLoading}
-        selected={selectedSkills}
-        onConfirm={(next) => {
-          setSelectedSkills(next)
-          void persistSelectedSkills(String(sessionKey || ''), next)
-          setBottomSkillOpen(false)
         }}
       />
     </div>

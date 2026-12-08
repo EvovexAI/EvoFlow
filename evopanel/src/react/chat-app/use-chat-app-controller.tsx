@@ -3208,6 +3208,9 @@ export function useChatAppController() {
     persistSelectedPlugins,
     removeSelectedPlugin,
     addSelectedPlugin,
+    selectedMcps,
+    setSelectedMcps,
+    persistSelectedMcps,
   } = useComposerSkillPluginSelection({ selectedSessionKey })
 
   const workspaceMention = useMemo(
@@ -7035,6 +7038,7 @@ export function useChatAppController() {
     pendingSteers,
     PERMISSION_PRESETS,
     persistSelectedPlugins,
+    persistSelectedMcps,
     persistSelectedSkills,
     pickPermissionPreset,
     planDockApiView,
@@ -7066,6 +7070,8 @@ export function useChatAppController() {
     rows,
     runningSessionMap,
     selectedPlugins,
+    selectedMcps,
+    setSelectedMcps,
     selectedResumeAttach,
     selectedResumeStreamHold,
     selectedSessionKey,

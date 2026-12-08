@@ -62,7 +62,13 @@ export function runPluginPanelPortalLayoutEffect(
     const r = btn.getBoundingClientRect()
     const gap = 10
     const sidePad = 10
-    const left = Math.max(sidePad, Math.min(r.left, window.innerWidth - sidePad - 620))
+    // 主面板约 300 + 技能飞出约 280 + 间隙；给右侧留出飞出空间
+    const panelW = 300
+    const flyoutBudget = 290
+    const left = Math.max(
+      sidePad,
+      Math.min(r.left, window.innerWidth - sidePad - panelW - flyoutBudget),
+    )
     const bottom = Math.max(sidePad, window.innerHeight - r.top + gap)
     const maxH = Math.max(160, Math.min(window.innerHeight * 0.62, r.top - gap - sidePad))
     ctx.setPluginPanelStyle({

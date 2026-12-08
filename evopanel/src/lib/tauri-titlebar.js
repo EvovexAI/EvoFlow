@@ -21,12 +21,27 @@ function routePath() {
   return hash.split('?')[0]
 }
 
-function isChatRoute() {
-  return routePath() === '/chat'
+function normalizeRoutePath(path) {
+  const p = String(path || '').split('?')[0] || ''
+  return p.length > 1 && p.endsWith('/') ? p.slice(0, -1) : p
 }
 
-// keep helper for potential callers
-void isChatRoute
+function isChatRoutePath(path) {
+  const p = normalizeRoutePath(path)
+  return p === '/chat' || p === '/chat-react' || p.startsWith('/chat/')
+}
+
+function isChatHostForeground() {
+  try {
+    const host = document.getElementById('chat-persistent-host')
+    if (!host || host.hasAttribute('hidden')) return false
+    const display = (host.style && host.style.display) || ''
+    if (display === 'none') return false
+    return true
+  } catch {
+    return false
+  }
+}
 
 function getMainChrome() {
   return document.getElementById(MAIN_CHROME_ID)
@@ -72,14 +87,16 @@ function onMainContentScrollCapture(event) {
 function syncMainChromeVisibility() {
   const el = getMainChrome()
   if (!el) return
-  const path = routePath()
+  const path = normalizeRoutePath(routePath())
   const kbDetail =
     typeof document !== 'undefined' &&
     document.getElementById('app')?.classList.contains('evopanel-kb-detail-mode')
-  // 聊天 / 知识库详情顶栏自带窗口钮；应用工作室沉浸时不占顶栏白条。
+  // 聊天宿主前台 / 知识库详情顶栏自带窗口钮；应用工作室沉浸时不占顶栏白条。
   // Agent 应用（/extensions/:id）复用本 chrome 拖窗，不再另起一条顶栏。
+  // 宿主可见也算聊天前台：hash 偶发非 /chat（或 chat-route-shown 强显宿主）时避免双顶栏。
   const hide =
-    path === '/chat' ||
+    isChatRoutePath(path) ||
+    isChatHostForeground() ||
     kbDetail ||
     /^\/apps\/[^/]+(?:\/(?:run|history))?$/.test(path)
   el.classList.toggle('tauri-main-chrome--hidden', hide)
@@ -182,4 +199,15 @@ export function initTauriFramelessChrome(mainColEl, insertBeforeEl) {
   // capture：内部子滚动容器也能驱动标题栏底影（scroll 不冒泡）
   document.addEventListener('scroll', onMainContentScrollCapture, true)
   window.addEventListener('hashchange', syncMainChromeVisibility)
+
+  // 宿主 hidden/style 可能被 chat-route-shown 旁路改写，不经 hashchange —— 观察后重同步。
+  try {
+    const host = document.getElementById('chat-persistent-host')
+    if (host && typeof MutationObserver !== 'undefined') {
+      const mo = new MutationObserver(() => syncMainChromeVisibility())
+      mo.observe(host, { attributes: true, attributeFilter: ['hidden', 'style', 'class'] })
+    }
+  } catch {
+    /* ignore */
+  }
 }

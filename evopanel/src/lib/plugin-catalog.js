@@ -3,6 +3,7 @@
  * 进程内缓存 + 并发去重。工作台「+」面板、主对话「+」面板共用。
  */
 import { gatewayProxy } from './tauri-api.js'
+import { isZhLocale, resolveOfficialPluginZh } from './official-plugin-zh.js'
 
 /**
  * @typedef {{
@@ -34,11 +35,31 @@ function normalizePluginRow(row) {
   const name = String(row?.name || '').trim()
   if (!id && !name) return null
   const listing = row?.listing && typeof row.listing === 'object' ? row.listing : null
+  let label = String(listing?.displayName || name || id).trim() || id
+  let description = String(row?.description || listing?.description || '').trim()
+  // listing 已带 i18n 时优先；否则 zh 环境用官方中文兜底表。
+  const i18nName =
+    listing?.displayNameI18n && typeof listing.displayNameI18n === 'object'
+      ? listing.displayNameI18n['zh-CN'] || listing.displayNameI18n.zh || listing.displayNameI18n['zh-Hans']
+      : ''
+  const i18nDesc =
+    listing?.descriptionI18n && typeof listing.descriptionI18n === 'object'
+      ? listing.descriptionI18n['zh-CN'] || listing.descriptionI18n.zh || listing.descriptionI18n['zh-Hans']
+      : ''
+  if (i18nName) label = String(i18nName).trim() || label
+  if (i18nDesc) description = String(i18nDesc).trim() || description
+  if (isZhLocale() && (!i18nName || !i18nDesc)) {
+    const zh = resolveOfficialPluginZh(name || id)
+    if (zh) {
+      if (!i18nName) label = zh.label
+      if (!i18nDesc) description = zh.description
+    }
+  }
   return {
     id: id || name,
     name: name || id,
-    label: String(listing?.displayName || name || id).trim() || id,
-    description: String(row?.description || '').trim(),
+    label,
+    description,
     version: row?.version != null ? String(row.version) : undefined,
     marketplace: String(row?.marketplace || '').trim(),
     componentTypes: Array.isArray(row?.componentTypes)

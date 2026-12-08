@@ -292,6 +292,7 @@ export function renderChatAppView(ctx: ChatAppViewCtx): ReactNode {
     pendingSteers,
     PERMISSION_PRESETS,
     persistSelectedPlugins,
+    persistSelectedMcps,
     persistSelectedSkills,
     pickPermissionPreset,
     planDockApiView,
@@ -324,6 +325,7 @@ export function renderChatAppView(ctx: ChatAppViewCtx): ReactNode {
     setPendingOptimisticUserText,
     runningSessionMap,
     selectedPlugins,
+    selectedMcps,
     selectedResumeAttach,
     selectedResumeStreamHold,
     selectedSessionKey,
@@ -361,6 +363,7 @@ export function renderChatAppView(ctx: ChatAppViewCtx): ReactNode {
     setRoleUiNonce,
     setRows,
     setSelectedPlugins,
+    setSelectedMcps,
     setSelectedSkills,
     setSessionFilter,
     setSessions,
@@ -550,6 +553,22 @@ export function renderChatAppView(ctx: ChatAppViewCtx): ReactNode {
                 {/* ZCode 式顶栏：左区「工作区路径 + 标题 + 更多」整体 no-drag，
                     中间留大片 drag 空白，右侧动作区与窗控各自成组。 */}
                 <div className="react-chat-header-toolbar" {...TAURI_HEADER_CELL_DRAG_PROPS}>
+                  <button
+                    type="button"
+                    className="react-chat-toggle-sidebar-btn"
+                    title="展开侧栏"
+                    aria-label="展开侧栏"
+                    data-tauri-no-drag
+                    onClick={() => {
+                      toggleShellAsideCollapsed()
+                    }}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="18" height="18" aria-hidden="true">
+                      <line x1="3" y1="6" x2="21" y2="6" />
+                      <line x1="3" y1="12" x2="21" y2="12" />
+                      <line x1="3" y1="18" x2="21" y2="18" />
+                    </svg>
+                  </button>
                   <div className="react-chat-header-session" data-tauri-no-drag>
                     {isHomeSurface ? null : (
                       <>
@@ -1821,7 +1840,53 @@ export function renderChatAppView(ctx: ChatAppViewCtx): ReactNode {
                       }}
                       onPickDocs={() => void pickDocFiles()}
                       onPickImages={() => void pickFiles()}
-                      onOpenSkillPicker={() => setBottomSkillOpen(true)}
+                      skills={skillList}
+                      skillsLoading={skillListLoading}
+                      selectedSkills={selectedSkills}
+                      onToggleSkill={(sk) => {
+                        setSelectedSkills((prev) => {
+                          const exists = prev.some((s) => s.name === sk.name)
+                          const next = exists
+                            ? prev.filter((s) => s.name !== sk.name)
+                            : [
+                                ...prev,
+                                {
+                                  name: sk.name,
+                                  label: sk.label || sk.name,
+                                  icon: sk.icon || '🧩',
+                                },
+                              ]
+                          void persistSelectedSkills(String(selectedSessionKey || ''), next)
+                          return next
+                        })
+                      }}
+                      bots={proactiveRolesDisplay.map((r) => ({
+                        id: String(r.agent_code || '').trim(),
+                        label:
+                          String(r.agent_name || '').trim() ||
+                          String(r.role_name || '').trim() ||
+                          String(r.agent_code || '').trim(),
+                        description: [r.department, r.role_name].filter(Boolean).join(' · ') || '智能体员工',
+                        icon: '🤖',
+                      })).filter((b) => b.id)}
+                      onPickBot={(bot) => {
+                        const name = String(bot.label || bot.id || '').trim()
+                        if (!name) return
+                        const cur = String(composerDraftSnapshotRef.current || '').trimEnd()
+                        const token = `@${name} `
+                        insertText(cur ? `${cur}${cur.endsWith(' ') ? '' : ' '}${token}` : token)
+                      }}
+                      selectedMcps={selectedMcps}
+                      onToggleMcp={(item) => {
+                        setSelectedMcps((prev) => {
+                          const exists = prev.some((m) => m.id === item.id)
+                          const next = exists
+                            ? prev.filter((m) => m.id !== item.id)
+                            : [...prev, { id: item.id, label: item.label || item.id }]
+                          void persistSelectedMcps(String(selectedSessionKey || ''), next)
+                          return next
+                        })
+                      }}
                       onOpenGoal={() => goal.goal.setPanelOpen(true)}
                       onOpenLegacyMenu={() => setBottomMoreOpen(true)}
                       onInsertText={(text) => insertText(text)}

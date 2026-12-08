@@ -292,6 +292,8 @@ function setChatHostVisible(visible) {
       _chatHostEl.style.display = 'none'
     }, { get current() { return _chatHostHideTimer }, set current(v) { _chatHostHideTimer = v } })
   }
+  // 聊天宿主显隐与 #tauri-main-chrome 互斥；旁路改写 host 时也要立刻重同步，避免双顶栏。
+  void import('./lib/tauri-titlebar.js').then((m) => m.refreshTauriMainChromeVisibility?.())
 }
 
 function setContentVisible(visible) {

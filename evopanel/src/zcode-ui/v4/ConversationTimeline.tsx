@@ -1558,10 +1558,15 @@ function ConversationTimelineImpl({
   const lastStickScrollHeightRef = useRef(0);
   /** live tail 流式测高高水位：防 markdown 中间帧塌高 → browser 上跳 + scrollToBottom 下抢。 */
   const liveTailHeightFloorRef = useRef(0);
+  /** 只在 running→settled 清垫高后贴一次；已结束的轮次重挂观察器不得清水位再吸底。 */
+  const liveTailWasRunningRef = useRef(false);
   // 贴底必须 instant（scrollTop 赋值）：smooth 的中间帧会被 scroll 判定误读为「离底」。
-  const scrollToBottom = useCallback(() => {
+  // force：用户点「回到底部」必须写到位；自动跟底仍走 shouldWriteStickToBottom
+  // （骤降/未长高拒写）。否则 commitFollowing 先藏钮、scroll 被拒 → 看起来「点了没反应」。
+  const scrollToBottom = useCallback((opts?: { force?: boolean }) => {
     const element = scrollRef.current;
     if (!element) return;
+    const force = opts?.force === true;
     // 草稿安全居中允许内容在低高度下向下溢出；若沿用真实会话吸底，
     // 顶部安全留白会被滚走。草稿始终展示顶部，真实会话继续吸底。
     const nextHeight = element.scrollHeight;
@@ -1574,6 +1579,7 @@ function ConversationTimelineImpl({
     // 已贴底且高度未涨：再写 scrollTop 只会制造假 !JUMP（现场停手 h±133 抽风）。
     // 拒写时不要 markProgrammaticScroll，避免污染后续 wheel 归因。
     if (
+      !force &&
       !responsiveCenteredEmptyLayout &&
       !shouldWriteStickToBottom({
         distanceFromBottom: gap,
@@ -1581,7 +1587,11 @@ function ConversationTimelineImpl({
         nextContentHeight: nextHeight,
       })
     ) {
-      recordScrollWrite("scrollToBottom", element);
+      // 挂名 skip：视口「滚轮」轨迹里可对「跟底位在、但吸底被闸」——流式往上漂时先查这个。
+      recordScrollWrite(
+        `scrollToBottom:skip gap=${Math.round(gap)} prevH=${Math.round(prevHeight)} nextH=${Math.round(nextHeight)} follow=${followingRef.current ? 1 : 0}`,
+        element,
+      );
       // 跟底中保持高水位，避免塌高帧把水位压下去、回涨时连续 !JUMP。
       if (!followingRef.current) {
         lastStickScrollHeightRef.current = nextHeight;
@@ -1839,8 +1849,12 @@ function ConversationTimelineImpl({
 
     const pinHeightFloor = liveUnit?.isRunning === true;
 
+    // 测真实内容高：若带着 minHeight 量，地板会自我抬高，贴底滚进空白。
     const cacheHeight = (entry?: ResizeObserverEntry) => {
-      const height = measureRowHeight(element, entry);
+      const pinned = pinHeightFloor ? element.style.minHeight : "";
+      if (pinned) element.style.minHeight = "";
+      const height = measureRowHeight(element, pinned ? undefined : entry);
+      if (pinned) element.style.minHeight = pinned;
       heightCacheRef.current?.set(cacheKey, height);
       return height;
     };
@@ -1854,12 +1868,16 @@ function ConversationTimelineImpl({
     }
 
     // 刚从 running→settled：清掉垫高后立刻贴真实内容底，避免停在旧 scrollTop 的白区。
-    if (!pinHeightFloor && followingRef.current) {
+    // 结束态轮次（截图解码、切回重挂）不得清水位——prev=0 会让下一次吸底无视骤降。
+    const wasRunning = liveTailWasRunningRef.current;
+    liveTailWasRunningRef.current = pinHeightFloor;
+    if (!pinHeightFloor && wasRunning && followingRef.current) {
       const scrollElement = scrollRef.current;
       if (scrollElement) {
         lastStickScrollHeightRef.current = 0;
         markLayoutScrollGuard();
-        scrollToBottom();
+        // force：水位刚清零，自动闸可能把近底贴底误拒，收口必须贴到真实内容底。
+        scrollToBottom({ force: true });
       }
     }
 
@@ -1878,7 +1896,7 @@ function ConversationTimelineImpl({
 
       // 流式 markdown 中间帧常先塌再涨（现场 h±600、top 反复回 3528）。
       // 跟底时用高水位 minHeight 钉住，避免 browser/native 上跳再被 scrollToBottom 拽回。
-      // 注意：measure 含 minHeight 本身，settled 后绝不能继续钉——否则白屏。
+      // 地板只跟真实内容高；大塌高（工具卡卸挂）降地板，避免「回到底部」落进空白。
       if (pinHeightFloor && grew && nextHeight > liveTailHeightFloorRef.current) {
         liveTailHeightFloorRef.current = nextHeight;
         element.style.minHeight = `${nextHeight}px`;
@@ -1888,7 +1906,13 @@ function ConversationTimelineImpl({
         followingRef.current &&
         liveTailHeightFloorRef.current > 0
       ) {
-        element.style.minHeight = `${liveTailHeightFloorRef.current}px`;
+        const floor = liveTailHeightFloorRef.current;
+        if (floor - nextHeight > 120) {
+          liveTailHeightFloorRef.current = nextHeight;
+          element.style.minHeight = `${nextHeight}px`;
+        } else {
+          element.style.minHeight = `${floor}px`;
+        }
         return;
       } else if (!pinHeightFloor) {
         liveTailHeightFloorRef.current = nextHeight;
@@ -2048,15 +2072,37 @@ function ConversationTimelineImpl({
     tryLoadOlderNearTop,
   ]);
 
+  /** 清掉 live tail 流式垫高，避免「回到底部」滚进 minHeight 空白区。 */
+  const clearLiveTailHeightFloor = useCallback(() => {
+    liveTailHeightFloorRef.current = 0;
+    const live = liveTailRef.current;
+    if (live?.style.minHeight) live.style.minHeight = "";
+  }, []);
+
   const handleBackToBottom = useCallback(() => {
     pendingDetachedScrollRestoreRef.current = null;
     clearUserScrollIntent();
+    userAdjustedScrollSinceRestoreRef.current = false;
+    // 先掀垫高再贴底：否则 scrollHeight 含空白，落点在内容下方，还得往上拽一点才看见正文。
+    clearLiveTailHeightFloor();
+    lastStickScrollHeightRef.current = 0;
     commitFollowing(true);
-    scrollToBottom();
-    // scrollToBottom 只更新组件内 ref；若用户点击后立刻切任务，scope
-    // cleanup/scroll 事件可能还没运行，旧 Map 会把下次恢复重新带回中部甚至顶部。
-    saveCurrentScrollMemory();
-  }, [clearUserScrollIntent, commitFollowing, saveCurrentScrollMemory, scrollToBottom]);
+    void liveTailRef.current?.offsetHeight;
+    scrollToBottom({ force: true });
+    // 测高/裁窗/RO 可能在同帧又把地板钉回去：下一帧再清一次再贴。
+    window.requestAnimationFrame(() => {
+      clearLiveTailHeightFloor();
+      void liveTailRef.current?.offsetHeight;
+      scrollToBottom({ force: true });
+      saveCurrentScrollMemory();
+    });
+  }, [
+    clearLiveTailHeightFloor,
+    clearUserScrollIntent,
+    commitFollowing,
+    saveCurrentScrollMemory,
+    scrollToBottom,
+  ]);
 
   useLayoutEffect(() => {
     if (!scrollToBottomActionRef) return;

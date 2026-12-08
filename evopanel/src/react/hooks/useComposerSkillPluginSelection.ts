@@ -313,6 +313,35 @@ export function useComposerSkillPluginSelection(opts: { selectedSessionKey: stri
     void refreshPluginCatalog()
   }, [selectedPlugins.length, pluginList.length, pluginListLoading, refreshPluginCatalog])
 
+  const [selectedMcps, setSelectedMcps] = useState<Array<{ id: string; label: string }>>([])
+
+  const persistSelectedMcps = useCallback(async (sk: string, mcps: Array<{ id: string }>) => {
+    const key = String(sk || '').trim()
+    if (!key) return
+    const ids = mcps.map((m) => String(m.id || '').trim()).filter(Boolean)
+    try {
+      const { api } = await import('../../lib/tauri-api.js')
+      await api.chatUpdateContext(key, { preferred_mcp: ids })
+    } catch {
+      /* best-effort session sticky */
+    }
+  }, [])
+
+  useEffect(() => {
+    const sk = String(selectedSessionKey || '').trim()
+    if (!sk) {
+      setSelectedMcps([])
+      return
+    }
+    const ctx = wsClient.getSessionContext(sk) as { preferred_mcp?: unknown }
+    if (!Array.isArray(ctx?.preferred_mcp)) {
+      setSelectedMcps([])
+      return
+    }
+    const ids = ctx.preferred_mcp.map((s) => String(s || '').trim()).filter(Boolean)
+    setSelectedMcps(ids.map((id) => ({ id, label: id })))
+  }, [selectedSessionKey])
+
   return {
     bottomSkillOpen,
     setBottomSkillOpen,
@@ -341,5 +370,8 @@ export function useComposerSkillPluginSelection(opts: { selectedSessionKey: stri
     removeSelectedPlugin,
     addSelectedPlugin,
     refreshPluginCatalog,
+    selectedMcps,
+    setSelectedMcps,
+    persistSelectedMcps,
   }
 }

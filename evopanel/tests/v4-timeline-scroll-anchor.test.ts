@@ -179,6 +179,63 @@ describe("V4 timeline scroll anchor (history upscroll)", () => {
         nextContentHeight: 2400,
       }),
     ).toBe(false);
+    // 结束态截图/换窗：高度没涨但人在中部，禁止 scrollToBottom 拽底（dH=0 Δ+2897）。
+    expect(
+      shouldWriteStickToBottom({
+        distanceFromBottom: 1800,
+        prevContentHeight: 5300,
+        nextContentHeight: 5300,
+      }),
+    ).toBe(false);
+    // 人被钳到顶部后内容回涨：离底远超一屏且远大于长高，禁止再吸底。
+    expect(
+      shouldWriteStickToBottom({
+        distanceFromBottom: 4200,
+        prevContentHeight: 2000,
+        nextContentHeight: 5900,
+      }),
+    ).toBe(false);
+    // 真贴底后截图把整页撑高：空隙约等于长高，仍要跟。
+    expect(
+      shouldWriteStickToBottom({
+        distanceFromBottom: 900,
+        prevContentHeight: 4000,
+        nextContentHeight: 4900,
+      }),
+    ).toBe(true);
+    // 流式漏几帧：gap 已累积到一两百、单帧只长高几十，必须允许追上（否则越漂越远）。
+    expect(
+      shouldWriteStickToBottom({
+        distanceFromBottom: 180,
+        prevContentHeight: 4000,
+        nextContentHeight: 4030,
+      }),
+    ).toBe(true);
+    expect(
+      shouldWriteStickToBottom({
+        distanceFromBottom: 520,
+        prevContentHeight: 4100,
+        nextContentHeight: 4140,
+      }),
+    ).toBe(true);
+    // 水位被清零且人已远离底部：不要凭空猛吸。
+    expect(
+      shouldWriteStickToBottom({
+        distanceFromBottom: 2500,
+        prevContentHeight: 0,
+        nextContentHeight: 5300,
+      }),
+    ).toBe(false);
+    // 水位清零但近底：收口/首贴仍要写。
+    expect(
+      shouldWriteStickToBottom({
+        distanceFromBottom: 80,
+        prevContentHeight: 0,
+        nextContentHeight: 5300,
+      }),
+    ).toBe(true);
+    // 用户点「回到底部」不得走这道拒写（ConversationTimeline scrollToBottom({ force:true })）；
+    // 否则会先藏钮、画面停中部——表现为「点了没反应」。
   });
 
   it("wheel awayFromBottom must release following even when content looks short", () => {

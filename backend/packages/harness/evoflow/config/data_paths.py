@@ -16,6 +16,12 @@ Desktop vs CLI:
     different SQLite DB — so panel settings (e.g. MiniMax media keys) looked
     "configured but not working". When ``EVOFLOW_HOME`` is unset we now
     auto-resolve the active profile directory when ``profiles/`` exists.
+
+    Same trap when ``EVOFLOW_HOME`` is set to the **shared install root**
+    (``~/.evoflow``) while ``profiles/<id>`` exists — User/Machine env on
+    Windows often does this. ``normalize_evoflow_base_dir`` must prefer the
+    active profile in that case; otherwise ``evoflow agents update`` writes
+    orphan trees under ``~/.evoflow/assets`` that the panel never reads.
 """
 
 from __future__ import annotations
@@ -162,13 +168,18 @@ def normalize_evoflow_base_dir(home: Path) -> Path:
 
     Desktop sets ``EVOFLOW_HOME`` to ``<userWorkspaceRoot>/data``.
     Legacy installs used ``<userWorkspaceRoot>/workspace/data``.
+
+    If ``home`` is the shared install root that already has ``profiles/``,
+    resolve to the active profile directory (same as unset ``EVOFLOW_HOME``).
+    Explicit ``…/profiles/<id>`` or a home without ``profiles/`` is unchanged.
     """
     p = home.resolve()
     if p.name.lower() == "data":
         if p.parent.name.lower() == "workspace":
-            return p.parent.parent
-        return p.parent
-    return p
+            p = p.parent.parent
+        else:
+            p = p.parent
+    return prefer_profile_base_dir(p)
 
 
 def resolve_data_root() -> Path:

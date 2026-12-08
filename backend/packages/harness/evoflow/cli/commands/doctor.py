@@ -57,15 +57,34 @@ def _check_env() -> dict[str, Any]:
         detail["resolved_base_dir"] = str(paths.base_dir)
         detail["active_profile"] = resolve_active_profile_id(shared) if shared.is_dir() else None
         detail["profile_aware_home"] = str(prefer_profile_base_dir(shared)) if shared.is_dir() else None
-        if not (os.getenv("EVOFLOW_HOME") or "").strip() and shared.is_dir():
+        if shared.is_dir():
             root_db = shared / "data" / "app" / "evoflow.db"
             profile_home = Path(str(detail["profile_aware_home"] or ""))
+            env_home_raw = (os.getenv("EVOFLOW_HOME") or "").strip()
+            # Flag both: unresolved bare CLI, and env that still names the shared
+            # root while we remapped to profiles/<id> (post-normalize heal).
             if profile_home.is_dir() and paths.base_dir.resolve() != profile_home.resolve():
                 detail["home_mismatch"] = {
                     "cli_base": str(paths.base_dir),
                     "panel_profile": str(profile_home),
                     "root_db_exists": root_db.is_file(),
+                    "EVOFLOW_HOME": env_home_raw,
                 }
+            elif env_home_raw:
+                try:
+                    env_resolved = Path(env_home_raw).expanduser().resolve()
+                except OSError:
+                    env_resolved = None
+                if (
+                    env_resolved is not None
+                    and env_resolved == shared.resolve()
+                    and paths.base_dir.resolve() == profile_home.resolve()
+                ):
+                    detail["home_remapped"] = {
+                        "EVOFLOW_HOME": env_home_raw,
+                        "resolved_base_dir": str(paths.base_dir),
+                        "hint": "EVOFLOW_HOME 指向共享根，已自动落到 active profile",
+                    }
     except Exception as exc:
         detail["resolve_error"] = str(exc)
     return {

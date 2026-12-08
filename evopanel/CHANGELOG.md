@@ -6,6 +6,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.72] - 2026-12-08
+
+相对 **1.3.71**：技能页详情与分组；插件面板/作曲器技能；V4 滚动锚点。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.72.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **V4 滚动锚点**：投影更新时保留阅读位置
+- **员工进程 / 小V 右栏**：进程面板衔接小修
+
+### Changed
+
+- **技能页 / 插件面板**：已安装详情与快捷插件、作曲器技能勾选
+- **CUA 截图 / 首页布局**：截图卡与底部入口微调
+
+## [1.3.71] - 2026-12-07
+
+相对 **1.3.70**：小V 语音台与插件面板；浏览器嵌入桥接；IM `/new` 纯文本回复。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.71.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **IM `/new`**：纯文本短句，避免渠道贴出 Markdown 符号
+- **浏览器嵌入**：embed 命令与桥接更稳
+- **读文件路径**：相对路径前缀去重
+
+### Changed
+
+- **小V 语音 / 插件面板 / 会话列表**：语音舞台、官方插件中文与工作区预加载
+- **待注入与数据路径**：pending inject 与 profile 路径
+
 ## [1.3.70] - 2026-12-07
 
 相对 **1.3.69**：修复正式包缺导出；浏览器切会话清空激活跟踪防串页。

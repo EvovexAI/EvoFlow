@@ -71,6 +71,10 @@ import {
 } from '../lib/session-list/workspace-groups.js'
 import { buildWorkspaceRecentSections } from '../lib/session-list/recent-sections.js'
 import {
+  collectWorkspaceKeysNeedingSessionPreload,
+  emptyWorkspaceSectionLabel,
+} from '../lib/session-list/workspace-section-preload.js'
+import {
   isGenericEmployeeLabel,
   isCollapsedJobTitle,
   normalizeEmployeeCodeKey,
@@ -1842,18 +1846,16 @@ export function ShellSessionList({
   const showBotDeptTree =
     isEmployeesTab && !focusedEmployeeCode && botDeptRenderTree.length > 0
 
-  // 分组树里已展开且有会话的工作空间：按需拉目录分页（有上限），组内才能出现「加载更多会话」
+  // 分组树里已展开的工作空间：按需拉目录分页（有上限）。
+  // 空组也要 preload——全局最近页常不含冷目录，否则会假「暂无会话」，点工作空间/刷新才出现。
   useEffect(() => {
     if (isEmployeesTab || !groupedRecentSections?.length) return
-    let n = 0
-    for (const section of groupedRecentSections) {
-      if (n >= 4) break
-      const key = String(section.key || '').trim()
-      if (!key || collapsedGroupKeys.has(key)) continue
-      if (!section.rows.length) continue
-      onWorkspaceExpand?.(key)
-      n += 1
-    }
+    const keys = collectWorkspaceKeysNeedingSessionPreload(
+      groupedRecentSections,
+      collapsedGroupKeys,
+      6,
+    )
+    for (const key of keys) onWorkspaceExpand?.(key)
   }, [isEmployeesTab, groupedRecentSections, collapsedGroupKeys, onWorkspaceExpand])
 
   // 顶栏选了某部门：部门本身展开；其下各员工会话组默认折叠（点组头再看对话）
@@ -2352,7 +2354,16 @@ export function ShellSessionList({
             {section.rows.length > 0 ? (
               section.rows.map((row) => renderSessionRow(row))
             ) : (
-              <li className="react-chat-muted react-chat-session-ws-group-empty">暂无会话</li>
+              <li className="react-chat-muted react-chat-session-ws-group-empty">
+                {(() => {
+                  const nk = normalizePinKey(section.key)
+                  const grp = groups.find((g) => normalizePinKey(g.workspaceKey) === nk)
+                  return emptyWorkspaceSectionLabel({
+                    loadingSessions: grp?.loadingSessions,
+                    sessionCount: grp?.sessionCount,
+                  })
+                })()}
+              </li>
             )}
             {(() => {
               if (!isEmployeesTab) return null

@@ -31,6 +31,11 @@ export function CuaScreenshotSection({ screenshot }: { screenshot: CuaScreenshot
       intl.formatMessage({ id: "chat.toolCall.cua.details.clamped" }),
     ]);
 
+  const aspectRatio =
+    screenshot.width && screenshot.height
+      ? `${screenshot.width} / ${screenshot.height}`
+      : "16 / 10";
+
   return (
     <section className="space-y-2 border-t border-border pt-3">
       <h4 className="text-sm text-foreground-subtle">{intl.formatMessage({ id: titleId })}</h4>
@@ -45,6 +50,9 @@ export function CuaScreenshotSection({ screenshot }: { screenshot: CuaScreenshot
                 src={screenshot.dataUrl}
                 alt={intl.formatMessage({ id: "chat.toolCall.cua.details.openScreenshot" })}
                 className="max-h-96 w-full object-contain"
+                style={{ aspectRatio }}
+                width={screenshot.width || undefined}
+                height={screenshot.height || undefined}
               />
             </button>
           </DialogTrigger>

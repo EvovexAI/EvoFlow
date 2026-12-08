@@ -203,6 +203,85 @@ def count_unconsumed_pending_injects(session_key: str) -> int:
         return len(_PENDING.get(sk, []))
 
 
+def drain_pending_injects_into_chat_messages(
+    session_key: str,
+    thread_id: str | None = None,
+    *,
+    consumed_by_run_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Consume pending steers and append them to ``evoflow_chat_messages``.
+
+    Gateway and LangGraph are separate processes: in-memory ``_PENDING`` is not
+    shared. IM continue kicks must drain on the Gateway side before starting a
+    new run, otherwise ``count_unconsumed`` stays >0 and ``max_continues``
+    re-fires the same steer (现场：打断后连发 3 条助手回复).
+    """
+    sk = str(session_key or "").strip()
+    if not sk:
+        return []
+
+    pending = consume_pending_injects(sk, consumed_by_run_id=consumed_by_run_id)
+    if not pending:
+        return []
+
+    try:
+        from evoflow.persistence import chat_session_service as chat_svc
+    except Exception:
+        logger.exception("pending_inject: chat_session_service import failed session=%s", sk)
+        return []
+
+    written: list[dict[str, Any]] = []
+    consumed_ids: list[str] = []
+    for row in pending:
+        try:
+            payload = row.get("content_json") or {}
+            result = chat_svc.append_message_and_touch_session(
+                sk,
+                role=str(row.get("role") or "user").strip().lower() or "user",
+                content=payload,
+                run_id=row.get("run_id") or consumed_by_run_id,
+                thread_id=thread_id or row.get("thread_id"),
+                message_id=str(row.get("message_id") or "").strip() or None,
+                tool_name=row.get("tool_name"),
+            )
+            if result is not None:
+                written.append(row)
+                mid = str(row.get("message_id") or "").strip()
+                if mid:
+                    consumed_ids.append(mid)
+        except Exception:
+            logger.exception(
+                "pending_inject: failed to write into transcript session=%s msg_id=%s",
+                sk,
+                row.get("message_id"),
+            )
+
+    if consumed_ids:
+        try:
+            from evoflow.persistence.session_runtime_repository import (
+                SOURCE_PENDING_INJECT,
+                safe_record_inject_receipt,
+            )
+
+            for mid in consumed_ids:
+                safe_record_inject_receipt(
+                    sk,
+                    SOURCE_PENDING_INJECT,
+                    mid,
+                    consumed_by_run_id=consumed_by_run_id,
+                )
+        except Exception:
+            logger.debug("pending_inject: receipt record failed session=%s", sk, exc_info=True)
+
+    if written:
+        logger.info(
+            "pending_inject: gateway drained %d rows into transcript session=%s",
+            len(written),
+            sk,
+        )
+    return written
+
+
 def pending_inject_last_consumed_info(session_key: str) -> dict[str, Any] | None:
     """Most recently consumed steer ack (process-local; lost on restart)."""
     sk = str(session_key or "").strip()

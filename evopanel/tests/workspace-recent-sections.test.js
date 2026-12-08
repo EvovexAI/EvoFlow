@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { buildWorkspaceRecentSections } from '../src/react/lib/session-list/recent-sections.js'
+import {
+  collectWorkspaceKeysNeedingSessionPreload,
+  emptyWorkspaceSectionLabel,
+} from '../src/react/lib/session-list/workspace-section-preload.js'
 
 function row(sessionKey, workspaceKey, workspaceLabel = '') {
   return {
@@ -98,5 +102,43 @@ describe('buildWorkspaceRecentSections', () => {
 
   it('returns null when there is nothing at all', () => {
     expect(buildWorkspaceRecentSections([], [])).toBeNull()
+  })
+})
+
+describe('collectWorkspaceKeysNeedingSessionPreload', () => {
+  it('preloads empty expanded workspaces (cold dirs must not stick on 暂无会话)', () => {
+    const keys = collectWorkspaceKeysNeedingSessionPreload(
+      [
+        { key: 'D:/ws/aigc', rows: [] },
+        { key: 'D:/ws/bundle', rows: [] },
+        { key: 'D:/ws/hot', rows: [1, 2] },
+      ],
+      new Set(),
+      6,
+    )
+    expect(keys).toEqual(['D:/ws/aigc', 'D:/ws/bundle', 'D:/ws/hot'])
+  })
+
+  it('skips collapsed and special groups; respects cap', () => {
+    const keys = collectWorkspaceKeysNeedingSessionPreload(
+      [
+        { key: '__proactive__', rows: [1] },
+        { key: 'D:/ws/1', rows: [] },
+        { key: 'D:/ws/2', rows: [] },
+        { key: 'D:/ws/3', rows: [] },
+      ],
+      new Set(['D:/ws/2']),
+      2,
+    )
+    expect(keys).toEqual(['D:/ws/1', 'D:/ws/3'])
+  })
+})
+
+describe('emptyWorkspaceSectionLabel', () => {
+  it('shows loading when fetching or summary already counts sessions', () => {
+    expect(emptyWorkspaceSectionLabel({ loadingSessions: true })).toBe('加载中…')
+    expect(emptyWorkspaceSectionLabel({ sessionCount: 3 })).toBe('加载中…')
+    expect(emptyWorkspaceSectionLabel({ sessionCount: 0 })).toBe('暂无会话')
+    expect(emptyWorkspaceSectionLabel({})).toBe('暂无会话')
   })
 })

@@ -94,6 +94,13 @@ const STICK_WRITE_BOTTOM_EPSILON_PX = 2;
 export const STICK_SHRINK_SKIP_PX = 400;
 
 /**
+ * 跟底假跟随（钳到顶/中部）与流式真跟底的分界。
+ * 流式常漏几帧 → gap 累积到一两百；若按「gap > growth+48」拒写，会越拒越漂
+ * （现场：follow=1 但底部慢慢往上移）。只有明显离开跟底区才当假跟随。
+ */
+export const STICK_FALSE_FOLLOW_GAP_PX = 720;
+
+/**
  * 跟底态是否还要写 scrollTop。
  *
  * 已贴底且内容未长高时再赋 scrollTop=scrollHeight，只会制造可见 !JUMP
@@ -106,15 +113,34 @@ export function shouldWriteStickToBottom(input: {
   nextContentHeight: number;
   shrinkSkipPx?: number;
   bottomEpsilonPx?: number;
+  falseFollowGapPx?: number;
 }): boolean {
   const prev = input.prevContentHeight;
   const next = input.nextContentHeight;
   const shrinkSkip = input.shrinkSkipPx ?? STICK_SHRINK_SKIP_PX;
   const bottomEps = input.bottomEpsilonPx ?? STICK_WRITE_BOTTOM_EPSILON_PX;
+  const falseFollowGap = input.falseFollowGapPx ?? STICK_FALSE_FOLLOW_GAP_PX;
+  const gap = input.distanceFromBottom;
   if (prev > 0 && next < prev - shrinkSkip) return false;
-  if (prev > 0 && input.distanceFromBottom <= bottomEps && next <= prev) {
+  if (prev > 0 && gap <= bottomEps && next <= prev) {
     return false;
   }
+  // 高度没涨、人又不在底部：再写 scrollTop 只会从阅读位置拽到底
+  // （现场结束态 dH=0、Δ+2897、follow 仍为 1）。
+  if (prev > 0 && next <= prev && gap > bottomEps) return false;
+  const growth = next - prev;
+  // 近底流式：允许追上已累积的空隙（单帧 growth 常远小于 gap）。
+  // 假跟随：人已在中部/顶部（gap 明显超过一屏），且空隙远大于本次长高，才拒写。
+  if (
+    prev > 0 &&
+    growth > 0 &&
+    gap > falseFollowGap &&
+    gap > growth + 48
+  ) {
+    return false;
+  }
+  // 水位被清零：只拦「人已远离底部」的凭空猛吸；近底/收口贴底仍要写。
+  if (prev <= 0 && gap > falseFollowGap) return false;
   return true;
 }
 

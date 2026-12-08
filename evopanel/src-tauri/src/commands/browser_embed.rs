@@ -2681,9 +2681,24 @@ pub async fn browser_embed_upsert(
         place_only
     ));
     // Snapshot before create/destroy — create must not wipe agent URL with boot placeholder.
+    // 【self-evolution-bot · 2026-12-07 · 第147轮 · 模型:deepseek-v4.1-flash】
+    // 真实 URL 一到这里就记进「意图」，早于任何导航完成时刻 —— 这是 place_only
+    // restore 能拿到正确答案的前提（见 browser_embed_bridge::note_intent 注释）。
+    if !place_only && target_url.scheme() != "about" {
+        if let Some(bridge) = app.try_state::<super::browser_embed_bridge::EmbedBridge>() {
+            bridge.note_intent(&label, target_url.as_str());
+        }
+    }
     let restore_url = app
         .try_state::<super::browser_embed_bridge::EmbedBridge>()
-        .and_then(|b| b.cached_url(&label))
+        .and_then(|b| {
+            // 【self-evolution-bot · 2026-12-07 · 第147轮 · 模型:deepseek-v4.1-flash】
+            // 意图优先：面板一次打开会连发两个 upsert（真实 URL + place_only 的
+            // about:blank）。若只读「已完成导航」的 cached_url，第二个请求到达时
+            // 第一个还没导航完，restore 就会拿到上一轮残留页，把新窗口导到旧页面 ——
+            // 2026-12-07 15:30 实测就白在这里（smartsheet → rmc-nocaptcha 验证码页）。
+            b.cached_intent(&label).or_else(|| b.cached_url(&label))
+        })
         .filter(|u| !is_embed_boot_placeholder(u));
 
     // `WebviewUrl::External` rejects `about:blank`. Boot on a blank data-URL
@@ -2841,7 +2856,7 @@ pub async fn browser_embed_upsert(
                         .unwrap_or(false);
                     if skip {
                         browser_cdp_server::log_line(&format!(
-                            "[browser-embed] reuse navigate SKIP same-load label={label} cached={} want={}",
+                            "[browser-embed] reuse navigate SKIP same-load label={label} cached={} want={} probe=skip(未导航不补采)",
                             cached.as_deref().unwrap_or(""),
                             parsed
                         ));
@@ -2868,6 +2883,22 @@ pub async fn browser_embed_upsert(
                                 browser_cdp_server::log_line(&format!(
                                     "[browser-embed] reuse navigate ok label={label} replace={use_replace} -> {parsed}"
                                 ));
+                                // 【self-evolution-bot · 2026-12-07 · 第147轮 · 模型:deepseek-v4.1-flash】
+                                // 复用路径以前导航完就返回，没有任何「页面到底画出来没有」的判据：
+                                // 现网 32 次「窗口贴位」只对应 1 次「页面内容就绪」，剩下的
+                                // 白屏既没有就绪也没有超时——日志里根本不存在这件事。
+                                // 这里用 guest HTTP 桥 request_eval_http 真拿回 readyState/body，
+                                // 独立线程异步补采，绝不阻塞 upsert 返回。
+                                {
+                                    let app_probe = app.clone();
+                                    let label_probe = label.clone();
+                                    let want_probe = parsed.to_string();
+                                    let _ = std::thread::Builder::new()
+                                        .name("embed-reuse-probe".into())
+                                        .spawn(move || {
+                                            probe_reuse_content_ready(&app_probe, &label_probe, &want_probe);
+                                        });
+                                }
                             }
                             Err(e) => browser_cdp_server::log_line(&format!(
                                 "[browser-embed] reuse navigate FAILED label={label} replace={use_replace} -> {parsed}: {e}"
@@ -3093,6 +3124,20 @@ pub async fn browser_embed_upsert(
                 "[browser-embed] page-probe label={label} want={target_url} eval={source:?} (read it via the CDP bridge; this line only confirms the probe was injected)"
             )),
             Err(e) => browser_cdp_server::log_line(&format!("[browser-embed] page-probe FAILED label={label}: {e}")),
+        }
+        // 【self-evolution-bot · 2026-12-07 · 第147轮 · 模型:deepseek-v4.1-flash】
+        // 上面那条 eval 只证明探针被注入，读不到返回值（现网实测 eval=() ）。
+        // 新建路径同样缺「页面到底画出来没有」的判据，和复用路径同一类盲区，
+        // 所以两条路径共用同一个 guest HTTP 桥补采。
+        {
+            let app_probe = app.clone();
+            let label_probe = label.clone();
+            let want_probe = target_url.to_string();
+            let _ = std::thread::Builder::new()
+                .name("embed-new-probe".into())
+                .spawn(move || {
+                    probe_reuse_content_ready(&app_probe, &label_probe, &want_probe);
+                });
         }
     }
 
@@ -3565,9 +3610,166 @@ pub async fn browser_embed_close(
     Ok(())
 }
 
+/// 【self-evolution-bot · 2026-12-07 · 第147轮 · 模型:deepseek-v4.1-flash】
+/// 复用路径（upsert 命中已有窗口）导航后的就绪补采。
+///
+/// 为什么必须加：`reuse navigate ok` 只证明 navigate 调用成功返回，不代表页面画出来了。
+/// 直到本轮，就绪判据只有 CDP 的 `Page.navigate`（browser_cdp.rs::native_navigate）里
+/// 那条 12s 轮询；面板走 upsert 复用时根本不跑它，于是现场出现「窗口可见、贴位 Δ=0、
+/// URL 也对，但没有就绪也没有超时」——白屏在日志里完全不存在。
+/// 现网数字（2026-12-07 全天 plugin-control 日志，按时间线分相全量分桶）：
+/// `窗口贴位` 32 次、`页面内容就绪` **1** 次、`内容就绪超时` 0 次、`空白早重试` 0 次。
+/// 唯一那次就绪来自 CDP 的 Page.navigate 路径（14:13:37 douyin）；面板走 upsert
+/// 复用的 3 次 `reuse navigate ok` 全部零就绪、零超时——白屏在日志里根本没有记录。
+///
+/// 计数坑：`grep -c 页面内容就绪` 会数出 15，多出的 14 条是「窗口贴位」行尾段
+/// 捎带的 UI 文案（面板把阶段名拼在行尾），不是事件。要按 `浏览器时间线\] [^｜]*`
+/// 分桶再数，别拿子串总数当事件数。
+///
+/// 用 guest HTTP 桥 request_eval_http 真正拿回 {href, ready, title, body}：
+/// 它能穿过 https 页面且不依赖 __TAURI__ IPC（ExecuteScript 本身只证明注入了）。
+/// 每 800ms 一轮、最多 12s；成功打「页面内容就绪」，失败打「超时」并附最后状态，
+/// 与 CDP 路径的日志格式保持同一套 grep 词。
+/// 【self-evolution-bot · 2026-12-07 · 第147轮 · 模型:deepseek-v4.1-flash】
+/// 探针回传值的判读，抽成纯函数以便单测。
+///
+/// 为什么必须剥两层：guest 侧 `(0, eval)(expr)` 拿到的是**字符串**
+/// （expr 末尾自带 JSON.stringify），回传前 `JSON.stringify(result)` 又字符串化一次，
+/// 于是 Rust 拿到 `Value::String("{...}")`；直接 `v.to_string()` 得到的是
+/// `"{\"ready\":\"complete\"}"`，用未转义的 `"ready":"complete"` 去 contains 永远不命中。
+/// 这层坑没有单测就只能靠现网跑一次才发现——而那时所有人会看到「全超时」的假信号。
+pub(crate) struct ProbeReadout {
+    pub raw: String,
+    pub ready: String,
+    pub href: String,
+    pub hit: bool,
+}
+
+pub(crate) fn read_probe_result(v: &serde_json::Value, want: &str) -> ProbeReadout {
+    let text = match v {
+        serde_json::Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+    let parsed = serde_json::from_str::<serde_json::Value>(&text).ok();
+    let field = |name: &str| -> String {
+        parsed
+            .as_ref()
+            .and_then(|p| p.get(name))
+            .and_then(|f| f.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let ready = field("ready");
+    let href = field("href");
+    let ready_ok = ready == "interactive" || ready == "complete";
+    // 意图 URL 可能带查询串；回传的 href 也可能被站点重写过（登录跳转、?nlc=1 之类）。
+    // 判据取「路径前缀相同」这一档，既不被跟踪参数骗过，也不放过真正的跨站跳转。
+    let want_path = want.split('?').next().unwrap_or(want);
+    let url_ok = !href.is_empty() && (href.contains(want) || href.contains(want_path));
+    ProbeReadout {
+        raw: text,
+        ready,
+        href,
+        hit: ready_ok && url_ok,
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn probe_reuse_content_ready(app: &tauri::AppHandle, label: &str, want: &str) {
+    let probe_expr = r#"(function(){try{return JSON.stringify({href:location.href,ready:document.readyState,title:document.title||'',body:(document.body&&document.body.innerText||'').slice(0,120),w:innerWidth,h:innerHeight});}catch(e){return 'probe-error:'+e;}})()"#;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    let mut last = String::new();
+    // 给新文档 init script / 新 guest poller 起搏的时间。
+    std::thread::sleep(std::time::Duration::from_millis(800));
+    while std::time::Instant::now() < deadline {
+        let reached = app
+            .try_state::<crate::commands::browser_embed_bridge::EmbedBridge>()
+            .ok_or_else(|| "embed bridge state missing".to_string())
+            .and_then(|b| b.request_eval_http(label, probe_expr));
+        match reached {
+            Ok(v) => {
+                let readout = read_probe_result(&v, want);
+                last = readout.raw.clone();
+                if readout.hit {
+                    crate::commands::browser_cdp_server::log_line(&format!(
+                        "[浏览器时间线] 页面内容就绪｜label={label} 来源=reuse-probe ready={} href={} 详情={}",
+                        readout.ready, readout.href, readout.raw
+                    ));
+                    return;
+                }
+            }
+            Err(e) => last = format!("probe-error:{e}"),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(800));
+    }
+    crate::commands::browser_cdp_server::log_line(&format!(
+        "[浏览器时间线] 失败｜页面内容就绪超时(12s) label={label} 期望链接={want} \
+         最后状态={last} 来源=reuse-probe（窗口已贴位可见；此条说明页面没画出来，\
+         不是贴位问题）"
+    ));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 【self-evolution-bot · 2026-12-07 · 第147轮 · 模型:deepseek-v4.1-flash】
+    /// 正向：guest 回传的是被二次字符串化的 JSON——这正是现网真实形状。
+    /// 若判据退回成 `v.to_string()` + 未转义子串 contains，这条测试必红。
+    #[test]
+    fn probe_readout_unwraps_double_stringified_guest_result() {
+        let inner = r#"{"href":"https://docs.qq.com/sheet/DZHpBUGZkU3BmSVpt","ready":"complete","title":"腾讯文档","body":"","w":1336,"h":1322}"#;
+        let v = serde_json::Value::String(inner.to_string());
+        // 反证：直接把 Value 渲染成文本，子串是被转义的——旧判据在这里就废了。
+        assert!(
+            !v.to_string().contains(r#""ready":"complete""#),
+            "if this ever stops holding, the escape trap changed"
+        );
+        let r = read_probe_result(&v, "https://docs.qq.com/sheet/DZHpBUGZkU3BmSVpt");
+        assert_eq!(r.ready, "complete");
+        assert!(r.hit, "double-stringified guest payload must count as ready");
+    }
+
+    /// 反向：页面还没画出来（about:blank / loading）必须判不命中，
+    /// 否则探针会把白屏报成「就绪」，比没有探针更糟。
+    #[test]
+    fn probe_readout_rejects_blank_and_wrong_url() {
+        let blank = serde_json::Value::String(
+            r#"{"href":"about:blank","ready":"complete","title":"","body":""}"#.to_string(),
+        );
+        assert!(!read_probe_result(&blank, "https://www.baidu.com").hit);
+
+        let loading = serde_json::Value::String(
+            r#"{"href":"https://www.baidu.com/s?wd=x","ready":"loading","body":""}"#.to_string(),
+        );
+        assert!(!read_probe_result(&loading, "https://www.baidu.com").hit);
+
+        let wrong_site = serde_json::Value::String(
+            r#"{"href":"https://open.weixin.qq.com/connect/qrconnect","ready":"complete","body":""}"#
+                .to_string(),
+        );
+        assert!(
+            !read_probe_result(&wrong_site, "https://docs.qq.com/sheet/DZHpBUGZkU3BmSVpt").hit,
+            "a login redirect landing elsewhere is not the wanted document"
+        );
+    }
+
+    /// 正向：站点重写查询串（?nlc=1、跟踪参数）仍应算命中同一文档。
+    #[test]
+    fn probe_readout_tolerates_tracking_query_growth() {
+        let v = serde_json::Value::String(
+            r#"{"href":"https://docs.qq.com/sheet/DZHpBUGZkU3BmSVpt?_t=1&nlc=1","ready":"interactive","body":""}"#
+                .to_string(),
+        );
+        assert!(read_probe_result(&v, "https://docs.qq.com/sheet/DZHpBUGZkU3BmSVpt").hit);
+    }
+
+    /// 非字符串形状（例如 guest 直接回了对象）也要能判，不能只在一种形状上对。
+    #[test]
+    fn probe_readout_accepts_plain_object_shape() {
+        let v = serde_json::json!({"href":"https://www.baidu.com/","ready":"complete"});
+        assert!(read_probe_result(&v, "https://www.baidu.com").hit);
+    }
 
     /// Regression: the panel reports "no page yet" as an empty/absent URL, and
     /// `about:blank` was falling through to the bare-host branch, producing

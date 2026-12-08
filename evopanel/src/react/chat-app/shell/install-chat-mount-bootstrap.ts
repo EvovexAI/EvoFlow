@@ -284,6 +284,10 @@ export function runChatMountBootstrapEffect(ctx: RunChatMountBootstrapEffectCtx)
       } catch {
         /* ignore */
       }
+      // 宿主被旁路强显时，同步藏掉 #tauri-main-chrome，避免双顶栏。
+      void import('../../../lib/tauri-titlebar.js').then((m) =>
+        m.refreshTauriMainChromeVisibility?.(),
+      )
       // 切回 #/chat：恢复所有仍挂着 live POST 却被误 idle 的会话（含后台「绘画」）
       reviveAllTurnBusyIfLivePostOpen()
       void loadModelCatalog({ silent: true, forceLive: true })

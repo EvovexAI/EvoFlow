@@ -51,6 +51,38 @@ function skillSourceLabel(src) {
   return SOURCE_OPTS.find((o) => o.key === src)?.label || '自定义'
 }
 
+/** 市场来源（系统 / SkillHub）vs 用户自定义 — 列表分组用 */
+function skillGroupOf(skill) {
+  const src = skillSourceOf(skill)
+  return src === 'custom' ? 'custom' : 'market'
+}
+
+const SKILL_AVATAR_COLORS = [
+  '#7c5cff',
+  '#3b82f6',
+  '#10b981',
+  '#f59e0b',
+  '#ec4899',
+  '#06b6d4',
+  '#ef4444',
+  '#8b5cf6',
+]
+
+function skillAvatarMeta(name) {
+  const raw = String(name || '').trim()
+  const letter = (raw.charAt(0) || '?').toUpperCase()
+  let hash = 0
+  for (let i = 0; i < raw.length; i++) hash = (hash * 31 + raw.charCodeAt(i)) >>> 0
+  const color = SKILL_AVATAR_COLORS[hash % SKILL_AVATAR_COLORS.length]
+  return { letter, color }
+}
+
+function shortSkillDesc(skill) {
+  return String(skill?.description || skill?.desc || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 async function pickSkillDirectory() {
   try {
     const open = window.__TAURI__?.dialog?.open
@@ -122,6 +154,7 @@ export async function render() {
     source: '',
     sort: 'name',
     tagFilters: [],
+    detailName: '',
   }
 
   const categoryOpts = SKILL_TAGS.map((t) => ({ key: t.key || t.label, label: t.label }))
@@ -140,7 +173,7 @@ export async function render() {
         <div class="role-filters-row">
           <div class="role-search-wrap">
             <svg class="role-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            <input class="role-search-input" id="skill-filter-input" placeholder="搜索技能" autocomplete="off">
+            <input class="role-search-input" id="skill-filter-input" placeholder="搜索已安装的技能" autocomplete="off">
           </div>
           ${selectHtml('skill-filter-status', STATUS_OPTS, '状态：全部')}
           ${selectHtml('skill-filter-category', categoryOpts, '分类：全部')}
@@ -161,7 +194,8 @@ export async function render() {
         </div>
       </div>
       <div class="role-active-filters" id="skill-active-filters" hidden></div>
-      <div id="skills-installed-body"><div class="ec-loading">正在加载技能…</div></div>
+      <div id="skills-installed-list"><div class="ec-loading">正在加载技能…</div></div>
+      <div id="skills-installed-detail" class="skills-installed-detail" hidden></div>
     </div>
 
     <div id="skills-tab-market" class="ec-tab-panel" hidden>
@@ -220,9 +254,16 @@ function bindPageEvents(page) {
     })
     page.querySelector('#skills-tab-installed').hidden = id !== 'installed'
     page.querySelector('#skills-tab-market').hidden = id !== 'market'
-    if (id === 'market' && !page._storeLoaded) {
-      page._storeLoaded = true
-      void doSearchInstall(page)
+    if (id === 'installed' && page._skillState.detailName) {
+      // 切回已安装时若仍在详情，保持详情；否则确保列表可见
+      openSkillDetailView(page, page._skillState.detailName, { keepIfMissing: true })
+    }
+    if (id === 'market') {
+      if (page._skillState.detailName) showInstalledList(page)
+      if (!page._storeLoaded) {
+        page._storeLoaded = true
+        void doSearchInstall(page)
+      }
     }
   })
 
@@ -334,10 +375,45 @@ function renderTagPanel(page) {
     .join('')
 }
 
+function installedListEl(page) {
+  return page.querySelector('#skills-installed-list')
+}
+
+function installedDetailEl(page) {
+  return page.querySelector('#skills-installed-detail')
+}
+
+function showInstalledList(page) {
+  page._skillState.detailName = ''
+  const list = installedListEl(page)
+  const detail = installedDetailEl(page)
+  const toolbar = page.querySelector('#skills-tab-installed .ec-toolbar')
+  const chips = page.querySelector('#skill-active-filters')
+  if (list) list.hidden = false
+  if (detail) {
+    detail.hidden = true
+    detail.innerHTML = ''
+  }
+  if (toolbar) toolbar.hidden = false
+  if (chips && chips.childElementCount) chips.hidden = false
+}
+
+function showInstalledDetail(page) {
+  const list = installedListEl(page)
+  const detail = installedDetailEl(page)
+  const toolbar = page.querySelector('#skills-tab-installed .ec-toolbar')
+  const chips = page.querySelector('#skill-active-filters')
+  if (list) list.hidden = true
+  if (detail) detail.hidden = false
+  if (toolbar) toolbar.hidden = true
+  if (chips) chips.hidden = true
+}
+
 async function loadSkills(page, { force = false } = {}) {
-  const body = page.querySelector('#skills-installed-body')
+  const body = installedListEl(page)
   if (!body) return
   const seq = ++_loadSeq
+  showInstalledList(page)
   body.innerHTML = `<div class="ec-loading">正在加载技能…</div>`
   try {
     const [data, agents, apps] = await Promise.all([
@@ -417,81 +493,116 @@ function renderActiveChips(page) {
 }
 
 function renderInstalledList(page) {
-  const body = page.querySelector('#skills-installed-body')
+  const body = installedListEl(page)
+  if (!body) return
+  if (page._skillState.detailName) {
+    // 详情态：只刷新详情内容，不打断当前查看
+    openSkillDetailView(page, page._skillState.detailName, { keepIfMissing: true })
+    return
+  }
   const countEl = page.querySelector('#skills-count')
   const st = page._skillState
   const list = filterSkills(st)
   renderActiveChips(page)
-  if (countEl) countEl.textContent = `共 ${list.length} 个技能`
+  if (countEl) countEl.textContent = `已安装技能 (${list.length})`
   if (!list.length) {
     body.innerHTML = `<div class="ec-empty">没有匹配的技能</div>`
     return
   }
-  body.innerHTML = `<div class="skills-list-grid">${list.map((s) => renderSkillCard(s, st)).join('')}</div>`
+  const custom = list.filter((s) => skillGroupOf(s) === 'custom')
+  const market = list.filter((s) => skillGroupOf(s) === 'market')
+  const sections = [
+    { key: 'custom', title: '用户自定义', items: custom },
+    { key: 'market', title: '来自市场', items: market },
+  ].filter((sec) => sec.items.length > 0)
+
+  body.innerHTML = sections
+    .map(
+      (sec) => `
+    <section class="skills-install-group" data-group="${esc(sec.key)}">
+      <h3 class="skills-install-group-title">${esc(sec.title)} <span class="skills-install-group-count">${sec.items.length}</span></h3>
+      <div class="skills-install-grid">
+        ${sec.items.map((s) => renderInstalledSkillCard(s)).join('')}
+      </div>
+    </section>`,
+    )
+    .join('')
   bindInstalledCardEvents(page, body)
 }
 
-function renderSkillCard(skill, state) {
+function renderInstalledSkillCard(skill) {
   const rawName = String(skill.name || '').trim()
   const name = esc(rawName)
-  const desc = esc((skill.description || skill.desc || '').trim())
+  const desc = esc(shortSkillDesc(skill))
   const enabled = skill.enabled !== false
-  const src = skillSourceOf(skill)
-  const version = esc(skill.version || '—')
-  const agents = state.agentUsage.get(rawName.toLowerCase()) || []
-  const apps = state.appUsage.get(rawName.toLowerCase()) || []
-  const perms = esc(skill.license || '跟随技能声明')
-  const canDelete = String(skill.category || '').toLowerCase() !== 'public'
+  const { letter, color } = skillAvatarMeta(rawName)
   const tags = getSkillTags(rawName)
-  const tagsHtml = tags
-    .slice(0, 3)
-    .map((t) => {
-      const m = getSkillTagMeta(t)
-      return `<span class="skill-card-tag" style="--tag-color:${m?.color || ''}">${esc(m?.label || t)}</span>`
-    })
-    .join('')
+  const firstTag = tags[0] ? getSkillTagMeta(tags[0]) : null
+  const tagHtml = firstTag
+    ? `<span class="skills-install-card-tag">${esc(firstTag.label || tags[0])}</span>`
+    : ''
 
   return `
-    <article class="skill-card ec-skill-card" data-name="${name}" data-status="${enabled ? 'enabled' : 'disabled'}" tabindex="0">
-      <div class="skill-card-main">
-        <div class="skill-card-head">
-          <span class="skill-card-icon">${getSkillIcon(rawName)}</span>
-          <strong class="skill-card-name">${name}</strong>
+    <article class="skills-install-card" data-name="${name}" data-status="${enabled ? 'enabled' : 'disabled'}" tabindex="0" role="button" aria-label="查看技能 ${name}">
+      <span class="skills-install-card-avatar" style="--skill-avatar:${color}" aria-hidden="true">${esc(letter)}</span>
+      <div class="skills-install-card-main">
+        <div class="skills-install-card-title-row">
+          <strong class="skills-install-card-name">${name}</strong>
+          ${tagHtml}
         </div>
-        <p class="skill-card-desc">${desc || '<em class="skill-card-desc-empty">暂无描述</em>'}</p>
-        <div class="ec-card-meta">
-          <span>版本 ${version}</span>
-          <span>${esc(skillSourceLabel(src))}</span>
-          <span>${agents.length} 个智能体</span>
-          <span>${apps.length} 个工作流</span>
-        </div>
-        <div class="ec-card-meta ec-card-meta--muted">许可证：${perms}</div>
-        ${tagsHtml ? `<div class="skill-card-tags">${tagsHtml}</div>` : ''}
+        <p class="skills-install-card-desc">${desc || '暂无描述'}</p>
       </div>
-      <div class="skill-card-actions ec-card-actions">
-        <label class="skill-toggle-wrap card-toggle" title="${enabled ? '全局启用' : '全局停用'}" data-stop="1">
-          <span class="ec-toggle-label">${enabled ? '全局启用' : '全局停用'}</span>
-          <span class="skill-toggle-switch">
-            <input type="checkbox" class="skill-toggle" ${enabled ? 'checked' : ''} data-name="${name}">
-            <span class="skill-toggle-slider"></span>
-          </span>
-        </label>
-        ${canDelete ? `<button type="button" class="skill-delete-btn" data-skill-name="${name}" data-stop="1" title="删除">${icon('trash', 12)}</button>` : ''}
-      </div>
+      <label class="skills-install-card-toggle" title="${enabled ? '已启用' : '已停用'}" data-stop="1">
+        <span class="skill-toggle-switch">
+          <input type="checkbox" class="skill-toggle" ${enabled ? 'checked' : ''} data-name="${name}">
+          <span class="skill-toggle-slider"></span>
+        </span>
+      </label>
     </article>`
 }
 
+async function toggleInstalledSkill(page, name, enable, toggleEl) {
+  const agents = page._skillState.agentUsage.get(String(name || '').toLowerCase()) || []
+  const apps = page._skillState.appUsage.get(String(name || '').toLowerCase()) || []
+  if (!enable && (agents.length || apps.length)) {
+    const tip = [
+      agents.length ? `智能体：${agents.slice(0, 5).join('、')}${agents.length > 5 ? '…' : ''}` : '',
+      apps.length ? `工作流：${apps.slice(0, 5).join('、')}${apps.length > 5 ? '…' : ''}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n')
+    const yes = await showConfirm(
+      `停用技能「${name}」将影响以下引用：\n\n${tip}\n\n确定全局停用？`,
+    )
+    if (!yes) {
+      if (toggleEl) toggleEl.checked = true
+      return false
+    }
+  }
+  try {
+    await api.enableSkill(name, enable)
+    toast(`技能「${name}」已${enable ? '全局启用' : '全局停用'}`, 'success')
+    const skill = page._skillState.skills.find((s) => s.name === name)
+    if (skill) skill.enabled = enable
+    return true
+  } catch (e) {
+    if (toggleEl) toggleEl.checked = !enable
+    toast('操作失败: ' + (e?.message || e), 'error')
+    return false
+  }
+}
+
 function bindInstalledCardEvents(page, body) {
-  body.querySelectorAll('.skill-card').forEach((card) => {
+  body.querySelectorAll('.skills-install-card').forEach((card) => {
     const name = card.dataset.name
     card.addEventListener('click', (e) => {
       if (e.target.closest('[data-stop]')) return
-      openSkillDetailDrawer(page, name)
+      openSkillDetailView(page, name)
     })
     card.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
-        openSkillDetailDrawer(page, name)
+        openSkillDetailView(page, name)
       }
     })
 
@@ -499,99 +610,119 @@ function bindInstalledCardEvents(page, body) {
     if (toggle) {
       toggle.addEventListener('click', (e) => e.stopPropagation())
       toggle.onchange = async () => {
-        const enable = toggle.checked
-        const agents = page._skillState.agentUsage.get(name.toLowerCase()) || []
-        const apps = page._skillState.appUsage.get(name.toLowerCase()) || []
-        if (!enable && (agents.length || apps.length)) {
-          const tip = [
-            agents.length ? `智能体：${agents.slice(0, 5).join('、')}${agents.length > 5 ? '…' : ''}` : '',
-            apps.length ? `工作流：${apps.slice(0, 5).join('、')}${apps.length > 5 ? '…' : ''}` : '',
-          ]
-            .filter(Boolean)
-            .join('\n')
-          const yes = await showConfirm(
-            `停用技能「${name}」将影响以下引用：\n\n${tip}\n\n确定全局停用？`,
-          )
-          if (!yes) {
-            toggle.checked = true
-            return
-          }
-        }
-        try {
-          await api.enableSkill(name, enable)
-          toast(`技能「${name}」已${enable ? '全局启用' : '全局停用'}`, 'success')
-          const skill = page._skillState.skills.find((s) => s.name === name)
-          if (skill) skill.enabled = enable
-          renderInstalledList(page)
-        } catch (e) {
-          toggle.checked = !enable
-          toast('操作失败: ' + (e?.message || e), 'error')
-        }
-      }
-    }
-
-    const delBtn = card.querySelector('.skill-delete-btn')
-    if (delBtn) {
-      delBtn.onclick = async (e) => {
-        e.stopPropagation()
-        const yes = await showConfirm(`确定删除技能「${name}」？\n此操作不可恢复。`)
-        if (!yes) return
-        try {
-          setBtnState(delBtn, 'loading', { loading: '…' })
-          await api.skillsUninstall(name)
-          toast(`技能「${name}」已删除`, 'success')
-          page._skillState.skills = page._skillState.skills.filter((s) => s.name !== name)
-          renderInstalledList(page)
-        } catch (err) {
-          toast('删除失败: ' + (err?.message || err), 'error')
-          setBtnState(delBtn, 'idle', { idle: '' })
-          delBtn.innerHTML = icon('trash', 12)
-        }
+        const ok = await toggleInstalledSkill(page, name, toggle.checked, toggle)
+        if (ok) renderInstalledList(page)
       }
     }
   })
 }
 
-function openSkillDetailDrawer(page, name) {
+function openSkillDetailView(page, name, { keepIfMissing = false } = {}) {
   const skill = page._skillState.skills.find((s) => s.name === name)
-  if (!skill) return
+  const detail = installedDetailEl(page)
+  if (!detail) return
+  if (!skill) {
+    if (keepIfMissing) return
+    showInstalledList(page)
+    renderInstalledList(page)
+    return
+  }
+  page._skillState.detailName = skill.name
+  showInstalledDetail(page)
+
   const agents = page._skillState.agentUsage.get(name.toLowerCase()) || []
   const apps = page._skillState.appUsage.get(name.toLowerCase()) || []
   const src = skillSourceOf(skill)
   const enabled = skill.enabled !== false
-  openDrawer(page, {
-    title: skill.name,
-    subtitle: `${esc(skillSourceLabel(src))} · ${enabled ? '全局启用' : '全局停用'}`,
-    body: `
-      <section class="role-drawer-section"><h4>描述</h4><p>${esc(skill.description || skill.desc || '暂无描述')}</p></section>
-      <section class="role-drawer-section"><h4>版本</h4><p>${esc(skill.version || '—')}</p></section>
-      <section class="role-drawer-section"><h4>许可证</h4><p>${esc(skill.license || '跟随技能声明')}</p></section>
-      <section class="role-drawer-section"><h4>权限</h4><p>${esc(skill.permissions || '跟随技能声明 / 运行时权限')}</p></section>
-      <section class="role-drawer-section"><h4>依赖</h4><p class="role-drawer-muted">依赖信息由技能包声明；当前接口未返回详细依赖列表。</p></section>
-      <section class="role-drawer-section"><h4>使用位置</h4>
-        <p>智能体（${agents.length}）：${agents.length ? esc(agents.join('、')) : '未被智能体引用'}</p>
-        <p style="margin-top:8px">工作流（${apps.length}）：${apps.length ? esc(apps.join('、')) : '未被工作流引用'}</p>
-      </section>
-      <section class="role-drawer-section"><h4>更新记录</h4><p class="role-drawer-muted">暂无版本历史</p></section>
-      <section class="role-drawer-section"><h4>安装路径</h4><p class="role-drawer-muted">${esc(skill.path || skill.location || (src === 'public' ? '系统技能目录' : '自定义技能目录'))}</p></section>
-    `,
-    foot: `
-      <button type="button" class="btn btn-secondary" data-act="toggle">${enabled ? '全局停用' : '全局启用'}</button>
-      <button type="button" class="btn btn-primary" data-act="close">关闭</button>
-    `,
+  const canDelete = String(skill.category || '').toLowerCase() !== 'public'
+  const desc = shortSkillDesc(skill) || '暂无描述'
+  const { letter, color } = skillAvatarMeta(skill.name)
+  const sourceText =
+    src === 'public'
+      ? '市场（系统内置）'
+      : src === 'skillhub'
+        ? '市场（SkillHub）'
+        : '用户自定义'
+  const pathText =
+    skill.path || skill.location || (src === 'public' ? '系统技能目录' : '自定义技能目录')
+
+  detail.innerHTML = `
+    <div class="skills-detail-top">
+      <button type="button" class="skills-detail-back" data-act="back" aria-label="返回已安装列表">
+        <span aria-hidden="true">‹</span>
+        <span>全部技能 / 已安装</span>
+      </button>
+      <div class="skills-detail-top-actions">
+        <span class="skills-detail-status-pill">${enabled ? '已安装' : '已停用'}</span>
+        <label class="skills-install-card-toggle" title="${enabled ? '已启用' : '已停用'}" data-stop="1">
+          <span class="skill-toggle-switch">
+            <input type="checkbox" class="skill-toggle" id="skill-detail-toggle" ${enabled ? 'checked' : ''}>
+            <span class="skill-toggle-slider"></span>
+          </span>
+        </label>
+        ${
+          canDelete
+            ? `<button type="button" class="skills-detail-more-btn" data-act="delete" title="删除技能">${icon('trash', 14)}</button>`
+            : ''
+        }
+      </div>
+    </div>
+
+    <header class="skills-detail-hero">
+      <span class="skills-install-card-avatar skills-detail-hero-avatar" style="--skill-avatar:${color}" aria-hidden="true">${esc(letter)}</span>
+      <div class="skills-detail-hero-text">
+        <h2 class="skills-detail-title">${esc(skill.name)}</h2>
+        <div class="skills-detail-source"><span class="skills-detail-source-label">来源</span> ${esc(sourceText)}</div>
+        <p class="skills-detail-lead">${esc(desc)}</p>
+      </div>
+    </header>
+
+    <section class="skills-detail-section">
+      <h3 class="skills-detail-section-title">技能</h3>
+      <p class="skills-detail-section-hint">Skills 会在与对话相关时由智能体自动调用。</p>
+      <article class="skills-detail-content-card">
+        <strong class="skills-detail-content-name">${esc(skill.name)}</strong>
+        <p class="skills-detail-content-desc">${esc(desc)}</p>
+      </article>
+    </section>
+
+    <section class="skills-detail-section">
+      <h3 class="skills-detail-section-title">详情</h3>
+      <div class="skills-detail-meta-grid">
+        <div><span class="skills-detail-meta-label">版本</span><span>${esc(skill.version || '—')}</span></div>
+        <div><span class="skills-detail-meta-label">许可证</span><span>${esc(skill.license || '跟随技能声明')}</span></div>
+        <div><span class="skills-detail-meta-label">权限</span><span>${esc(skill.permissions || '跟随技能声明 / 运行时权限')}</span></div>
+        <div><span class="skills-detail-meta-label">安装路径</span><span class="skills-detail-mono">${esc(pathText)}</span></div>
+        <div><span class="skills-detail-meta-label">智能体引用</span><span>${agents.length ? esc(agents.join('、')) : '未被智能体引用'}</span></div>
+        <div><span class="skills-detail-meta-label">工作流引用</span><span>${apps.length ? esc(apps.join('、')) : '未被工作流引用'}</span></div>
+      </div>
+    </section>
+  `
+
+  detail.querySelector('[data-act="back"]')?.addEventListener('click', () => {
+    showInstalledList(page)
+    renderInstalledList(page)
   })
-  const root = page.querySelector('#ecDrawer')
-  root.querySelector('[data-act="close"]')?.addEventListener('click', () => closeDrawer(page))
-  root.querySelector('[data-act="toggle"]')?.addEventListener('click', async () => {
-    const next = !enabled
+
+  const toggle = detail.querySelector('#skill-detail-toggle')
+  if (toggle) {
+    toggle.onchange = async () => {
+      const ok = await toggleInstalledSkill(page, name, toggle.checked, toggle)
+      if (ok) openSkillDetailView(page, name)
+    }
+  }
+
+  detail.querySelector('[data-act="delete"]')?.addEventListener('click', async () => {
+    const yes = await showConfirm(`确定删除技能「${name}」？\n此操作不可恢复。`)
+    if (!yes) return
     try {
-      await api.enableSkill(name, next)
-      toast(`已${next ? '启用' : '停用'}`, 'success')
-      skill.enabled = next
-      closeDrawer(page)
+      await api.skillsUninstall(name)
+      toast(`技能「${name}」已删除`, 'success')
+      page._skillState.skills = page._skillState.skills.filter((s) => s.name !== name)
+      showInstalledList(page)
       renderInstalledList(page)
-    } catch (e) {
-      toast('操作失败: ' + (e?.message || e), 'error')
+    } catch (err) {
+      toast('删除失败: ' + (err?.message || err), 'error')
     }
   })
 }
