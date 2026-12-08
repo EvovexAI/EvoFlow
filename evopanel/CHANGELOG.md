@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.73] - 2026-12-08
+
+相对 **1.3.72**：修复 macOS 正式包编译（非 Windows 勿依赖 browser_cdp_server）。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.73.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **macOS 构建**：`set_webview_zoom` 日志在非 Windows 不再引用 Windows-only 模块
+
 ## [1.3.72] - 2026-12-08
 
 相对 **1.3.71**：技能页详情与分组；插件面板/作曲器技能；V4 滚动锚点。

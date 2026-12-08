@@ -2093,7 +2093,7 @@ pub fn set_webview_zoom(window: tauri::WebviewWindow, scale: f64) -> Result<(), 
     // inner_size 不必等：WebView2 ZoomFactor 不改变窗口物理尺寸，改的只是 CSS 视口。
     let after = window.inner_size().map(|s| (s.width, s.height)).unwrap_or((0, 0));
     let dpi = window.scale_factor().unwrap_or(1.0);
-    super::browser_cdp_server::log_line(&format!(
+    let zoom_line = format!(
         "[browser-embed] set_webview_zoom scale={clamped:.3} \
          inner_phys=({}x{}) inner_before=({}x{}) dpi={dpi:.3} \
          css_would_be≈{:.0}",
@@ -2102,7 +2102,12 @@ pub fn set_webview_zoom(window: tauri::WebviewWindow, scale: f64) -> Result<(), 
         before.0,
         before.1,
         after.0 as f64 / (dpi * clamped).max(1e-6)
-    ));
+    );
+    // browser_cdp_server is Windows-only; keep macOS/Linux release builds compiling.
+    #[cfg(target_os = "windows")]
+    super::browser_cdp_server::log_line(&zoom_line);
+    #[cfg(not(target_os = "windows"))]
+    eprintln!("{zoom_line}");
     Ok(())
 }
 
