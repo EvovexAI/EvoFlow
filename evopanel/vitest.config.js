@@ -406,6 +406,8 @@ export default defineConfig({
       'tests/replay-real-run-81320d61e8cc-diag.test.js',
       // 点开会话 → 上屏 全链路分段耗时诊断（openTrace）
       'tests/open-trace-stages.test.ts',
+      // 目录补拉：online 尾窗 snapshot 不得抬 directoryRevision（ROWS_RANGE_REPEAT）
+      'tests/turn-navigator-directory-invalidate.test.ts',
       // 右栏「Agent 应用」启动器（选已安装 UI 扩展 → 右侧开签）
       'tests/right-stage-agent-app-launcher.test.tsx',
       // 右栏 Agent 应用：先开签再起服务（冷启动不能卡住 UI）

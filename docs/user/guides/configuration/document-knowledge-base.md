@@ -11,6 +11,6 @@
 | API | 体系 | 谁在用 |
 |-----|------|--------|
 | `/api/knowledge`（dataset） | 旧上传文档残留 | 旧脚本。新实例列表为空是正常的 |
-| `/api/knowledge/owned` | **现在的知识库** | 面板知识库页，以及员工 / 智能体检索 |
+| `/api/knowledge/owned` | **现在的知识库** | 面板知识库页，以及BOT / 智能体检索 |
 
-AI 检索只读 owned 知识库。给旧 dataset 同步文件，面板里的「问 AI」和员工绑定库都不会看到。
+AI 检索只读 owned 知识库。给旧 dataset 同步文件，面板里的「问 AI」和BOT绑定库都不会看到。

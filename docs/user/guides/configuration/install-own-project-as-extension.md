@@ -2,7 +2,7 @@
 
 > 本文档面向**项目开发者**：你想把自研的 Web 应用（React/Vue/静态页/任何 http 服务）嵌入 EvoPanel，让它在侧栏「Agent应用」分组里出现，点击就能打开。
 >
-> **产品定位**：Agent 应用中心把多来源业务应用统一进一份列表、在面板内打开；嵌入只是「承载」，通过 Bridge / API 接工作流、AI 员工、知识库才是「AI 集成」。概念与 F4 架构见 [Agent 应用中心](../../explanation/agent-applications.md)。
+> **产品定位**：Agent 工作流把多来源业务应用统一进一份列表、在面板内打开；嵌入只是「承载」，通过 Bridge / API 接工作流、BOT、知识库才是「AI 集成」。概念与 F4 架构见 [Agent 工作流](../../explanation/agent-applications.md)。
 
 ---
 
@@ -429,7 +429,7 @@ callEvoFlow('ready')
 const ctx = await callEvoFlow('context.get')
 console.log('当前对话上下文:', ctx)
 
-// 派发任务给智能体员工
+// 派发任务给BOT
 await callEvoFlow('tasks.dispatch', {
   agent_code: 'code-agent',
   content: '分析这个视频'
@@ -552,7 +552,7 @@ curl -X DELETE http://127.0.0.1:<port>/api/ui-extensions/my-ops
 
 > **手写 / 脚本写 registry.json 的格式要求**：UTF-8 **无 BOM** 的 JSON **数组**（单条也写成 `[ { … } ]`）。PowerShell 5.1 的 `Set-Content -Encoding UTF8` 会带 BOM，且管道会把单元素数组拆成裸对象——两者都会让旧版面板静默不显示Agent应用（新版面板/网关已兼容读取，但落盘仍应规范：`[IO.File]::WriteAllText($f, $json, [Text.UTF8Encoding]::new($false))`，数组用 `ConvertTo-Json -InputObject`）。
 >
-> **更推荐的整包方式**：如果Agent应用要和技能/员工/知识库一起分发，打成资源包（`evoflow.organization.json` 的 `extensions` 原语），导入一次全装好——见 [[guides/configuration/resource-packs|资源包与资源市场]]。
+> **更推荐的整包方式**：如果Agent应用要和技能/BOT/知识库一起分发，打成资源包（`evoflow.organization.json` 的 `extensions` 原语），导入一次全装好——见 [[guides/configuration/resource-packs|资源包与资源市场]]。
 
 ### Q: 如何卸载？
 
@@ -574,7 +574,7 @@ curl -X DELETE http://127.0.0.1:<port>/api/ui-extensions/my-ops
 
 ## 相关阅读
 
-- [[explanation/agent-applications|Agent 应用中心概念]] — 定位、六大模块、承载 vs AI 集成
+- [[explanation/agent-applications|Agent 工作流概念]] — 定位、六大模块、承载 vs AI 集成
 - [[guides/configuration/evopanel-guide|EvoFlow 桌面端使用指南]] — 侧栏与Agent应用入口
 - [[guides/configuration/tools-mcp|工具与 MCP]] — Agent应用可用的 Bridge 协议
 - [[guides/configuration/settings|面板设置]] — Agent应用管理与配置

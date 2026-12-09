@@ -120,18 +120,18 @@
 5. 查看 `logs/` 目录下当天的 `gateway-YYYY-MM-DD.log` 中自动化（automation）相关日志
 6. 如果是飞书推送任务，确认飞书渠道配置正确，机器人有发送消息权限
 
-### 问题：智能体员工没产出 / 汇报未写完
+### 问题：BOT 没产出 / 汇报未写完
 
 排查：
 
-1. 侧栏 **BOT** → 确认页头 **自动巡检已开启**，员工状态为 **已启用**（非已停用 / 草稿；草稿先 **确认启用**）
+1. 侧栏 **BOT** → 确认页头 **自动巡检已开启**，BOT状态为 **已启用**（非已停用 / 草稿；草稿先 **确认启用**）
 2. 岗位是否绑定了**管辖工作空间**；无工作区时难以落盘交付
-3. 打开该员工详情 → **巡检记录** / **工作过程**，看本轮是否中断或「本轮汇报未写完」；也可在全局助手 **小V** 的员工会话里按需打开
+3. 打开该BOT详情 → **巡检记录** / **工作过程**，看本轮是否中断或「本轮汇报未写完」；也可在全局助手 **小V** 的BOT会话里按需打开
 4. 「待审批」是否堆着未处理项（常见是交接 **同意派发** 卡住下游；少数是事项「同意」）
 5. 交工后应在 [任务中心](tasks/task-center.md) [[guides/tasks/task-center|任务中心]] 或工作项详情看 **任务总结** 再验收；有下游时还看是否 **待闭环**
 6. 同级要对齐：派发 / wake / 小V / [部门群聊](chat/dept-group-chat.md)；同一上级下的平级**可以**正式交工，跨上级不行
 7. 卡片若提示「近期没干活」，先看健康 Tab 与工作过程，再改 **系统提示词**
-8. 完整说明见 [智能体员工](configuration/smart-employees.md)；首次上手见 [加人](../tutorials/hire-first-smart-employee.md)
+8. 完整说明见 [BOT](configuration/smart-employees.md)；首次上手见 [加人](../tutorials/hire-first-smart-employee.md)
 
 ### 问题：知识库和资产中心放哪边？
 
@@ -225,7 +225,7 @@
 
 ## 相关阅读
 
-- [[guides/configuration/smart-employees|智能体员工]] — 员工问题完整排查
+- [[guides/configuration/smart-employees|BOT]] — BOT问题完整排查
 - [[guides/configuration/tools-mcp|工具与 MCP]] — 工具调用问题排查
 - [[getting-started/installation|安装指南]] — 部署与安装问题
 - [[guides/integration/feishu-integration|飞书集成]] — 飞书渠道问题排查

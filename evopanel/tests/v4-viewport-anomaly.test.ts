@@ -519,4 +519,52 @@ describe('collectViewportAnomalies', () => {
     })
     expect(stillReal.some((a) => a.code === 'FOLLOW_STREAM_JUMP')).toBe(true)
   })
+
+  it('flags streaming follow=1 with large bottom gap as FOLLOW_NOT_STICKING', () => {
+    // gap = 3700 - 615 - 2880 = 205（现场流式不吸底）
+    const anomalies = collectViewportAnomalies({
+      ...base,
+      scrollTop: 2880,
+      following: true,
+      scrollEntries: [
+        {
+          atMs: 999_800,
+          jump: false,
+          source: 'scrollToBottom:skip',
+          followingAttr: 'true',
+        },
+      ],
+    })
+    const hit = anomalies.find((a) => a.code === 'FOLLOW_NOT_STICKING')
+    expect(hit).toBeTruthy()
+    expect(hit?.severity).toBe('error')
+    expect(formatAnomalyBadge(anomalies)).toContain('流式跟底未吸底')
+    expect(hit?.detail).toMatch(/gap=205/)
+    expect(hit?.detail).toMatch(/skip×1/)
+  })
+
+  it('does not flag FOLLOW_NOT_STICKING when settled, unfollowed, or near bottom', () => {
+    expect(
+      collectViewportAnomalies({
+        ...base,
+        scrollTop: 2880,
+        following: true,
+        uiTurnSettled: true,
+      }).some((a) => a.code === 'FOLLOW_NOT_STICKING'),
+    ).toBe(false)
+    expect(
+      collectViewportAnomalies({
+        ...base,
+        scrollTop: 2880,
+        following: false,
+      }).some((a) => a.code === 'FOLLOW_NOT_STICKING'),
+    ).toBe(false)
+    // gap = 3700-615-3000 = 85 < 120
+    expect(
+      collectViewportAnomalies({
+        ...base,
+        following: true,
+      }).some((a) => a.code === 'FOLLOW_NOT_STICKING'),
+    ).toBe(false)
+  })
 })

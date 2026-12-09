@@ -31,9 +31,9 @@
 3. 选择对应的智能体，保存后该飞书对话的消息会自动转发给绑定的智能体处理
 4. 也可以不绑定固定智能体，由用户通过指令动态切换
 
-### 智能体员工 / 小V 专属绑定
+### BOT / 小V 专属绑定
 
-除会话映射外，还可在 **智能体员工** 页、智能体「接到飞书」、或 **消息渠道 → 飞书** 下方名册中扫码，为岗位绑定**专属飞书机器人**。飞书渠道页可查看绑定关系并继续绑其他岗位。岗位值班与委派详见 [智能体员工](../configuration/smart-employees.md) [[guides/configuration/smart-employees|智能体员工]]。
+除会话映射外，还可在 **BOT** 页、智能体「接到飞书」、或 **消息渠道 → 飞书** 下方名册中扫码，为岗位绑定**专属飞书机器人**。飞书渠道页可查看绑定关系并继续绑其他岗位。岗位值班与委派详见 [BOT](../configuration/smart-employees.md) [[guides/configuration/smart-employees|BOT]]。
 
 #### 多岗位和同事同一群协作（操作指南）
 
@@ -102,6 +102,6 @@
 ## 相关阅读
 
 - [[guides/integration/im-channels|IM 消息渠道配置]] — 全渠道配置总览
-- [[guides/configuration/smart-employees|智能体员工]] — 飞书专属绑定与审批推送
+- [[guides/configuration/smart-employees|BOT]] — 飞书专属绑定与审批推送
 - [[guides/configuration/settings|面板设置]] — IM 通信 Tab 配置
 - [[guides/chat/shortcut-commands|快捷指令]] — 飞书端可用指令列表

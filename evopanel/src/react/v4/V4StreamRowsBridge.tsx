@@ -35,7 +35,12 @@ import {
   v4OpenSinceClickMs,
 } from "../lib/v4-lifecycle-log.js";
 import { markStreamCompareSession } from "../lib/stream-compare-file-log.js";
-import { bindOpenTraceThread, endOpenTrace, markOpenStage } from "@zcode/ui/lib/openTrace.js";
+import {
+  bindOpenTraceThread,
+  endOpenTrace,
+  markOpenStage,
+  scheduleStickBottomOpenCheck,
+} from "@zcode/ui/lib/openTrace.js";
 import { publishV4DisplayAuthority } from "./v4Gate.js";
 import { getV4TimelineBusy, setV4TimelineBusy } from "./v4-timeline-busy-store.js";
 import { isSessionExecuting } from "../lib/session-execution/queries.js";
@@ -1692,23 +1697,16 @@ export function V4StreamRowsBridge(props: {
           openKind: leaseForSession?.openKind ?? null,
         },
       );
-      // 上屏：等一帧 rAF，确保浏览器真的把内容画出来（此时才算「用户看得到」）。
+      // 上屏：等一帧 rAF，再轮询 stick_bottom（贴底几何），再 endOpenTrace。
+      // 只 paint 不够——现场常「paint 成功但 scrollTop=0 空白」。
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           markOpenStage("paint", "浏览器已上屏（连续两帧 rAF 后）", { rowCount });
-          endOpenTrace({
-            status:
-              sinceClick != null && sinceClick >= 3000
-                ? "error"
-                : sinceClick != null && sinceClick >= 1200
-                  ? "warn"
-                  : "ok",
-            detail: {
-              rowCount,
-              connectingWaitedMs: waitedMs,
-              openKind: leaseForSession?.openKind ?? null,
-              sinceClickMs: sinceClick,
-            },
+          scheduleStickBottomOpenCheck({
+            rowCount,
+            sinceClickMs: sinceClick,
+            openKind: leaseForSession?.openKind ?? null,
+            connectingWaitedMs: waitedMs,
           });
         });
       });

@@ -1,7 +1,7 @@
-# 员工 · 知识库 · 工作流 · 任务中心：接口与 CLI
+# BOT · 知识库 · 工作流 · 任务中心：接口与 CLI
 
 > **给谁看**：要用脚本、curl、外部 Agent，或 `evoflow` CLI 操作这四块能力时读本文。  
-> **面板怎么点**：员工 / 知识库 / 工作流 / 任务中心各自的操作指南见文末「相关阅读」。面板「使用指南」里 **概览 → 操作 → 接口 → FAQ → 更多文档**，「接口」Tab 摘录常用调用。  
+> **面板怎么点**：BOT / 知识库 / 工作流 / 任务中心各自的操作指南见文末「相关阅读」。面板「使用指南」里 **概览 → 操作 → 接口 → FAQ → 更多文档**，「接口」Tab 摘录常用调用。  
 > **权威目录**：运行中的 Gateway 可开 `http://127.0.0.1:<port>/docs`；平台 action 完整清单用 `GET /api/platform/catalog`。
 
 关键词检索：`employees.list` `employees.dispatch` `knowledge.create` `knowledge.search` `workflow.run` `tasks.list` `items.create` `接口 CLI`。
@@ -14,7 +14,7 @@
 
 | 模块 | 面板入口 | 操作指南 | 接口示例与说明 |
 |------|----------|----------|----------------|
-| **智能体员工** | `#/proactive` | [员工](../configuration/smart-employees.md) | **示例**：`POST /api/platform` → `employees.list` / `employees.dispatch`；CLI `evoflow employees list`。**说明**：岗位名册、雇佣、派活、值班启停；写操作需 `confirm:true`。详见 [§员工](#employees) |
+| **BOT** | `#/proactive` | [BOT](../configuration/smart-employees.md) | **示例**：`POST /api/platform` → `employees.list` / `employees.dispatch`；CLI `evoflow employees list`。**说明**：岗位名册、雇佣、派活、值班启停；写操作需 `confirm:true`。详见 [§BOT](#employees) |
 | **知识库** | `#/knowledge` | [知识库](../configuration/knowledge-base.md) | **示例**：`knowledge.create` / `knowledge.search`；REST 面板走 `/api/knowledge/owned`；CLI `evoflow knowledge …`。**说明**：自有库 CRUD、笔记写入与检索；勿用旧 `/api/knowledge` dataset。详见 [§知识库](#knowledge) |
 | **工作流** | `#/apps` | [工作流](../configuration/app-center.md) | **示例**：`workflow.run`；CLI `evoflow workflow run <App_id>`；REST `POST /api/apps/{id}/run`。**说明**：运行路径 CLI/REST 齐全；创建/发布优先 platform 或 `/api/apps`。详见 [§工作流](#workflow) |
 | **任务中心** | `#/tasks` | [任务中心](../tasks/task-center.md) | **示例**：协作任务 `tasks.*` / `evoflow tasks …`；我的事项 `items.*` / `evoflow items …`。**说明**：**tasks ≠ items**——台账结案用 tasks，随手备忘用 items。详见 [§任务中心](#tasks-items) |
@@ -71,7 +71,7 @@ evoflow items list
 
 | 前缀 | 对应模块 |
 |------|----------|
-| `/api/proactive` 等 | 员工仪表盘等（部分能力也经 platform `employees.*`） |
+| `/api/proactive` 等 | BOT仪表盘等（部分能力也经 platform `employees.*`） |
 | `/api/knowledge/owned` | **当前**知识库面板与检索 |
 | `/api/apps` | 工作流 CRUD / 发布 / 运行 / 版本 |
 | `/api/tasks` | 任务中心细粒度（队列、子任务、验收等） |
@@ -82,7 +82,7 @@ evoflow items list
 
 <a id="employees"></a>
 
-## 一、员工（`employees.*`）
+## 一、BOT（`employees.*`）
 
 **用途**：岗位名册、一次创建 / 雇佣、改岗、派活、唤醒、值班启停、工作日志与轨迹。  
 **易混**：智能体能力包 = `agents.*`；值班岗位 = `employees.*`。先有智能体再 `hire`，或用 `employees.create` 一次建岗。
@@ -120,7 +120,7 @@ curl -s http://127.0.0.1:8001/api/platform \
 | `employees.hire` · `… hire --file` | write | `agent_code` 必填（智能体须已存在）；`role_name?`，`reports_to?`，`heartbeat_schedule?`… | 把已有智能体雇成值班岗 |
 | `employees.update` · `… update` | write | `agent_code` + 要改的字段 | 更新后的岗位配置。`responsibilities` 写入提示词的 `## 岗位职责` 段（可重复改，传 `[]` 表示不动段落）；`tools`/`mcp_servers` 会镜像到智能体，非法名如实报错 |
 | `employees.dispatch` · `… dispatch` | write | `agent_code` 或 `role_name`，`goal`；`description?`，`priority?`，`source?` | 后台值班轮；返回任务 / round 信息（需 Gateway） |
-| `employees.wake` · `… wake` | write | `target`/`agent_code`/`role_name`；`goal?`，`task_id?` | 叫醒在岗员工（需 Gateway） |
+| `employees.wake` · `… wake` | write | `target`/`agent_code`/`role_name`；`goal?`，`task_id?` | 叫醒在岗BOT（需 Gateway） |
 | `employees.pause` / `resume` / `stop` | write | `agent_code` | pause=停巡检；stop=停在途轮次并挂起；resume **同时解挂起并重排下次心跳**（返回 `patrol_rearmed`，为 false 说明未开排程） |
 | `employees.delete` | destructive | `agent_code`，`delete_agent?` | 删岗位；可选一并删智能体 |
 | `employees.worklog` / `trail` | read | `agent_code` 或 `role_name`；日志可加 `day`/`days`/`round_id`；轨迹可加 `round_id`/`max_steps` | `rounds`/`tasks`；轨迹含 `steps[]`、`tool_counts`。日志传 `round_id` 时只返回该轮（缺省回溯近 7 日，不必猜日期） |
@@ -136,7 +136,7 @@ curl -s http://127.0.0.1:8001/api/platform \
 ## 二、知识库（`knowledge.*`）
 
 **用途**：平台自有知识库（`kb_…`）的创建、笔记写入、检索、重索引。  
-**易混**：面板与员工绑定走 **`/api/knowledge/owned`**；旧 dataset `/api/knowledge` 对不上现在的「问 AI」。
+**易混**：面板与BOT绑定走 **`/api/knowledge/owned`**；旧 dataset `/api/knowledge` 对不上现在的「问 AI」。
 
 ### 接口示例
 
@@ -263,8 +263,8 @@ curl -s http://127.0.0.1:8001/api/apps/runs/<runId>
 
 | 账本 | 域 / CLI | 含义 |
 |------|----------|------|
-| **协作任务** | `tasks.*` · `evoflow tasks` | AI/员工正式台账：进度、结案、轨迹 |
-| **我的事项** | `items.*` · `evoflow items` | 用户待办备忘；要员工干再 `items.dispatch` |
+| **协作任务** | `tasks.*` · `evoflow tasks` | AI/BOT正式台账：进度、结案、轨迹 |
+| **我的事项** | `items.*` · `evoflow items` | 用户待办备忘；要BOT干再 `items.dispatch` |
 
 不要把随手备忘直接建成协作任务。
 
@@ -330,7 +330,7 @@ curl -s http://127.0.0.1:8001/api/tasks/<task_id>
 | `items.get` · `… get` | read | `item_id` | 事项详情 |
 | `items.create` · `… create --file` | write | `title` 必填；带 `assignee`/`assignee_intent` 时创建即派发开工；`notes?`，`priority?`，`due_at?`，`tags?`… | 新 `item_id`（有责任人则已派发） |
 | `items.update` · `… update` | write | `item_id` + 字段 | 更新后事项 |
-| `items.dispatch` · `… dispatch` | write | `item_id`，`agent_code`；`wake_now?`，`force?` | 派生可执行 Task 并可选叫醒员工 |
+| `items.dispatch` · `… dispatch` | write | `item_id`，`agent_code`；`wake_now?`，`force?` | 派生可执行 Task 并可选叫醒BOT |
 | `items.delete` · `… delete` | destructive | `item_id` | 删除结果 |
 
 面板上的「确认完成 / 要求修改 / 同意派发」等验收动作，细粒度多在 `GET/POST /api/tasks/...` 与审批域 `approvals.*`；行政结案优先 `tasks.set_state` / CLI `tasks state`。
@@ -339,7 +339,7 @@ curl -s http://127.0.0.1:8001/api/tasks/<task_id>
 
 ## 相关阅读
 
-- [员工操作](../configuration/smart-employees.md) · [员工概念](../../explanation/smart-employees.md)
+- [BOT操作](../configuration/smart-employees.md) · [BOT概念](../../explanation/smart-employees.md)
 - [知识库](../configuration/knowledge-base.md)
 - [工作流](../configuration/app-center.md)
 - [任务中心操作](../tasks/task-center.md) · [任务中心概念](../../explanation/task-center.md)

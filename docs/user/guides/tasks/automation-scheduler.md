@@ -129,5 +129,5 @@ curl -X POST http://localhost:8001/api/automation/{id}/run
 
 - [[guides/tasks/scheduled-tasks|自动化操作指南]] — 日常操作面板的上层入口
 - [[guides/tasks/task-center|任务中心]] — 多步骤协作任务看板
-- [[guides/chat/goal-agent|目标智能体]] — 长程自驱任务
+- [[guides/chat/goal-agent|目标模式]] — 长程自驱任务
 - [[tutorials/automation-task|自动化任务教程]] — 动手创建第一个自动化任务

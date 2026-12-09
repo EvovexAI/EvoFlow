@@ -217,22 +217,78 @@ function shouldInvalidatePlanDirectory(frame: ConversationTopicFrame): boolean {
 }
 
 /**
- * 问题导航目录是否需要失效。
+ * 问题导航目录是否需要失效（delta 帧）。
  * not-enough-queries 终态曾只以 logEpoch 判定，导致同一 epoch
  * 内追加 real-user query 后永久命中缓存。判定条件：
- * - snapshot 整体替换 → true（全新状态，终态作废）；
  * - row.removed → true（rewind/分支裁剪改变可导航 query 集合）；
  * - row.appended/row.upserted 命中 realUser userInput → true（新增/变更用户问题）；
  * - 其余 delta（assistant text、tool、reasoning 流式）→ false，不触发重探测。
+ *
+ * snapshot 帧请用 {@link shouldInvalidateTurnNavigatorDirectoryOnSnapshot}：
+ * 同 epoch 的 online 尾窗刷新不得抬 revision（否则 loadAllOlder↔软顶互殴）。
  */
 function shouldInvalidateTurnNavigatorDirectory(frame: ConversationTopicFrame): boolean {
-  if (frame.payload.kind === "snapshot") return true;
+  if (frame.payload.kind === "snapshot") {
+    // applyFrame(snapshot) 走专用判定；此处 true 仅作保守兜底。
+    return true;
+  }
   return frame.payload.deltas.some((delta) => {
     if (delta.op === "row.removed") return true;
     if (delta.op !== "row.appended" && delta.op !== "row.upserted") return false;
     const row = delta.row;
     return row.kind === "userInput" && row.origin === "realUser";
   });
+}
+
+function realUserQueryRowIds(
+  snapshot: ConversationSnapshot | null | undefined,
+): number[] {
+  if (!snapshot?.rows?.window?.length) return [];
+  const out: number[] = [];
+  for (const row of snapshot.rows.window) {
+    if (row.kind === "userInput" && row.origin === "realUser") {
+      out.push(row.rowId);
+    }
+  }
+  return out;
+}
+
+/**
+ * snapshot 是否抬 turnNavigatorDirectoryRevision。
+ * 订投影首帧 / recovery / epoch 变化 → 必须抬。
+ * 同 epoch online 尾窗刷新（软顶裁回）→ **不抬**，否则 Timeline 目录补拉
+ * 与尾窗 snapshot 抢同一 beforeRowId（ROWS_RANGE_REPEAT + !JUMP）。
+ * 仅当出现新的 realUser 问，或尾窗范围内丢了已有问（rewind）才抬。
+ */
+export function shouldInvalidateTurnNavigatorDirectoryOnSnapshot(opts: {
+  previous: ConversationSnapshot | null;
+  next: ConversationSnapshot;
+  subscribeMode: "snapshot" | "resume" | null;
+  recovery: boolean;
+  hadAppliedBase: boolean;
+}): boolean {
+  if (!opts.hadAppliedBase || opts.subscribeMode !== null || opts.recovery) {
+    return true;
+  }
+  if (
+    String(opts.previous?.logEpoch ?? "") !== String(opts.next.logEpoch ?? "")
+  ) {
+    return true;
+  }
+  const prevIds = new Set(realUserQueryRowIds(opts.previous));
+  const nextIds = realUserQueryRowIds(opts.next);
+  for (const id of nextIds) {
+    if (!prevIds.has(id)) return true;
+  }
+  const nextFirst = opts.next.rows.window[0]?.rowId;
+  const nextLast =
+    opts.next.rows.window[opts.next.rows.window.length - 1]?.rowId;
+  if (nextFirst == null || nextLast == null) return false;
+  const nextSet = new Set(nextIds);
+  for (const id of prevIds) {
+    if (id >= nextFirst && id <= nextLast && !nextSet.has(id)) return true;
+  }
+  return false;
 }
 
 function logSubagentProjectionTransition(
@@ -1235,15 +1291,28 @@ export class ConversationProjectionStore {
         this.shareSnapshotRows(frame.payload.snapshot),
         "tail",
       );
+      const previousSnapshot = this.state.snapshot;
       const snapshot = mergePreservedOlderRowsIntoTailSnapshot(
-        this.state.snapshot,
+        previousSnapshot,
         cappedIncoming,
       );
+      const invalidateTurnNav = shouldInvalidateTurnNavigatorDirectoryOnSnapshot({
+        previous: previousSnapshot,
+        next: snapshot,
+        subscribeMode: context.subscribeMode,
+        recovery: context.recovery,
+        hadAppliedBase,
+      });
       this.setState({
         snapshot,
         planDirectoryRevision: this.state.planDirectoryRevision + 1,
-        // snapshot 整体替换后 real-user query 集合可能已变，终态缓存必须失效。
-        turnNavigatorDirectoryRevision: this.state.turnNavigatorDirectoryRevision + 1,
+        // 勿对同 epoch online 尾窗刷新无条件 +1：会重开 loadAllOlder（before 同参连打）。
+        ...(invalidateTurnNav
+          ? {
+              turnNavigatorDirectoryRevision:
+                this.state.turnNavigatorDirectoryRevision + 1,
+            }
+          : {}),
       });
       this.subscriptionHasAppliedBase = true;
       this.clearInitialFrameWatchdog();

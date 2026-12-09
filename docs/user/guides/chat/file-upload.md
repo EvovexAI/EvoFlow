@@ -8,7 +8,7 @@
 >
 > 支持 PDF、PowerPoint、Excel、Word 格式。上传后自动转成 Markdown，AI 就能读。文件不会长期保存，适合一次性分析。
 >
-> **功能关系**：文件上传是**当前会话的附件**。要长期检索，把文件放进 [知识库](../configuration/knowledge-base.md)：新建库、上传或整夹同步，再绑到员工或智能体。
+> **功能关系**：文件上传是**当前会话的附件**。要长期检索，把文件放进 [知识库](../configuration/knowledge-base.md)：新建库、上传或整夹同步，再绑到BOT或智能体。
 
 ## 适用场景
 向 EvoFlow **会话**上传文档文件（PDF、PPT、Excel、Word），让 Agent 基于文件内容回答问题或执行分析。
@@ -123,5 +123,5 @@ backend/.evo-flow/threads/
 ## 相关阅读
 
 - [[guides/chat/basic-functions|基础功能使用指南]] — 文件上传在聊天界面中的入口
-- [[guides/configuration/knowledge-base|知识库]] — 上传后可反复检索，并可绑给员工
+- [[guides/configuration/knowledge-base|知识库]] — 上传后可反复检索，并可绑给BOT
 - [[guides/configuration/sandbox-config|沙箱模式配置]] — 文件操作的安全边界

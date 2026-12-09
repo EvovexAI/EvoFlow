@@ -35,6 +35,7 @@ const STAGE_LABELS: Record<string, string> = {
   store_apply: '投影入库',
   render: '渲染 DOM',
   paint: '上屏',
+  stick_bottom: '贴底对账',
 }
 
 function stageLabel(stage: string): string {

@@ -1,6 +1,6 @@
-# Plan 模式（任务协作）
+# 任务规划（任务协作）
 
-> **什么时候用 Plan 模式？**
+> **什么时候用 任务规划？**
 >
 > 当你有一件事需要分几步做，而且"先对好方案再动手"更稳妥的时候：
 >
@@ -8,13 +8,13 @@
 > - **写一份带数据图表的周报**：先让 AI 列出"搜集数据→做图表→写报告"三步计划，每步出结果你确认
 > - **部署一个服务到服务器**：先规划"环境检查→配置→部署→验证"四步，每一步你验收完再走下一步
 >
-> Plan 模式的核心是：**先定稿计划再授权执行**，避免 AI 一上来就瞎干。跟[目标智能体](goal-agent.md) [[goal-agent|目标智能体]]的区别是：Plan 是"你说好再做"，目标是"你说了它自己跑"。
+> 任务规划的核心是：**先定稿计划再授权执行**，避免 AI 一上来就瞎干。跟[目标模式](goal-agent.md) [[goal-agent|目标模式]]的区别是：Plan 是"你说好再做"，目标是"你说了它自己跑"。
 >
 > 计划落库后可以在[任务中心](../tasks/task-center.md) [[guides/tasks/task-center|任务中心]]跨会话查看和管理；步骤可指定[项目团队](preset-roles.md) [[preset-roles|项目团队]]角色（如 `project-architect`、`project-implementer`）作为执行人。
 
 复杂多步骤任务：先澄清并调用 `plan` **落库** → 输入框上方确认条授权 → Supervisor 按步骤图执行。计划正文在**主任务表**，不是工作区里的 `plan.md`。
 
-**模式速查**：聊天底部模式药丸当前只提供 **Agent**（干活）一种模式；早期的「问答 Ask」「先计划 Plan」独立档位已下线。Plan 流程不需要你手动切档——**当你说的事需要分几步做时，助手会在 Agent 模式下自动调用 `plan` 工具出方案**，然后走下文的确认条授权。
+**模式速查**：聊天底部模式药丸当前只提供 **Agent**（干活）一种模式；早期的「问答 Ask」「先计划 Plan」独立档位已下线。任务规划流程不需要你手动切档——**当你说的事需要分几步做时，助手会在 Agent 模式下自动调用 `plan` 工具出方案**，然后走下文的确认条授权。
 
 > **入口**：直接在聊天里描述多步骤需求即可，无需切换任何模式。  
 > **不是**顶栏「任务规划」场景名；也**不是** [目标 Agent](goal-agent.md) [[goal-agent|目标 Agent]]（Goal 是另一套长程自驱）。
@@ -26,12 +26,12 @@
 | 你想做的事 | 用 |
 |----------|-----|
 | 单会话多步、先对齐再授权执行 | **Plan**（本文） |
-| 跨会话看板、暂停/验收多任务 | [任务中心](../tasks/task-center.md) [[guides/tasks/task-center|任务中心]]（Plan 落库后会出现在来源「对话」） |
-| 固定流程填参再跑 | [工作流](../configuration/app-center.md) [[guides/configuration/app-center|工作流]]（旧名「应用中心」；确认条可「另存为应用」） |
+| 跨会话看板、暂停/验收多任务 | [任务中心](../tasks/task-center.md) [[guides/tasks/task-center|任务中心]]（任务规划落库后会出现在来源「对话」） |
+| 固定流程填参再跑 | [工作流](../configuration/app-center.md) [[guides/configuration/app-center|工作流]]（确认条可「另存为应用」） |
 | 到点重复固定 Prompt | [自动化](../tasks/scheduled-tasks.md) [[guides/tasks/scheduled-tasks|自动化]] |
 | 开放长任务自驱 | [目标 Agent](goal-agent.md) [[goal-agent|目标 Agent]]（聊天 Goal，与 Plan 无关） |
 
-项目团队（`project-*`）是 Plan 步骤上的**执行人**，不是第二套 Plan，见 [项目级 Plan 流程](project-team-plan-workflow.md) [[project-team-plan-workflow|项目级 Plan 流程]]。
+项目团队（`project-*`）是 Plan 步骤上的**执行人**，不是第二套 Plan，见 [项目级任务规划](project-team-plan-workflow.md) [[project-team-plan-workflow|项目级任务规划]]。
 
 ---
 
@@ -41,7 +41,7 @@
 2. 直接输入多步骤需求发送（输入框 placeholder 类似：描述多步骤目标；将先对齐需求再规划…）
 3. 助手摸底、澄清后调用 **`plan`** 落库，进入下文的确认流程
 
-选 Plan 会联动协作规划阶段（`is_plan_mode` + planning）。
+多步需求会自动联动协作规划阶段（`is_plan_mode` + planning）。
 
 | 模式 | 适合 |
 |------|------|
@@ -68,7 +68,7 @@
 |------|------|
 | **查看计划** | 打开「任务计划」弹窗 |
 | **开始执行** | 授权并启动（进行中可能显示「启动中…」） |
-| **另存为应用** | 沉淀到工作流（旧名「应用中心」） |
+| **另存为应用** | 沉淀到工作流 |
 | **不再提示** | 收起本条确认提示 |
 
 勿依赖助手气泡里的「请点击开始执行」文案——以确认条为准。
@@ -102,9 +102,9 @@
 
 ---
 
-## Plan 与 TodoList
+## 任务规划与 TodoList
 
-| | **Plan（任务协作）** | **TodoList（`write_todos`）** |
+| | **任务规划** | **TodoList（`write_todos`）** |
 |--|----------------------|-------------------------------|
 | 用途 | 定稿多步计划 + 授权 + Supervisor DAG | 会话内轻量待办 |
 | 落库 | 主任务表 | 中间件待办状态 |
@@ -138,15 +138,15 @@
 强刷后应从任务快照恢复；若 plan 未成功落库则不会出现确认条。
 
 **Q：项目团队怎么配合？**  
-见 [项目级 Plan 流程](project-team-plan-workflow.md) [[project-team-plan-workflow|项目级 Plan 流程]]；步骤上指定 `project-*` 执行人。
+见 [项目级任务规划](project-team-plan-workflow.md) [[project-team-plan-workflow|项目级任务规划]]；步骤上指定 `project-*` 执行人。
 
 ---
 
 ## 相关阅读
 
-- [项目级 Plan 流程](project-team-plan-workflow.md) [[project-team-plan-workflow|项目级 Plan 流程]] — 项目团队 6 角色协作详解
+- [项目级任务规划](project-team-plan-workflow.md) [[project-team-plan-workflow|项目级任务规划]] — 项目团队 6 角色协作详解
 - [任务中心](../tasks/task-center.md) [[guides/tasks/task-center|任务中心]] — 跨会话多角色任务调度
-- [工作流](../configuration/app-center.md) [[guides/configuration/app-center|工作流]]（旧名「应用中心」）— 将流程沉淀为可复用应用
+- [工作流](../configuration/app-center.md) [[guides/configuration/app-center|工作流]]— 将流程沉淀为可复用应用
 - [预设角色与团队](preset-roles.md) [[preset-roles|预设角色与团队]] — 开箱即用的专业角色
-- [总控智能体模式案例](../../cases/total-agent-mode.md) [[cases/total-agent-mode|总控智能体模式案例]] — Plan 模式的高级编排实战
-- [基础功能 · Plan 简述](basic-functions.md) [[basic-functions|基础功能]] — Plan 模式在聊天界面中的入口描述
+- [总控智能体模式案例](../../cases/total-agent-mode.md) [[cases/total-agent-mode|总控智能体模式案例]] — 任务规划的高级编排实战
+- [基础功能 · Plan 简述](basic-functions.md) [[basic-functions|基础功能]] — 任务规划在聊天界面中的入口描述

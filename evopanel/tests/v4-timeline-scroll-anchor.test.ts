@@ -187,6 +187,14 @@ describe("V4 timeline scroll anchor (history upscroll)", () => {
         nextContentHeight: 5300,
       }),
     ).toBe(false);
+    // 流式近底积 gap、本帧高度未涨：仍要追（follow=1 gap≈200 不吸底）。
+    expect(
+      shouldWriteStickToBottom({
+        distanceFromBottom: 205,
+        prevContentHeight: 20623,
+        nextContentHeight: 20623,
+      }),
+    ).toBe(true);
     // 人被钳到顶部后内容回涨：离底远超一屏且远大于长高，禁止再吸底。
     expect(
       shouldWriteStickToBottom({
@@ -234,8 +242,20 @@ describe("V4 timeline scroll anchor (history upscroll)", () => {
         nextContentHeight: 5300,
       }),
     ).toBe(true);
-    // 用户点「回到底部」不得走这道拒写（ConversationTimeline scrollToBottom({ force:true })）；
-    // 否则会先藏钮、画面停中部——表现为「点了没反应」。
+    // 用户点「回到底部」/切会话跟底不得走这道拒写（ConversationTimeline
+    // scrollToBottom({ force:true })）；否则 follow=1 停在 top=0 空白。
+  });
+
+  it("stuck-at-top while following needs force stick (selectSession blank)", () => {
+    // 复现：水位清零 + scrollTop=0 + 内容已高 → 普通 shouldWrite 拒写；
+    // ConversationTimeline 对 follow 卡顶必须 force（本测只锁裁决语义）。
+    expect(
+      shouldWriteStickToBottom({
+        distanceFromBottom: 10005,
+        prevContentHeight: 0,
+        nextContentHeight: 10618,
+      }),
+    ).toBe(false);
   });
 
   it("wheel awayFromBottom must release following even when content looks short", () => {

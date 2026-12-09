@@ -10,7 +10,7 @@
 >
 > 指令在桌面端聊天窗口与 IM 渠道（飞书、Slack、Telegram 等）通用，不用记功能页面路径。
 >
-> **功能关系**：快捷指令是常用功能的快捷入口——覆盖 [目标智能体](goal-agent.md) [[guides/chat/goal-agent|目标智能体]]、代码助手、会话管理等，让用户在不同渠道获得一致的操作体验。
+> **功能关系**：快捷指令是常用功能的快捷入口——覆盖 [目标模式](goal-agent.md) [[guides/chat/goal-agent|目标模式]]、代码助手、会话管理等，让用户在不同渠道获得一致的操作体验。
 
 ---
 
@@ -60,6 +60,6 @@
 
 ## 相关阅读
 
-- [[guides/chat/goal-agent|目标智能体]] — 后台长程自驱任务
+- [[guides/chat/goal-agent|目标模式]] — 后台长程自驱任务
 - [[guides/chat/workspace|工作空间]] — 场景切换与 `/workspace` 指令
 - [[guides/tasks/scheduled-tasks|自动化操作指南]] — 定时任务调度

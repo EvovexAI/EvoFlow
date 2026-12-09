@@ -10,6 +10,7 @@ import {
   beginOpenTrace,
   bindOpenTraceThread,
   endOpenTrace,
+  evaluateStickBottomSample,
   getOpenTraceRing,
   isOpenTraceActive,
   markOpenStage,
@@ -138,5 +139,43 @@ describe('openTrace 分段计时', () => {
     const before = getOpenTraceRing()[0].stages.length
     markOpenStage('acquire', '不该被记录')
     expect(getOpenTraceRing()[0].stages.length).toBe(before)
+  })
+})
+
+describe('evaluateStickBottomSample（点开贴底对账）', () => {
+  it('近底且有可见 turn → ok', () => {
+    const s = evaluateStickBottomSample({
+      scrollTop: 10000,
+      scrollHeight: 10618,
+      clientHeight: 613,
+      turnCount: 4,
+      visibleTurnCount: 2,
+    })
+    expect(s.ok).toBe(true)
+    expect(s.code).toBe('ok')
+  })
+
+  it('scrollTop≈0 且 gap 一整屏+ → stuck_top（点开会话空白）', () => {
+    const s = evaluateStickBottomSample({
+      scrollTop: 0,
+      scrollHeight: 10618,
+      clientHeight: 613,
+      turnCount: 4,
+      visibleTurnCount: 0,
+    })
+    expect(s.ok).toBe(false)
+    expect(s.code).toBe('stuck_top')
+  })
+
+  it('短会话 → short', () => {
+    const s = evaluateStickBottomSample({
+      scrollTop: 0,
+      scrollHeight: 400,
+      clientHeight: 613,
+      turnCount: 1,
+      visibleTurnCount: 1,
+    })
+    expect(s.ok).toBe(true)
+    expect(s.code).toBe('short')
   })
 })

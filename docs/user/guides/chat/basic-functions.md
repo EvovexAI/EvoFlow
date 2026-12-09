@@ -21,7 +21,7 @@ EvoFlow 的核心交互方式就是聊天。你可以在输入框中发消息，
 - 管理历史会话：侧栏看所有历史对话，搜索、切换、删除
 - 一个会话可以开多个线程（独立上下文），适合同时处理多个相关子任务
 
-**相关文档：** [模型与场景详解](basic-functions.md) · [Plan 模式](plan-mode.md) [[plan-mode|Plan 模式]] · [文件上传](file-upload.md) [[file-upload|文件上传]]
+**相关文档：** [模型与场景详解](basic-functions.md) · [任务规划](plan-mode.md) [[plan-mode|任务规划]] · [文件上传](file-upload.md) [[file-upload|文件上传]]
 
 **右侧信息栏：** 对话区右侧可展开信息栏，常见 Tab 包括 **Agent**（本轮上下文与工具）、**产物**（本轮生成的文件）、**平台**（运行与任务状态）。开启运维观测后还会出现 **调试**（按轮次查看模型调用与完整 JSON，与运维「会话调试」同源）。
 
@@ -33,11 +33,11 @@ EvoFlow 的核心交互方式就是聊天。你可以在输入框中发消息，
 
 | 模式 | 说明 |
 |------|------|
-| **Agent** | 完整工具集，AI 自动调用工具完成任务（默认模式）。复杂多步任务无需切档：AI 会自动先出方案，经你确认后再执行（见 [Plan 模式](plan-mode.md)） |
+| **Agent** | 完整工具集，AI 自动调用工具完成任务（默认模式）。复杂多步任务无需切档：AI 会自动先出方案，经你确认后再执行（见 [任务规划](plan-mode.md)） |
 
-**切换方法：** 点击输入框底部的模式药丸，切换后 placeholder 文字会改变提示当前模式适合发什么。
+**无需切换**：当前只有 Agent 一种模式，直接发需求即可。
 
-**相关文档：** [Plan 模式完整说明](plan-mode.md) [[plan-mode|Plan 模式完整说明]]
+**相关文档：** [任务规划完整说明](plan-mode.md) [[plan-mode|任务规划完整说明]]
 
 ---
 
@@ -66,7 +66,7 @@ AI 能记住你的偏好、过程与经验，跨会话复用。日常在对话�
 - 对话里沉淀：记录事实、沉淀经验、写反思（也可点聊天侧栏快捷按钮）
 - 资产中心浏览：画像、记忆、经验、反思、专长；统计常用/冷资产
 - 校对：打开 Markdown 改两行后保存
-- 用户 / Agent / 员工资产互相独立，可「应用到」目标实体
+- 用户 / Agent / BOT资产互相独立，可「应用到」目标实体
 
 **功能关系：**
 - **资产中心**和知识库不是一回事：资产是「关于你/岗位」；知识库是你上传的文档。
@@ -101,14 +101,14 @@ AI 能记住你的偏好、过程与经验，跨会话复用。日常在对话�
       ├── 可上传文件让 AI 分析
       ├── 可切换工作空间（读写本地仓库）
       ├── 可切换预设角色（专业岗位）
-      └── 复杂多步任务自动走 Plan 流程（可调度 project-* 角色）
+      └── 复杂多步任务自动走 任务规划流程（可调度 project-* 角色）
 
 聊天之外的能力：
   ├── 任务中心：跨会话的复杂任务看板与观测
-  ├── 工作流（旧名「应用中心」）：把流程存成应用，填参数反复跑
+  ├── 工作流：把流程存成应用，填参数反复跑
   ├── 自动化：到点自动跑固定任务
-  ├── 员工：加人后按点上班、审批与验收
-  ├── 知识库：上传文档后检索、问 AI，可绑给员工
+  ├── BOT：加人后按点上班、审批与验收
+  ├── 知识库：上传文档后检索、问 AI，可绑给BOT
   └── 智能体：人设、工具、技能、连接器（MCP）
 ```
 
@@ -117,7 +117,7 @@ AI 能记住你的偏好、过程与经验，跨会话复用。日常在对话�
 1. [项目介绍](../../getting-started/introduction.md) [[getting-started/introduction|项目介绍]] → 了解 EvoFlow 是什么
 2. [5 分钟快速上手](../../getting-started/quick-start.md) [[getting-started/quick-start|5 分钟快速上手]] → 马上用起来
 3. 本文 → 了解基础功能全局
-4. [Plan 模式](plan-mode.md) [[plan-mode|Plan 模式]] → 学会多步协作
+4. [任务规划](plan-mode.md) [[plan-mode|任务规划]] → 学会多步协作
 5. [预设角色与团队](preset-roles.md) [[preset-roles|预设角色与团队]] → 了解专业角色分工
 6. 按需阅读 [配置指南](../configuration/agent-management.md) [[guides/configuration/agent-management|配置指南]] 或 [教程系列](../../tutorials/configure-models.md) [[tutorials/configure-models|教程系列]]
 
@@ -126,7 +126,7 @@ AI 能记住你的偏好、过程与经验，跨会话复用。日常在对话�
 ## 相关阅读
 
 - [[getting-started/product-overview|产品总览]] — 了解 EvoFlow 功能全貌
-- [[guides/chat/plan-mode|Plan 模式]] — 多步骤任务先对齐方案再执行
+- [[guides/chat/plan-mode|任务规划]] — 多步骤任务先对齐方案再执行
 - [[guides/chat/file-upload|文件上传]] — 上传文档让 AI 分析
 - [[guides/configuration/agent-management|智能体管理]] — 自定义角色配置详解
 - [[tutorials/configure-models|模型配置教程]] — 配置默认模型与参数

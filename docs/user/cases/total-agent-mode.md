@@ -1,10 +1,10 @@
-# 案例七：多角色自动编排（Plan 模式 + 项目团队）
+# 案例七：多角色自动编排（任务规划 + 项目团队）
 
 > **场景：你要做一个"全栈项目开发"，需要不同角色分工——方案、编码、测试、审查、部署。**
 >
-> EvoFlow 通过 **Plan 模式 + 项目团队（`project-*` 预设角色）** 实现多角色自动编排：主智能体自动拆解任务、为每步指定执行角色、你确认后由 supervisor 按依赖图派发、出错自动调整方案。它就像是你的"技术总监"——你告诉它"做这个"，它自己安排人干。
+> EvoFlow 通过 **任务规划 + 项目团队（`project-*` 预设角色）** 实现多角色自动编排：主智能体自动拆解任务、为每步指定执行角色、你确认后由 supervisor 按依赖图派发、出错自动调整方案。它就像是你的"技术总监"——你告诉它"做这个"，它自己安排人干。
 >
-> 详细流程与提示词模板见 [项目团队与 Plan 模式协作流程](../guides/chat/project-team-plan-workflow.md) [[guides/chat/project-team-plan-workflow|项目团队与 Plan 模式协作流程]]。
+> 详细流程与提示词模板见 [项目团队与 任务规划协作流程](../guides/chat/project-team-plan-workflow.md) [[guides/chat/project-team-plan-workflow|项目团队与 任务规划协作流程]]。
 
 ## 操作步骤
 
@@ -23,9 +23,9 @@
 
 需要自定义角色时参考[案例二](create-agent.md) [[cases/create-agent|案例二]]。
 
-### 2. 切换到 Plan 模式
+### 2. 切换到 任务规划
 
-在对话页面的模式切换中，选择 **「Plan」** 模式，并把角色指定写进任务描述。
+保持默认 Agent 模式，把角色指定写进任务描述（AI 自动走任务规划）。
 
 ### 3. 描述任务
 
@@ -48,19 +48,19 @@ project-qa 写测试，project-reviewer 最后审查代码质量。
 
 所有子任务完成后输出整合后的最终结果。你可以在任务中心看到完整的 DAG 工作流。
 
-## 进阶：编排 + 智能体员工
+## 进阶：编排 + BOT
 
 如果任务需要长期值守（比如"持续开发新功能"），可以：
 
-1. 用 Plan 模式跑通一次完整的开发流程
+1. 用 任务规划跑通一次完整的开发流程
 2. 把流程另存为工作流
-3. 雇佣一个"项目管理员"员工，职责是"每周一运行项目开发应用，跟进开发进度"
+3. 雇佣一个"项目管理员"BOT，职责是"每周一运行项目开发应用，跟进开发进度"
 
-这样 Plan 模式负责"编排"，员工负责"值班"——形成完整的生产力闭环。
+这样 任务规划负责"编排"，BOT负责"值班"——形成完整的生产力闭环。
 
-## 与智能体员工的关系
+## 与BOT 的关系
 
-| 维度 | Plan 模式多角色编排 | 智能体员工 |
+| 维度 | 任务规划多角色编排 | BOT |
 |------|----------------|-----------|
 | 本质 | 一次性的多角色任务编排 | 长期的定时值班岗位 |
 | 触发 | 你说"开始"它就干 | 到点自动上班 |
@@ -73,15 +73,15 @@ project-qa 写测试，project-reviewer 最后审查代码质量。
 - 角色分工越清晰，编排产出质量越高——角色就是"专业的人干专业的事"
 - 预设角色（`project-*` 系列）可以直接用，不必自己创建
 - 跑通全流程后，别忘了「另存为工作流」——下次填参就能再造一个项目
-- 如果任务不需要多角色协作，普通对话就够了，不必开 Plan 模式
+- 如果任务不需要多角色协作，普通对话就够了，不必开 任务规划
 
 ## 关联文档
 
-- [Plan 模式](../guides/chat/plan-mode.md) [[guides/chat/plan-mode|Plan 模式]]
+- [任务规划](../guides/chat/plan-mode.md) [[guides/chat/plan-mode|任务规划]]
 - [预设角色与团队](../guides/chat/preset-roles.md) [[guides/chat/preset-roles|预设角色与团队]]
 - [任务中心](../guides/tasks/task-center.md) [[guides/tasks/task-center|任务中心]]
-- [应用中心](../guides/configuration/app-center.md) [[guides/configuration/app-center|应用中心]]
-- [智能体员工](../guides/configuration/smart-employees.md) [[guides/configuration/smart-employees|智能体员工]]
+- [工作流](../guides/configuration/app-center.md) [[guides/configuration/app-center|工作流]]
+- [BOT](../guides/configuration/smart-employees.md) [[guides/configuration/smart-employees|BOT]]
 
 
 ---
@@ -89,6 +89,6 @@ project-qa 写测试，project-reviewer 最后审查代码质量。
 ## 相关阅读
 
 - [[getting-started/product-overview|产品总览]] — 功能地图与典型路径
-- [[explanation/smart-employees|智能体员工概念]] — 设计理念
+- [[explanation/smart-employees|BOT 概念]] — 设计理念
 - [[guides/chat/preset-roles|预设角色与团队]] — 项目团队配置
 - [[tutorials/hire-first-smart-employee|雇佣教程]] — 10 分钟上手

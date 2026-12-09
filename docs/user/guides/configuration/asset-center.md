@@ -1,7 +1,7 @@
 # 资产中心使用指南
 
 > 想先理解「是什么」：看 [资产中心概念说明](../../explanation/asset-center.md)。  
-> **架构对齐**：用户记忆 ∥ AI 员工（BOT）独立记忆；**用户画像**可授权给员工复用；员工之间**不**共享工作记忆。主 Agent 对话沉淀归用户侧。  
+> **架构对齐**：用户记忆 ∥ BOT（BOT）独立记忆；**用户画像**可授权给BOT复用；BOT之间**不**共享工作记忆。主 Agent 对话沉淀归用户侧。  
 > 本文只讲**在面板里怎么操作**。
 
 ## 打开入口
@@ -20,8 +20,8 @@
 | Tab | 谁有 | 看什么 |
 |-----|------|--------|
 | **总览** | 我 / BOT | 当前实体摘要与快捷入口 |
-| **画像** | **仅「我」** | 用户画像（员工无画像 Tab；可读授权范围内的用户画像） |
-| **情感** | 我 / BOT | 心境文件（`profile/affect.md`）；用户侧≈主智能体，员工侧=该岗 |
+| **画像** | **仅「我」** | 用户画像（BOT无画像 Tab；可读授权范围内的用户画像） |
+| **情感** | 我 / BOT | 心境文件（`profile/affect.md`）；用户侧≈主智能体，BOT侧=该岗 |
 | **记忆** | 我 / BOT | **长期记忆**（standing，每次聊天注入）+ **过程**（某次对话） |
 | **经验** | 我 / BOT | 可复用做法（`craft/`；旧称「专长」多在这里） |
 | **反思** | 我 / BOT | 按日反思日志 |
@@ -60,7 +60,7 @@
 
 日常跨岗复用的是**用户画像**（授权范围内），不是把 A 的工作记忆交给 B。概念见 [[explanation/asset-center|资产中心概念]]。
 
-若要分发「员工 + 工作流 + Agent应用」整套场景，那是 **资源包**，不是资产中心 Pack：见 [[guides/configuration/resource-packs|资源包与资源市场]]。
+若要分发「BOT + 工作流 + Agent应用」整套场景，那是 **资源包**，不是资产中心 Pack：见 [[guides/configuration/resource-packs|资源包与资源市场]]。
 
 ## 和知识库怎么选
 
@@ -77,5 +77,5 @@
 - [[explanation/asset-center|资产中心概念]]  
 - [[guides/configuration/memory-management|记忆管理]]（旧入口说明）  
 - [[guides/configuration/knowledge-base|知识库]]  
-- [[guides/configuration/smart-employees|BOT / 智能体员工]]  
+- [[guides/configuration/smart-employees|BOT]]  
 - [[guides/configuration/resource-packs|资源包与资源市场]]

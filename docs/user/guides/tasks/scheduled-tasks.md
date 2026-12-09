@@ -2,13 +2,13 @@
 
 > **新手可跳过**：这是进阶功能。等你需要「每天 9 点自动出日报」这类到点重复执行的任务时再来；日常一次性的事，用聊天就够。
 
-> **产品定位（自动化中心）**：两种到点模式——**自动化任务**（提示词 + 所选 Agent / 在编员工）与 **定时自动化**（已发布工作流按计划触发）。  
-> 概念、与员工值班的边界、全景图四块重点见 [自动化中心概念](../../explanation/automation-center.md)。  
-> **不是** AI 员工每隔几小时主动巡检；也不含「业务参数传递」能力位。
+> **产品定位（自动化）**：两种到点模式——**自动化任务**（提示词 + 所选 Agent / 在编BOT）与 **定时自动化**（已发布工作流按计划触发）。  
+> 概念、与BOT值班的边界、全景图四块重点见 [自动化概念](../../explanation/automation-center.md)。  
+> **不是** BOT 每隔几小时主动巡检；也不含「业务参数传递」能力位。
 
 > **比如你想让 EvoFlow 每天自动做这些事**：
 >
-> - **提示词**：每天上午检查 AI 行业动态，总结五条新闻（选一个员工或智能体执行）
+> - **提示词**：每天上午检查 AI 行业动态，总结五条新闻（选一个BOT或智能体执行）
 > - **工作流**：每天早上 9 点触发已发布的「商品数据分析」工作流
 > - **每周五下午 5 点**：汇总本周进展（提示词或工作流二选一）
 >
@@ -18,17 +18,17 @@
 
 ---
 
-## 一、何时用（别和任务中心 / 员工值班混）
+## 一、何时用（别和任务中心 / BOT值班混）
 
 | 你想做的事 | 推荐路径 |
 |----------|---------|
-| **到点**用提示词让 Agent / 员工跑一轮 | **自动化 · 提示词**（本文） |
+| **到点**用提示词让 Agent / BOT跑一轮 | **自动化 · 提示词**（本文） |
 | **到点**跑已编排好的工作流 | **自动化 · 已发布工作流**（本文） |
 | 复杂多角色、要看板观测的一次性工程 | [任务中心](task-center.md) [[guides/tasks/task-center|任务中心]] |
-| 流程已固定、人手点「填参再跑」 | [工作流](../configuration/app-center.md) [[guides/configuration/app-center|工作流]]（旧名「应用中心」） |
-| 岗位按点上班、主动巡检、审批与工作汇报 | [智能体员工](../configuration/smart-employees.md) [[guides/configuration/smart-employees|智能体员工]]（**不属于**自动化中心） |
-| 单会话边聊边拆步 | [Plan 流程](../chat/plan-mode.md) [[guides/chat/plan-mode|Plan 流程]]（聊天里让 AI 先出方案、你确认后执行） |
-| 开放长任务、聊天里自驱多轮 | [目标 Agent](../chat/goal-agent.md) [[guides/chat/goal-agent|目标 Agent]]（**实时聊天 Goal 模式**，不是任务中心，也不是本页） |
+| 流程已固定、人手点「填参再跑」 | [工作流](../configuration/app-center.md) [[guides/configuration/app-center|工作流]] |
+| 岗位按点上班、主动巡检、审批与工作汇报 | [BOT](../configuration/smart-employees.md) [[guides/configuration/smart-employees|BOT]]（**不属于**自动化） |
+| 单会话边聊边拆步 | [任务规划流程](../chat/plan-mode.md) [[guides/chat/plan-mode|任务规划流程]]（聊天里让 AI 先出方案、你确认后执行） |
+| 开放长任务、聊天里自驱多轮 | [目标 Agent](../chat/goal-agent.md) [[guides/chat/goal-agent|目标 Agent]]（**实时聊天 目标模式**，不是任务中心，也不是本页） |
 
 自动化特征：**频率固定、内容相对稳定、不需要人盯**。
 
@@ -63,7 +63,7 @@
 
 | 类型 | 你要准备的 | 到点发生什么 |
 |------|------------|--------------|
-| **提示词**（自动化任务） | 任务描述 Prompt；在高级设置里选 **执行员工 / 智能体**（有在编员工时优先员工名册）与模型等 | Agent 理解提示词并执行，不要求事先有工作流 |
+| **提示词**（自动化任务） | 任务描述 Prompt；在高级设置里选 **执行BOT / 智能体**（有在编BOT时优先BOT名册）与模型等 | Agent 理解提示词并执行，不要求事先有工作流 |
 | **已发布工作流**（定时自动化） | 下拉选已发布工作流 | 按预设流程跑（经任务中心 DAG）；**不是**每次重新自主规划 |
 
 工作流须先在侧栏「工作流」**发布**；列表为空时面板会提示先去发布。定时工作流**不**单独提供「业务参数传递」产品能力位。
@@ -94,7 +94,7 @@ Prompt 宜具体，少寒暄。例：「汇总昨日本仓库 PR 与 Issue 变�
 
 | 选项 | 适用 | 说明 |
 |------|------|------|
-| **执行员工 / 智能体** | 提示词模式 | 优先在编员工；无员工时选智能体 |
+| **执行BOT / 智能体** | 提示词模式 | 优先在编BOT；无BOT时选智能体 |
 | **工作目录** | 提示词模式 | 可「选择文件夹」；空则用 Gateway 默认 |
 | **记忆 · 启用** | 提示词模式 | 见下方「记忆 vs 线程」 |
 | **任务超时时间（分钟）** | 两种模式 | 默认 **30**，常见范围 1–1440 |
@@ -163,13 +163,13 @@ Prompt 宜具体，少寒暄。例：「汇总昨日本仓库 PR 与 Issue 变�
 界面默认 **30 分钟**（不是 60）。
 
 **Q：和任务中心有何区别？**  
-自动化 = 到点规则（提示词或工作流）与运行历史；任务中心 = 用户待办、员工协作派发与看板。二者入口、数据模型都不同。
+自动化 = 到点规则（提示词或工作流）与运行历史；任务中心 = 用户待办、BOT协作派发与看板。二者入口、数据模型都不同。
 
-**Q：和员工「自动上班」有何区别？**  
-员工按岗位职责与巡检策略主动干活，在侧栏「员工」管理。自动化是你配好的计划到点触发。详见 [自动化中心概念](../../explanation/automation-center.md)。
+**Q：和BOT「自动上班」有何区别？**  
+BOT按岗位职责与巡检策略主动干活，在侧栏「BOT」管理。自动化是你配好的计划到点触发。详见 [自动化概念](../../explanation/automation-center.md)。
 
 **Q：提示词模式只能用内置 Agent 吗？**  
-不是。可从**在编 AI 员工**中选；没有员工时再选智能体。
+不是。可从**在编 BOT**中选；没有BOT时再选智能体。
 
 **Q：目标 Agent 在哪？**  
 实时聊天的 **Goal** 模式，见 [目标 Agent](../chat/goal-agent.md) [[guides/chat/goal-agent|目标 Agent]]。不在任务中心，也不在本页。
@@ -178,10 +178,10 @@ Prompt 宜具体，少寒暄。例：「汇总昨日本仓库 PR 与 Issue 变�
 
 ## 相关阅读
 
-- [自动化中心概念](../../explanation/automation-center.md) — 两大模式、选谁执行、与员工值班边界、全景图原则
+- [自动化概念](../../explanation/automation-center.md) — 两大模式、选谁执行、与BOT值班边界、全景图原则
 - [自动化调度参考](automation-scheduler.md) [[guides/tasks/automation-scheduler|自动化调度参考]] — 环境变量、API、sticky/fresh、存储
 - [任务中心](task-center.md) [[guides/tasks/task-center|任务中心]] — 待办与协作看板
 - [目标 Agent](../chat/goal-agent.md) [[guides/chat/goal-agent|目标 Agent]] — 长程自驱任务
-- [智能体员工](../configuration/smart-employees.md) [[guides/configuration/smart-employees|智能体员工]] — 主动值班与审批
-- [工作流](../configuration/app-center.md) [[guides/configuration/app-center|工作流]]（旧名「应用中心」） — 先发布，再被定时自动化绑定
+- [BOT](../configuration/smart-employees.md) [[guides/configuration/smart-employees|BOT]] — 主动值班与审批
+- [工作流](../configuration/app-center.md) [[guides/configuration/app-center|工作流]] — 先发布，再被定时自动化绑定
 - [教程：自动化任务](../../tutorials/automation-task.md) [[tutorials/automation-task|自动化任务教程]]

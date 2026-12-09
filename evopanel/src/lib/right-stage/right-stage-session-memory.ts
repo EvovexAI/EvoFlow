@@ -329,21 +329,37 @@ export function restoreRightStageSessionMemory(
     (t) => !isTaskCenterStageSessionKey(t.sessionKey),
   )
   const collapsedWhenNoMemory = chatVisibleCarry.length === 0
-  // 换入期间暂挂 autosave：``importSessionMemory`` 末尾会 bump，而会话键要在这之后
-  // 才切换 —— 不挡住就会用「目标会话的签」覆写源会话记忆（串台），
+  // 换入期间暂挂 autosave：``importSessionMemory`` 末尾会 bump，若不挡住，
+  // 换表那一拍就会用「目标会话的签」覆写源会话记忆（串台），
   // 且 carryWorkspace=false 时（小V adopt）还会拿空 workspace 表把磁盘快照抹掉。
+  // 注意：会话键在下面**先于**换表设置，所以 autosave 若不暂挂会写到目标会话名下。
   autosaveSuppressDepth += 1
+  // 【self-evolution-bot · 2026-12-09 · 第148轮 · 模型:Xing4.1-Preview】
+  // 改了什么：换表**之前**先把「当前 UI 会话键」设成目标会话。
+  // 为什么（用户实测「在 A 对话开的浏览器，切到 B 对话还能看到它」）：
+  //   ``importSessionMemory`` 里的 ``bump()`` 会**同步**跑订阅者，
+  //   ``browser-panel-store.onRightStageBrowserChange`` 一看到浏览器签就调
+  //   ``applyStageBrowserSurface(reason='stage-restore')`` → ``syncNativeEmbed``。
+  //   ``syncNativeEmbed`` 判「这窗是不是别人的」用的是
+  //   ``getCurrentRightStageSessionKey()``；而它原本在 importSessionMemory **之后**
+  //   才切，于是换表第一拍 uiSk 还是 A、ownerSk 也是 A → 判成"自己人" →
+  //   `present=true` 把 A 的页面贴出来一次，下一拍（session-switch）才发现是外来的再 hide。
+  //   现网 trail/plugin-control 实证（12-09 14:36:49 / 14:40:34）：
+  //     `ensure reason=stage-restore present=true` 紧接 `hide:foreign-owner:agent:main:new-6466351d`
+  //     ——同一个窗口在切会话瞬间被显示了一次，这就是 B 看到 A 页面的来源。
+  // 为什么提前设 key 不会把 autosave 写到错误会话：
+  //   本函数上方已 ``autosaveSuppressDepth += 1``，那个 autosave 订阅者第一行就 return；
+  //   ``show()`` 里读 key 的只有「新建标签盖归属戳」，换表路径不经过它。
+  setCurrentRightStageSessionKey(key)
   try {
     if (!key) {
       rightStageStore.importSessionMemory(null, { carryTabs, collapsedWhenNoMemory })
-      setCurrentRightStageSessionKey('')
       return
     }
     rightStageStore.importSessionMemory(sessionMemory.get(key) ?? null, {
       carryTabs,
       collapsedWhenNoMemory,
     })
-    setCurrentRightStageSessionKey(key)
   } finally {
     autosaveSuppressDepth -= 1
   }

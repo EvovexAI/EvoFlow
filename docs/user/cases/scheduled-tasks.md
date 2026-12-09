@@ -1,14 +1,14 @@
-# 案例五：全栈项目交付——Plan + 任务中心看板
+# 案例五：全栈项目交付——任务规划 + 任务中心看板
 
 > **场景：你要做一个全栈 Todo 应用，从方案设计到编码到测试到部署，涉及多个环节。**
 >
-> 用 Plan 模式发起，用项目团队（6 个专业角色）分工协作，在任务中心看板跟踪进度，跑通后存为应用下次复用。
+> 用 任务规划发起，用项目团队（6 个专业角色）分工协作，在任务中心看板跟踪进度，跑通后存为应用下次复用。
 
 ## 操作步骤
 
-### 1. 用 Plan + 项目团队发起
+### 1. 用 任务规划 + 项目团队发起
 
-聊天底部选 **Plan** 模式，描述任务：
+直接描述任务（AI 自动走任务规划）：
 
 ```
 帮我做一个全栈 Todo 应用，使用 FastAPI + React + SQLite。
@@ -72,15 +72,15 @@ AI 收到后，会调用 `plan` 工具生成多步骤任务，每个步骤自动
 ## 要点
 
 - 项目团队 6 个角色（方案/计划/开发/审查/调试/验收）各司其职，比丢给一个全能角色产出质量高得多
-- 任务中心是"跨会话看板"——Plan 发起的任务自动出现在这里，不需要手动切换
+- 任务中心是"跨会话看板"——任务规划发起的任务自动出现在这里，不需要手动切换
 - 跑通后存为工作流 = 下一次填参就能再造一个完整项目
 
 ## 关联文档
 
 - [任务中心](../guides/tasks/task-center.md) [[guides/tasks/task-center|任务中心]]
-- [Plan 模式](../guides/chat/plan-mode.md) [[guides/chat/plan-mode|Plan 模式]]
+- [任务规划](../guides/chat/plan-mode.md) [[guides/chat/plan-mode|任务规划]]
 - [预设角色与项目团队](../guides/chat/preset-roles.md) [[guides/chat/preset-roles|预设角色与项目团队]]
-- [应用中心](../guides/configuration/app-center.md) [[guides/configuration/app-center|应用中心]]
+- [工作流](../guides/configuration/app-center.md) [[guides/configuration/app-center|工作流]]
 
 
 ---

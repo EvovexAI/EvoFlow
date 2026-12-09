@@ -1,6 +1,6 @@
 # 资源包与资源市场
 
-> 想一次装好「员工 + 工作流 + 技能/Agent应用」整套场景，用 **资源包**。  
+> 想一次装好「BOT + 工作流 + 技能/Agent应用」整套场景，用 **资源包**。  
 > 技术上资源包就是组织包（根文件 `evoflow.organization.json`）。
 
 ---
@@ -17,7 +17,7 @@
 
 旧链接 `#/settings?tab=my-resources` / `resource-market` 会自动落到「资源中心」。
 
-日常干活仍用侧栏「智能体员工」「工作流」；设置只做获取与盘点。
+日常干活仍用侧栏「BOT」「工作流」；设置只做获取与盘点。
 
 ---
 
@@ -25,19 +25,19 @@
 
 | | 资源包（本文） | 资产中心 `.evoflow-pack` |
 |--|----------------|---------------------------|
-| **装什么** | 员工、工作流、技能、Agent应用、知识库、编排关系 | 画像 / 记忆 / 专长等 Markdown 资产 |
+| **装什么** | BOT、工作流、技能、Agent应用、知识库、编排关系 | 画像 / 记忆 / 专长等 Markdown 资产 |
 | **入口** | 设置 → 资源中心（获取资源 / 已装资源） | 设置 → 资源中心 → 打包分享，或 `#/assets` 导出 |
-| **用途** | 给别人一整套可跑的场景 | 备份或迁移「关于你/员工」的笔记本 |
+| **用途** | 给别人一整套可跑的场景 | 备份或迁移「关于你/BOT」的笔记本 |
 
 两者都可「打包带走」，但 **不是同一种包**。
 
-「打包分享」是选货打包台：勾选本机资源后导出；员工/工作流等仍存在各自模块，不另建总表。
+「打包分享」是选货打包台：勾选本机资源后导出；BOT/工作流等仍存在各自模块，不另建总表。
 
 ---
 
 ## 原语参考（primitives）
 
-`evoflow.organization.json` 的 `primitives` 里每个条目**独立安装、独立降级**（某项失败只记 warning，不阻塞其他项）；安装顺序由安装器决定（知识库 → 技能 → Agent → 员工 → 应用 → Agent应用）。
+`evoflow.organization.json` 的 `primitives` 里每个条目**独立安装、独立降级**（某项失败只记 warning，不阻塞其他项）；安装顺序由安装器决定（知识库 → 技能 → Agent → BOT → 应用 → Agent应用）。
 
 ### knowledge（知识库）
 
@@ -85,7 +85,7 @@
 - 面板「打包分享」会根据 Agent 的 `mcp_servers` **自动导出**对应本机 MCP 配置；疑似密钥的 env 值会清空，只保留键名。
 - 只写 Agent 里的名字、不打 `primitives.mcp` 时：对方装完会看到名字但 MCP 服务本身缺失（这是以前分享丢 MCP 的主因）。
 
-### agents / 员工 / 应用
+### agents / BOT / 应用
 
 - `agents[]`: `{from: "./agents/xxx.yaml"}`（YAML，`system_prompt_file` 支持包内相对路径；含 `tools` / `mcp_servers` / `skills`）
 - `team.employees[]`: `{from: "./employees/xxx.json"}`
@@ -106,17 +106,17 @@
 - `manifest` + `install_path`：远程入口直登；
 - 老格式 `{id: "…"}` 仅记录不安装（旧版导出兼容）。
 
-### 占位符：把员工绑到包内知识库
+### 占位符：把BOT绑到包内知识库
 
-知识库 id 是安装时生成的，员工 JSON 里用 `${KB_REF:ref}` 逻辑引用，安装器会替换成真实 kb id：
+知识库 id 是安装时生成的，BOT JSON 里用 `${KB_REF:ref}` 逻辑引用，安装器会替换成真实 kb id：
 
 ```json
 { "config": { "knowledge_vault_ids": ["${KB_REF:reports}"] } }
 ```
 
-其他占位符：`${ORG_WORKSPACE}`（工作区）、`${ORG_ROOT}`（包根）、`${EVOFLOW_HOME}`。导出器会把员工绑定的、且已包含在导出范围内的知识库 id 自动改写成 `${KB_REF:ref}`。
+其他占位符：`${ORG_WORKSPACE}`（工作区）、`${ORG_ROOT}`（包根）、`${EVOFLOW_HOME}`。导出器会把BOT绑定的、且已包含在导出范围内的知识库 id 自动改写成 `${KB_REF:ref}`。
 
-### 组合示例（知识库 + 员工 + 技能 + Agent应用）
+### 组合示例（知识库 + BOT + 技能 + Agent应用）
 
 ```json
 {
@@ -153,7 +153,7 @@
 ## 导出自己的包
 
 1. **设置 → 资源中心 → 打包分享**。  
-2. 勾选员工 / 工作流 / 技能 / **Agent 应用**等（可只勾 Agent 应用，kind=`extensions`）。  
+2. 勾选BOT / 工作流 / 技能 / **Agent 应用**等（可只勾 Agent 应用，kind=`extensions`）。  
 3. 选导出目录 → **导出资源包**，或 **导出并发布到本机市场**（自动 zip + 写入本机 Host）。  
 4. 得到与安装同结构的目录 / zip，可发给别人、发到本机内网市场，或 PR 上架公网市场。
 
@@ -163,14 +163,14 @@ CLI：`evoflow org export --employees a,b --apps app_xxx -o ./my-pack --zip`
 
 ### 包目录 vs 运行态（防漂移）
 
-Showcase / monorepo 包常见模式：扩展与技能 `link` 指回目录（改源码即生效），但 **Agent SOUL / 员工 JSON 在安装时拷进运行库**。包升级后若未重装，就会出现「包里一套、面板里另一套」。
+Showcase / monorepo 包常见模式：扩展与技能 `link` 指回目录（改源码即生效），但 **Agent SOUL / BOT JSON 在安装时拷进运行库**。包升级后若未重装，就会出现「包里一套、面板里另一套」。
 
 - **权威**：仓库里的资源包目录（`evoflow.organization.json` + agents/employees…）  
 - **核对**：`evoflow org drift <pack目录>`  
 - **对齐**：`evoflow org sync <pack目录>`（等价于 `install --conflict replace`，用包覆盖运行态配置；不打包聊天/记忆）  
 - **内网分享**：直接 `publish-local` 该目录，不必再从面板勾选反导出  
 
-遗留的旧员工文件（如已退役的 `*.SOUL.md`）不会自动删除运行态旧实例；sync/replace 以当前 manifest 为准，旧 org instance 可在「已装资源」卸载。
+遗留的旧BOT文件（如已退役的 `*.SOUL.md`）不会自动删除运行态旧实例；sync/replace 以当前 manifest 为准，旧 org instance 可在「已装资源」卸载。
 
 ---
 
@@ -227,11 +227,11 @@ Showcase / monorepo 包常见模式：扩展与技能 `link` 指回目录（改�
 |------|--------|
 | 作者发新版 | 改包内 `version`（如 `1.0.0` → `1.1.0`）→ 再 `publish-local` / 更新市场 zip |
 | 同事看是否有更新 | **获取资源**刷新市场：卡片出现「可更新」；或 **已装资源** 列表/详情出现「可更新 → vX」 |
-| 一键升级 | 点「升级」→ 按市场 zip/path **replace 重装**，覆盖同名 Agent / 员工 / 扩展；默认保留工作区与知识库数据，并清理旧实例记录 |
+| 一键升级 | 点「升级」→ 按市场 zip/path **replace 重装**，覆盖同名 Agent / BOT / 扩展；默认保留工作区与知识库数据，并清理旧实例记录 |
 
 API（供排障）：`GET /api/organizations/market/catalog`（包上附 `_updateAvailable`）、`GET /api/organizations/market/updates`、`POST /api/organizations/upgrade`（body：`{ "pack_id": "…" }`）。
 
-注意：升级会重跑扩展 `setup`/`build`；大版本若改了员工 code / 扩展 id，仍可能要人工核对。本地文件夹开发用 `evoflow org sync` 对齐运行态，与市场上的「升级」是两条路径。
+注意：升级会重跑扩展 `setup`/`build`；大版本若改了BOT code / 扩展 id，仍可能要人工核对。本地文件夹开发用 `evoflow org sync` 对齐运行态，与市场上的「升级」是两条路径。
 
 ---
 
@@ -256,6 +256,6 @@ packs/<你的包-id>/
 
 ## 相关阅读
 
-- [[guides/configuration/smart-employees|智能体员工]]  
+- [[guides/configuration/smart-employees|BOT]]  
 - [[guides/configuration/asset-center|资产中心]]（实体资产导出，不是资源包）  
 - [[explanation/skill-system|技能系统]]

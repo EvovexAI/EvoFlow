@@ -125,9 +125,10 @@ export function shouldWriteStickToBottom(input: {
   if (prev > 0 && gap <= bottomEps && next <= prev) {
     return false;
   }
-  // 高度没涨、人又不在底部：再写 scrollTop 只会从阅读位置拽到底
-  // （现场结束态 dH=0、Δ+2897、follow 仍为 1）。
-  if (prev > 0 && next <= prev && gap > bottomEps) return false;
+  // 高度没涨、且已离开跟底区：勿从阅读中部猛吸到底（结束态 dH=0、Δ+2897）。
+  // 近底（gap ≤ falseFollow）即使未长高也要追——流式漏帧 / 塌高回涨会死在
+  // 「follow=1 但 gap≈200 不吸底」（现场 scroll 19423/20203 · lastTurn 露底外）。
+  if (prev > 0 && next <= prev && gap > falseFollowGap) return false;
   const growth = next - prev;
   // 近底流式：允许追上已累积的空隙（单帧 growth 常远小于 gap）。
   // 假跟随：人已在中部/顶部（gap 明显超过一屏），且空隙远大于本次长高，才拒写。

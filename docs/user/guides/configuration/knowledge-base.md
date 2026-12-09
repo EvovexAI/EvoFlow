@@ -4,7 +4,7 @@
 >
 > **直接拖进聊天窗口的附件只在当轮对话有效，不会进知识库**；要长期保存、反复查阅的资料，请在本页用 **选择本地文件夹** 同步或 **手写笔记**。
 
-侧栏 **知识库**（`#/knowledge`，库详情 `#/knowledge/owned/<id>`）存放会被反复查阅的资料。页头说明是：把会被反复使用的资料放进来，让 BOT / 员工回答时有据可查。同步后先验证检索，再绑定到岗位。
+侧栏 **知识库**（`#/knowledge`，库详情 `#/knowledge/owned/<id>`）存放会被反复查阅的资料。页头说明是：把会被反复使用的资料放进来，让 BOT回答时有据可查。同步后先验证检索，再绑定到岗位。
 
 会话里拖进去的附件只属于这一轮，见 [文件上传](../chat/file-upload.md)。画像、长期记忆、经验在 [资产中心](asset-center.md)。聊天右侧的「思维导图」是任务思路图，不是这个知识库。
 
@@ -34,7 +34,7 @@
 | **谁用** | 小V / 主助手可检索产品用法；你也可在库里「问 AI」 |
 | **换向量模型** | 须先勾「切换为自定义向量模型」，会清空向量并整库重建 |
 
-这不是你的业务资料库——制度手册、项目笔记请另建自建库再绑给员工。
+这不是你的业务资料库——制度手册、项目笔记请另建自建库再绑给BOT。
 
 ---
 
@@ -135,15 +135,15 @@
 
 ---
 
-## 让智能体或员工用上知识库
+## 让智能体或BOT用上知识库
 
 | 谁 | 在哪绑 | 效果 |
 |----|--------|------|
-| **BOT / 员工** | 加人 / 编辑岗位 → **绑定知识库**（可多选） | 值班、部门群跟岗都会带上这些库。编辑岗位的 **知识库检索配置** 决定调用前自动注入，还是只开放检索工具 |
+| **BOT** | 加人 / 编辑岗位 → **绑定知识库**（可多选） | 值班、部门群跟岗都会带上这些库。编辑岗位的 **知识库检索配置** 决定调用前自动注入，还是只开放检索工具 |
 | **智能体** | 智能体编辑里的知识库能力 | 聊天 `@` 时按它勾选的库检索 |
-| **工作流某步** | 画布「本步能力 → 知识库」 | 仅该步骤检索；与员工绑定库独立 |
+| **工作流某步** | 画布「本步能力 → 知识库」 | 仅该步骤检索；与BOT绑定库独立 |
 
-### 知识库检索配置（员工编辑）
+### 知识库检索配置（BOT编辑）
 
 | 模式 | 含义 |
 |------|------|
@@ -162,7 +162,7 @@
 
 - 旧「上传文档 RAG」和「连接 Obsidian Vault」（`#/knowledge/vaults`）不再单独开页。这些地址会进现在的知识库。
 - 已有 Markdown / 资料目录：用 **选择本地文件夹**，之后用 **再同步**。
-- 面板和检索走 `/api/knowledge/owned`。旧 dataset API（`/api/knowledge`）对不上，往旧接口塞文件，现在的「问 AI」和员工绑定库都看不到。
+- 面板和检索走 `/api/knowledge/owned`。旧 dataset API（`/api/knowledge`）对不上，往旧接口塞文件，现在的「问 AI」和BOT绑定库都看不到。
 
 ---
 
@@ -181,13 +181,13 @@
 
 ## 接口与 CLI
 
-建库、写笔记、检索可用 platform `knowledge.*` 或 `evoflow knowledge …`；面板上传与问 AI 走 `/api/knowledge/owned`。接口示例、入参出参见 [员工 · 知识库 · 工作流 · 任务中心：接口与 CLI](../integration/api-cli-employees-knowledge-workflow-tasks.md#knowledge)。
+建库、写笔记、检索可用 platform `knowledge.*` 或 `evoflow knowledge …`；面板上传与问 AI 走 `/api/knowledge/owned`。接口示例、入参出参见 [BOT · 知识库 · 工作流 · 任务中心：接口与 CLI](../integration/api-cli-employees-knowledge-workflow-tasks.md#knowledge)。
 
 ---
 
 ## 相关阅读
 
-- [[guides/configuration/smart-employees|员工]] — 绑定知识库与检索配置
+- [[guides/configuration/smart-employees|BOT]] — 绑定知识库与检索配置
 - [[guides/chat/file-upload|文件上传]] — 仅本轮附件
 - [[guides/configuration/asset-center|资产中心]] — 偏好与经验
 - [[guides/chat/knowledge-map|思维导图]] — 聊天里的思路图，不是资料库

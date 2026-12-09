@@ -1,10 +1,10 @@
-# 案例一：雇佣运维员工——运维值班
+# 案例一：雇佣运维BOT——运维值班
 
 > **场景：你维护 3 台服务器（gateway、langgraph、postgres），每天都要检查是否健康，有异常要告警。**
 >
 > 以前：每天 SSH 登录、敲命令、人工看日志……重复劳动。
 >
-> 用智能体员工：雇一个「运维值班」员工，定时上班检查、异常告警、下班工作汇报；有事项或交接时在待审批处理，交工后在工作项/任务中心看任务总结验收。
+> 用BOT：雇一个「运维值班」BOT，定时上班检查、异常告警、下班工作汇报；有事项或交接时在待审批处理，交工后在工作项/任务中心看任务总结验收。
 
 ## 操作步骤
 
@@ -20,9 +20,9 @@
 
 配好 `terminal` 工具（用于 curl / ping 检查）和飞书推送权限。
 
-### 2. 雇佣为员工
+### 2. 雇佣为BOT
 
-进入「智能体员工」页，点「雇佣员工」：
+进入「BOT」页，点「雇佣BOT」：
 
 | 字段 | 填写示例 |
 |------|----------|
@@ -36,11 +36,11 @@
 
 ### 3. 开值班
 
-值班台点「开启自动上班」，员工开始上岗。
+值班台点「开启自动上班」，BOT开始上岗。
 
 ### 4. 日常处理
 
-- **09:00**：员工自动上班，开始检查服务
+- **09:00**：BOT自动上班，开始检查服务
 - **09:30**：第一轮完成，值班报告写到工作空间 `docs/roles/<code>/<日期>/` 下
 - **遇到异常**：若走事项审批，待审批出现后点 **同意** 再推告警；新开任务本身默认会直接跑
 - **交工带下游时**：待审批常见「交接审批」→ 用 **同意派发**（不是普通同意）
@@ -61,9 +61,9 @@
 
 ## 关联文档
 
-- [雇佣第一个智能体员工（教程）](../tutorials/hire-first-smart-employee.md) [[tutorials/hire-first-smart-employee|雇佣第一个智能体员工（教程）]]
-- [智能体员工是什么（概念）](../explanation/smart-employees.md) [[explanation/smart-employees|智能体员工是什么（概念）]]
-- [智能体员工完整指南](../guides/configuration/smart-employees.md) [[guides/configuration/smart-employees|智能体员工完整指南]]
+- [雇佣第一个BOT（教程）](../tutorials/hire-first-smart-employee.md) [[tutorials/hire-first-smart-employee|雇佣第一个BOT（教程）]]
+- [BOT 是什么（概念）](../explanation/smart-employees.md) [[explanation/smart-employees|BOT 是什么（概念）]]
+- [BOT 完整指南](../guides/configuration/smart-employees.md) [[guides/configuration/smart-employees|BOT 完整指南]]
 - [智能体（角色）管理](../guides/configuration/agent-management.md) [[guides/configuration/agent-management|智能体（角色）管理]]
 
 
@@ -72,7 +72,7 @@
 ## 相关阅读
 
 - [[getting-started/product-overview|产品总览]] — 功能地图与典型路径
-- [[explanation/smart-employees|智能体员工概念]] — 设计理念
-- [[guides/configuration/smart-employees|智能体员工指南]] — 配置与操作
+- [[explanation/smart-employees|BOT 概念]] — 设计理念
+- [[guides/configuration/smart-employees|BOT 指南]] — 配置与操作
 - [[tutorials/hire-first-smart-employee|雇佣教程]] — 10 分钟上手
 - [[guides/tasks/task-center|任务中心]] — 跨来源任务驾驶舱

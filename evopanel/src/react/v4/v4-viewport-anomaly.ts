@@ -23,6 +23,8 @@ export type ViewportAnomalyCode =
   | "LOADOLDER_NO_ADVANCE"
   | "HISTORY_TOP_STUCK"
   | "FOLLOW_STREAM_JUMP"
+  /** 流式中 follow=1 但几何离底过大（不吸底） */
+  | "FOLLOW_NOT_STICKING"
   /** 上拉/跟底以外：近窗 !JUMP 过密（滚动手感抖） */
   | "SCROLL_JUMP_BURST"
   /** 同 beforeRowId 连打 rows_range（目录补拉与流式互殴） */
@@ -52,6 +54,11 @@ export type ViewportAnomalyInput = {
   clientHeight: number;
   executing: boolean;
   uiTurnSettled: boolean;
+  /**
+   * 时间线是否跟底（data-following≠false）。
+   * 缺省时从近期滚轮 followingAttr 推断；都缺则不报 FOLLOW_NOT_STICKING。
+   */
+  following?: boolean;
   /** 投影窗 */
   history: {
     hasOlder: boolean;
@@ -726,6 +733,47 @@ export function collectViewportAnomalies(
     });
   }
 
+  // 流式 + follow=1 却离底过大：跟底写被拒 / 漏帧，滚动条不吸底（现场 gap≈200）。
+  // 阈值对齐 openTrace stick_bottom / 近底追赶（~120）；假跟底钳顶用 720，这里只要「该贴却没贴」。
+  const gapBottom = Math.max(
+    0,
+    input.scrollHeight - input.clientHeight - input.scrollTop,
+  );
+  let followingResolved: boolean | null =
+    typeof input.following === "boolean" ? input.following : null;
+  if (followingResolved === null) {
+    for (let i = (input.scrollEntries ?? []).length - 1; i >= 0; i -= 1) {
+      const attr = (input.scrollEntries ?? [])[i]?.followingAttr;
+      if (attr == null) continue;
+      followingResolved = attr !== "false";
+      break;
+    }
+  }
+  if (
+    input.executing &&
+    !input.uiTurnSettled &&
+    followingResolved === true &&
+    gapBottom >= FOLLOW_NOT_STICKING_GAP_PX &&
+    input.scrollHeight > input.clientHeight + 8
+  ) {
+    const recentSkips = (input.scrollEntries ?? []).filter(
+      (e) =>
+        e.atMs >= now - SCROLL_RECENT_MS &&
+        e.followingAttr !== "false" &&
+        String(e.source || "").startsWith("scrollToBottom:skip"),
+    ).length;
+    const skipBit =
+      recentSkips > 0
+        ? ` · 近${Math.round(SCROLL_RECENT_MS / 1000)}s skip×${recentSkips}`
+        : "";
+    out.push({
+      code: "FOLLOW_NOT_STICKING",
+      severity: "error",
+      title: "流式跟底未吸底",
+      detail: `follow=1 gap=${Math.round(gapBottom)} client=${Math.round(input.clientHeight)}${skipBit}`,
+    });
+  }
+
   // 【self-evolution-bot · 2026-11-26 · 第133轮 · 模型:deepseek-v4-1-flash-261017】FOLLOW_STREAM_JUMP 加"高度真长高就不算猛跳"豁免（dHeight≥80 且 ≥|dTop|/2）。
   // 原因：现场 4 条 !JUMP 的 dH 与 Δ 同号等幅，是跟底的必然位移，不是抢吸底。
   // 贴底大跳只有在「高度没变」时才算异常：内容真长高 24500px 后跟底必然跟着跳，
@@ -803,6 +851,12 @@ export type StickyViewportAnomaly = ViewportAnomaly & {
   /** 本轮 collect 是否仍命中 */
   live: boolean;
 };
+
+/**
+ * 流式跟底未吸底：离底超过该值才报（与 openTrace stick_bottom / 近底追赶一致）。
+ * 比 STICK_WRITE 的 2px「已贴」松，比 STICK_FALSE_FOLLOW 720 紧——gap≈200 必报。
+ */
+export const FOLLOW_NOT_STICKING_GAP_PX = 120;
 
 /** 从 LOADOLDER 证据串解析 before=；窗首已小于 before 视为上拉已前进、可解除锁定。 */
 export function loadOlderStuckBeforeFromDetail(detail: string): number | null {
@@ -882,10 +936,11 @@ export function mergeStickyViewportAnomalies(input: {
     ) {
       continue;
     }
-    // 叠层 / wire-tip 竞态只跟本帧：自愈后不必再挂「曾」吓人
+    // 叠层 / wire-tip / 未吸底只跟本帧：自愈后不必再挂「曾」吓人
     if (
       (sticky.code === "DOM_OVERLAP" ||
-        sticky.code === "WIRE_WITHOUT_V4_TIP") &&
+        sticky.code === "WIRE_WITHOUT_V4_TIP" ||
+        sticky.code === "FOLLOW_NOT_STICKING") &&
       !liveCodes.has(sticky.code)
     ) {
       continue;

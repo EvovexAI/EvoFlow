@@ -25,6 +25,8 @@
  * render           React 提交该会话的 DOM
  *   ↓
  * paint            浏览器真正上屏（requestAnimationFrame 之后）
+ *   ↓
+ * stick_bottom     几何对账：是否真贴底（防「paint 成功但 scrollTop=0 空白」）
  * ```
  *
  * ## 阈值（超了就打 warn/error 并附归因）
@@ -38,6 +40,9 @@
  * 4. localStorage `EVOFLOW_OPEN_TRACE_RING`：最近 N 次打开的历史（便于对比快/慢两次）
  *
  * 关闭：localStorage.setItem('EVOFLOW_OPEN_TRACE_LOG', '0')
+ *
+ * 「点开会话空白 / 滚动条钉顶」专项：skill `v4-session-stick-bottom`；
+ * 看 `[v4-open] stick_bottom` / detail.code=stuck_top|empty_viewport。
  */
 
 // 本模块刻意不依赖前端 React 树：zcode-ui 的 projection store 也要写分段，
@@ -60,6 +65,27 @@ export type OpenStage =
   | 'store_apply'
   | 'render'
   | 'paint'
+  | 'stick_bottom'
+
+/** 点开后贴底几何对账结果（与视口诊断同源语义）。 */
+export type StickBottomCode =
+  | 'ok'
+  | 'short'
+  | 'stuck_top'
+  | 'mid'
+  | 'empty_viewport'
+  | 'no_host'
+
+export type StickBottomSample = {
+  code: StickBottomCode
+  ok: boolean
+  scrollTop: number
+  scrollHeight: number
+  clientHeight: number
+  gap: number
+  turnCount: number
+  visibleTurnCount: number
+}
 
 export type OpenStageStatus = 'ok' | 'warn' | 'error' | 'pending'
 
@@ -108,6 +134,228 @@ const STAGE_THRESHOLDS: Partial<Record<OpenStage, { warn: number; error: number 
   store_apply: { warn: 400, error: 1000 },
   render: { warn: 800, error: 2000 },
   paint: { warn: 400, error: 1000 },
+  // 贴底对账本身几乎瞬时；超时只表示 settle 轮询拖太久。
+  stick_bottom: { warn: 800, error: 2000 },
+}
+
+/** 离底超过该值且 scrollTop 近 0 → stuck_top（与 STICK_FALSE_FOLLOW_GAP 同量级）。 */
+export const OPEN_STICK_FALSE_FOLLOW_GAP_PX = 720
+/** 贴底允许的空隙（含测高抖动）。 */
+export const OPEN_STICK_BOTTOM_EPS_PX = 120
+
+/**
+ * 纯函数：根据滚动几何判定「点开后是否正常贴底」。
+ * ConversationTimeline 的 force stick / 卡顶自愈修好后，这里应稳定 ok。
+ */
+export function evaluateStickBottomSample(input: {
+  scrollTop: number
+  scrollHeight: number
+  clientHeight: number
+  turnCount: number
+  visibleTurnCount: number
+}): StickBottomSample {
+  const scrollTop = Math.max(0, Math.round(input.scrollTop))
+  const scrollHeight = Math.max(0, Math.round(input.scrollHeight))
+  const clientHeight = Math.max(0, Math.round(input.clientHeight))
+  const gap = Math.max(0, scrollHeight - clientHeight - scrollTop)
+  const short = scrollHeight <= clientHeight + 8
+  let code: StickBottomCode = 'ok'
+  if (short) {
+    code = input.visibleTurnCount > 0 || input.turnCount === 0 ? 'short' : 'empty_viewport'
+  } else if (input.visibleTurnCount <= 0 && input.turnCount <= 0) {
+    code = 'empty_viewport'
+  } else if (
+    scrollTop < 48 &&
+    gap > Math.max(OPEN_STICK_FALSE_FOLLOW_GAP_PX, clientHeight)
+  ) {
+    code = 'stuck_top'
+  } else if (gap > OPEN_STICK_BOTTOM_EPS_PX) {
+    code = input.visibleTurnCount <= 0 ? 'empty_viewport' : 'mid'
+  } else if (input.visibleTurnCount <= 0) {
+    code = 'empty_viewport'
+  }
+  return {
+    code,
+    ok: code === 'ok' || code === 'short',
+    scrollTop,
+    scrollHeight,
+    clientHeight,
+    gap,
+    turnCount: input.turnCount,
+    visibleTurnCount: input.visibleTurnCount,
+  }
+}
+
+/** 从可见 V4 host 采滚动几何（无 host 时 code=no_host）。 */
+export function sampleOpenStickBottom(): StickBottomSample {
+  if (typeof document === 'undefined') {
+    return {
+      code: 'no_host',
+      ok: false,
+      scrollTop: 0,
+      scrollHeight: 0,
+      clientHeight: 0,
+      gap: 0,
+      turnCount: 0,
+      visibleTurnCount: 0,
+    }
+  }
+  const host = document.querySelector(
+    '[data-v4-chat-host-visible="1"]',
+  ) as HTMLElement | null
+  if (!host) {
+    return {
+      code: 'no_host',
+      ok: false,
+      scrollTop: 0,
+      scrollHeight: 0,
+      clientHeight: 0,
+      gap: 0,
+      turnCount: 0,
+      visibleTurnCount: 0,
+    }
+  }
+  const turn0 = host.querySelector('[data-v4-turn-unit]')
+  let sc: HTMLElement | null = turn0
+    ? (turn0.parentElement as HTMLElement | null)
+    : null
+  while (sc && sc !== host) {
+    const st = window.getComputedStyle(sc)
+    if (
+      (st.overflowY === 'auto' || st.overflowY === 'scroll') &&
+      sc.scrollHeight > sc.clientHeight + 10
+    ) {
+      break
+    }
+    sc = sc.parentElement
+  }
+  if (!sc || sc === host) {
+    sc = host.querySelector(
+      '[data-v4-timeline-scroll], [data-conversation-scroll]',
+    ) as HTMLElement | null
+  }
+  if (!sc) {
+    return {
+      code: 'no_host',
+      ok: false,
+      scrollTop: 0,
+      scrollHeight: 0,
+      clientHeight: 0,
+      gap: 0,
+      turnCount: 0,
+      visibleTurnCount: 0,
+    }
+  }
+  const turns = Array.from(
+    host.querySelectorAll('[data-v4-turn-unit]'),
+  ) as HTMLElement[]
+  const vpTop = sc.getBoundingClientRect().top
+  const vpBottom = sc.getBoundingClientRect().bottom
+  const visibleTurnCount = turns.filter((el) => {
+    const r = el.getBoundingClientRect()
+    return r.bottom > vpTop + 4 && r.top < vpBottom - 4
+  }).length
+  return evaluateStickBottomSample({
+    scrollTop: sc.scrollTop,
+    scrollHeight: sc.scrollHeight,
+    clientHeight: sc.clientHeight,
+    turnCount: turns.length,
+    visibleTurnCount,
+  })
+}
+
+let stickBottomTimer: number | null = null
+let stickBottomTraceId: string | null = null
+
+/**
+ * paint 之后轮询贴底几何，写入 stick_bottom 阶段并 endOpenTrace。
+ * 允许 force stick / 测高 settle 晚几拍；卡顶会 error。
+ */
+export function scheduleStickBottomOpenCheck(opts: {
+  rowCount?: number
+  sinceClickMs?: number | null
+  openKind?: string | null
+  connectingWaitedMs?: number | null
+}): void {
+  if (typeof window === 'undefined') {
+    endOpenTrace({ status: 'ok', detail: { stickSkipped: 'no-window' } })
+    return
+  }
+  if (!current || current.ended) return
+  const traceId = current.traceId
+  if (stickBottomTimer != null) {
+    window.clearTimeout(stickBottomTimer)
+    stickBottomTimer = null
+  }
+  stickBottomTraceId = traceId
+  const delays = [90, 220, 450, 800]
+  let attempt = 0
+  const finish = (sample: StickBottomSample) => {
+    if (!current || current.ended || current.traceId !== traceId) return
+    const label =
+      sample.code === 'ok'
+        ? `已贴底（gap=${sample.gap} visibleTurns=${sample.visibleTurnCount}）`
+        : sample.code === 'short'
+          ? `短会话无需贴底（h=${sample.scrollHeight}）`
+          : sample.code === 'stuck_top'
+            ? `卡在顶部空白（scrollTop=${sample.scrollTop} gap=${sample.gap}）`
+            : sample.code === 'empty_viewport'
+              ? `视口无 turn DOM（mounted=${sample.turnCount} visible=0）`
+              : sample.code === 'mid'
+                ? `停在中部（scrollTop=${sample.scrollTop} gap=${sample.gap}）`
+                : '找不到可见 V4 滚动宿主'
+    const reason =
+      sample.code === 'stuck_top'
+        ? '点开会话后 follow/贴底失败：scrollTop≈0 且离底一整屏+。查 ConversationTimeline force stick、scrollToBottom:skip、坏 scrollMemory。'
+        : sample.code === 'empty_viewport'
+          ? '内容高度/投影可能在，但视口没有 data-v4-turn-unit（虚拟化窗错位或宿主隐藏）。'
+          : sample.code === 'mid'
+            ? '打开默认应贴底；停中部多为坏记忆恢复或 stick 被拒写。'
+            : sample.code === 'no_host'
+              ? '可见 host 未挂上：KeepAlive/选中态与 openTrace 不同步。'
+              : undefined
+    markOpenStage(
+      'stick_bottom',
+      label,
+      {
+        ...sample,
+        rowCount: opts.rowCount ?? null,
+        openKind: opts.openKind ?? null,
+        attempt: attempt + 1,
+      },
+      reason ? { reason } : undefined,
+    )
+    const since = opts.sinceClickMs
+    let status: OpenStageStatus = sample.ok ? 'ok' : 'error'
+    if (sample.ok && since != null && since >= 3000) status = 'error'
+    else if (sample.ok && since != null && since >= 1200) status = 'warn'
+    endOpenTrace({
+      status,
+      reason: sample.ok
+        ? undefined
+        : reason || `贴底对账失败：${sample.code}`,
+      detail: {
+        rowCount: opts.rowCount ?? null,
+        connectingWaitedMs: opts.connectingWaitedMs ?? null,
+        openKind: opts.openKind ?? null,
+        sinceClickMs: since ?? null,
+        stick: sample,
+      },
+    })
+  }
+  const tick = () => {
+    stickBottomTimer = null
+    if (!current || current.ended || current.traceId !== traceId) return
+    const sample = sampleOpenStickBottom()
+    const last = attempt >= delays.length - 1
+    if (sample.ok || last) {
+      finish(sample)
+      return
+    }
+    attempt += 1
+    stickBottomTimer = window.setTimeout(tick, delays[attempt]!)
+  }
+  stickBottomTimer = window.setTimeout(tick, delays[0]!)
 }
 
 const DEFAULT_WARN_MS = 800
@@ -236,6 +484,12 @@ function explainSlowStage(
       return (
         'DOM 已提交但浏览器没及时上屏：主线程被占（其它任务/大列表测量），或发生了长任务。'
       )
+    case 'stick_bottom':
+      return (
+        '上屏后未贴底：常见于 KeepAlive 切回/目录补拉后 scrollToBottom 被 shouldWriteStickToBottom 拒写' +
+        '（水位清零 + 顶区大 gap），或坏 scrollMemory 恢复到 top=0。' +
+        '查 ConversationTimeline force stick / scrollToBottom:skip；skill v4-session-stick-bottom。'
+      )
     default:
       return `阶段 ${stage} 超时。`
   }
@@ -328,6 +582,12 @@ export function beginOpenTrace(sessionKey: string, opts?: { threadId?: string | 
   traceCounter += 1
   const traceId = `ot-${Date.now().toString(36)}-${traceCounter}`
   const threadId = String(opts?.threadId || '').trim() || undefined
+  // 取消上一轮未完成的贴底轮询，避免写到新 trace。
+  if (typeof window !== 'undefined' && stickBottomTimer != null) {
+    window.clearTimeout(stickBottomTimer)
+    stickBottomTimer = null
+  }
+  stickBottomTraceId = null
   if (current && !current.ended) {
     // 旧 trace 被顶掉：补一条收尾，别让面板显示成「永远没结束」。
     const rec = finalizeStage('click', Math.max(0, Date.now() - current.lastAt), '被新的点击打断', {
@@ -579,6 +839,11 @@ export function clearOpenTraceRing(): void {
 
 /** 供测试：重置模块级状态。 */
 export function __resetOpenTraceForTest(): void {
+  if (typeof window !== 'undefined' && stickBottomTimer != null) {
+    window.clearTimeout(stickBottomTimer)
+  }
+  stickBottomTimer = null
+  stickBottomTraceId = null
   current = null
   ring.length = 0
 }

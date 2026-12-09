@@ -197,7 +197,7 @@ Provider 的 `request.tool_name` 会收到以下值：
 
 ## 相关文档
 - [沙箱模式配置](../configuration/sandbox-config.md) [[guides/configuration/sandbox-config|沙箱模式配置]]
-- [Plan 模式使用](../chat/plan-mode.md) [[guides/chat/plan-mode|Plan 模式]]
+- [任务规划使用](../chat/plan-mode.md) [[guides/chat/plan-mode|任务规划]]
 
 ---
 
@@ -205,5 +205,5 @@ Provider 的 `request.tool_name` 会收到以下值：
 
 - [[guides/configuration/sandbox-config|沙箱模式配置]] — 执行环境安全体系
 - [[guides/configuration/tools-mcp|工具与 MCP]] — 工具审批策略详解
-- [[guides/chat/plan-mode|Plan 模式]] — 安全护栏在 Plan 中的作用
+- [[guides/chat/plan-mode|任务规划]] — 安全护栏在 任务规划 中的作用
 - [[explanation/agent-system|Agent 系统]] — 安全设计理念

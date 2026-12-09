@@ -256,5 +256,5 @@ curl -X PUT http://localhost:8001/api/channels/feishu/config \
 
 - [[guides/integration/feishu-integration|飞书配置指南]] — 飞书渠道详细配置
 - [[guides/configuration/evopanel-guide|EvoFlow 桌面端使用指南]] — 设置弹窗 IM 通信 Tab
-- [[guides/configuration/smart-employees|智能体员工]] — IM 渠道审批推送
+- [[guides/configuration/smart-employees|BOT]] — IM 渠道审批推送
 - [[guides/configuration/settings|面板设置]] — 各渠道凭证管理

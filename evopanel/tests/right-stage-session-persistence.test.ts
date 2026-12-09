@@ -494,3 +494,49 @@ describe('workspace 级签跨重载（第115轮）', () => {
     }
   })
 })
+
+/**
+ * 【self-evolution-bot · 2026-12-09 · 第148轮 · 模型:Xing4.1-Preview】
+ * 真机缺陷（用户实测「在 A 对话开的浏览器，切到 B 对话还能看到它」）：
+ *   ``restoreRightStageSessionMemory`` 里 ``setCurrentRightStageSessionKey`` 原本
+ *   写在 ``importSessionMemory`` **之后**。而 ``importSessionMemory`` 的 ``bump()``
+ *   会**同步**跑订阅者，``browser-panel-store.onRightStageBrowserChange`` 一看到
+ *   浏览器签就 ``syncNativeEmbed('stage-restore')``，此刻 uiSk 还是 A、ownerSk 也是 A
+ *   → 判成"自己人" → ``present=true`` 把 A 的页面贴出来一次；下一拍 session-switch
+ *   才判成外来者 hide。现网日志（12-09 14:33:12.391 → .394，只隔 3ms）：
+ *     ensure reason=stage-restore present=true
+ *     hide:foreign-owner:agent:main:new-6466351d reason=session-switch
+ * 本用例钉住不变量：**换表期间触发的任何订阅者，读到的当前会话键必须是目标会话**。
+ * 旧代码下第一条就是 A，用例必红。
+ */
+describe('session key switches BEFORE the table swap (第148轮真机缺陷)', () => {
+  it('store subscribers fired during restore see the TARGET session key', async () => {
+    vi.resetModules()
+    const mem = await import('../src/lib/right-stage/right-stage-session-memory.js')
+    const store = await import('../src/lib/right-stage/right-stage-store.js')
+
+    mem.setCurrentRightStageSessionKey('agent:main:new-A')
+    // A 会话开一个浏览器签（换表时订阅者会因此触发）
+    store.rightStageStore.show({
+      id: 'primary',
+      kind: 'browser',
+      title: '浏览器',
+      data: { pageUrl: 'https://example.com/a' },
+    })
+
+    const seen: string[] = []
+    const unsub = store.rightStageStore.subscribe(() => {
+      seen.push(mem.getCurrentRightStageSessionKey())
+    })
+    try {
+      mem.restoreRightStageSessionMemory('agent:main:new-B')
+    } finally {
+      unsub()
+    }
+
+    expect(seen.length).toBeGreaterThan(0), '换表期间订阅者一次都没触发'
+    expect(seen.every((k) => k === 'agent:main:new-B')).toBe(true),
+      `换表期间读到的会话键不是目标会话（首条=${seen[0]}）——` +
+      `syncNativeEmbed 会据此把 A 的页面判成"自己人"贴出来一次`
+  })
+})

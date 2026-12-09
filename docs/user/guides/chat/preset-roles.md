@@ -2,17 +2,17 @@
 
 > **比如你可以这样用预设角色**：
 >
-> - **代码审查**：在 Plan 模式里指定"方案让 project-architect 出，代码让 project-implementer 写，测试让 project-qa 跑，最后让 project-reviewer 审查"——相当于你有一个完整的开发团队
+> - **代码审查**：在 任务规划里指定"方案让 project-architect 出，代码让 project-implementer 写，测试让 project-qa 跑，最后让 project-reviewer 审查"——相当于你有一个完整的开发团队
 > - **快速切换写手**：让"媒体文案"角色帮写一段小红书文案，再切回"技术文档"角色写 API 说明——不用每次重新调教
 > - **自己造角色**：在聊天里说"帮我创建一个专门写 Vue3 代码的智能体，注释详细，用 DeepSeek V4"——AI 自动生成
 >
 > 预设角色就是"开箱即用的专家"——系统已经帮你调好了 SOUL（人设）、工具白名单、技能绑定，你直接选人干活就行。
 >
-> 预设角色是[Plan 模式](plan-mode.md) [[plan-mode|Plan 模式]]和[任务中心](../tasks/task-center.md) [[guides/tasks/task-center|任务中心]]多角色协作的执行单元；自定义角色通过[智能体管理](../configuration/agent-management.md) [[guides/configuration/agent-management|智能体管理]]创建；定时值班用[智能体员工](../configuration/smart-employees.md) [[guides/configuration/smart-employees|智能体员工]]。
+> 预设角色是[任务规划](plan-mode.md) [[plan-mode|任务规划]]和[任务中心](../tasks/task-center.md) [[guides/tasks/task-center|任务中心]]多角色协作的执行单元；自定义角色通过[智能体管理](../configuration/agent-management.md) [[guides/configuration/agent-management|智能体管理]]创建；定时值班用[BOT](../configuration/smart-employees.md) [[guides/configuration/smart-employees|BOT]]。
 
-EvoFlow 内置一套**预设角色（Agent）**——开箱即用、按场景调好 SOUL / 工具 / 技能 / MCP 的智能体。预设角色按职责聚合成「Agent Teams（团队）」，让你在不同工作场景一键挑到合适的执行者，或在 Plan 模式 / 任务中心把多个角色组合起来跑大工程。
+EvoFlow 内置一套**预设角色（Agent）**——开箱即用、按场景调好 SOUL / 工具 / 技能 / MCP 的智能体。预设角色按职责聚合成「Agent Teams（团队）」，让你在不同工作场景一键挑到合适的执行者，或在 任务规划 / 任务中心把多个角色组合起来跑大工程。
 
-本文讲：四大预设团队的定位、怎么用、与自定义角色和 Plan 模式的关系。新建自己角色的细节流程见 [智能体管理](../configuration/agent-management.md) [[guides/configuration/agent-management|智能体管理]]；若要定时主动上班，见 [智能体员工](../configuration/smart-employees.md) [[guides/configuration/smart-employees|智能体员工]]。
+本文讲：四大预设团队的定位、怎么用、与自定义角色和 任务规划的关系。新建自己角色的细节流程见 [智能体管理](../configuration/agent-management.md) [[guides/configuration/agent-management|智能体管理]]；若要定时主动上班，见 [BOT](../configuration/smart-employees.md) [[guides/configuration/smart-employees|BOT]]。
 
 ---
 
@@ -36,7 +36,7 @@ EvoFlow 把预设角色按职责分组（早期按「团队」单桶分组，现
 |------|------|---------|
 | **🌐 全局** | 通用对话与协调能力，兼顾闲聊与轻度任务 | 日常聊天、问答、未明确职业方向时的默认入口 |
 | **⚙️ 核心执行** | 通用执行类角色，跨领域处理"找信息、写东西、跑命令"等基础任务 | 调研、写作、查资料、跑脚本等不需要工程化拆分的活 |
-| **🛠️ 项目** | **软件工程协作团队**，按 SDLC 阶段拆成多个互补角色 | 写代码、改造工程、做架构方案、Plan 模式调度 |
+| **🛠️ 项目** | **软件工程协作团队**，按 SDLC 阶段拆成多个互补角色 | 写代码、改造工程、做架构方案、任务规划调度 |
 | **🎬 媒体** | 创意媒体生产链，对接生图 / 生视频 / TTS 模型与脚本技能 | 内容创作、短视频、海报、配图、声音 |
 
 每个分组下挂多个具体角色（如项目组 `project-architect / planner / implementer / reviewer / debugger / qa` 六个，媒体组 `media-screenwriter / artist / video-director` 等），名称、SOUL、工具白名单都是 EvoFlow 团队精心调过的。**具体角色清单以你本机「Agent 管理」页面实际展示为准**——版本升级可能新增或调整。
@@ -65,7 +65,7 @@ EvoFlow 把预设角色按职责分组（早期按「团队」单桶分组，现
 - **调试角色**需要看日志、跑测试 → 含 `terminal` 但**不给** `delete`
 - **验收角色**类似审查但侧重测试运行 → `read` + `terminal`（仅跑测试命令）
 
-这套分工与 Plan 模式天然契合——主控调度时按阶段派发到对应角色，比丢给"全能型主智能体"产出质量稳定得多。
+这套分工与 任务规划天然契合——主控调度时按阶段派发到对应角色，比丢给"全能型主智能体"产出质量稳定得多。
 
 ---
 
@@ -75,22 +75,22 @@ EvoFlow 把预设角色按职责分组（早期按「团队」单桶分组，现
 
 | 入口 | 操作 |
 |------|------|
-| **聊天内选择** | 聊天页底部的「更多」菜单等入口选择角色/员工 |
+| **聊天内选择** | 聊天页底部的「更多」菜单等入口选择角色/BOT |
 | **自然语言** | 在聊天里说"切到 project-software-developer"或"切到开发角色"，主智能体识别后自动切换 |
-| **@ 员工** | 员工（值班岗）可在输入框用 `@角色名` 定向发消息 |
+| **@ BOT** | BOT（值班岗）可在输入框用 `@角色名` 定向发消息 |
 | **项目默认角色** | 在「项目」设置里指定，进入该项目时自动套用 |
 
 切换后**当前会话历史保留**，但下一轮起 system message 与可用工具会被替换为目标角色的配置。
 
 ---
 
-## 五、与 Plan 模式 / 任务中心的联动
+## 五、与 任务规划 / 任务中心的联动
 
-预设角色单独用很顺手，但**真正的威力在多角色协作**——这是 Plan 模式与任务中心的核心。
+预设角色单独用很顺手，但**真正的威力在多角色协作**——这是 任务规划与任务中心的核心。
 
 ### 整团队作为调度单元
 
-在 Plan 模式或任务中心创建任务时，可以**指定整个团队**而非单个角色：
+在 任务规划或任务中心创建任务时，可以**指定整个团队**而非单个角色：
 
 ```
 帮我创建一个任务，目标是重构 backend/app/channels/ 下飞书渠道的消息格式化逻辑。
@@ -118,7 +118,7 @@ EvoFlow 把预设角色按职责分组（早期按「团队」单桶分组，现
 
 审查角色只读、不写、不删，比给主智能体临时加一堆约束省事。
 
-详见 [Plan 模式](plan-mode.md) [[plan-mode|Plan 模式]] 与 [项目级 Plan 流程](project-team-plan-workflow.md) [[project-team-plan-workflow|项目级 Plan 流程]]。
+详见 [任务规划](plan-mode.md) [[plan-mode|任务规划]] 与 [项目级任务规划](project-team-plan-workflow.md) [[project-team-plan-workflow|项目级任务规划]]。
 
 
 ---
@@ -173,7 +173,7 @@ EvoFlow 把预设角色按职责分组（早期按「团队」单桶分组，现
 检查 Agent 管理页面是否按团队分类筛选；再用 `evoflow agents list` 确认库里是否已有。内置 `project-*` 会在 Gateway / 主对话启动时自动物化（`ensure_builtin_agents_materialized`），**没有** `evoflow agents seed` 命令。若列表仍空：重启 Gateway 并开一轮新对话；仍缺失则升级/重装 EvoFlow，或用 [evoflow-admin](https://github.com/EvovexAI/EvoFlow/blob/main/skills/public/evoflow-admin/SKILL.md)（建角色流程见 [preset-role.md](https://github.com/EvovexAI/EvoFlow/blob/main/skills/public/evoflow-admin/references/preset-role.md)）按需重建自定义角色。
 
 **Q：项目团队 6 个角色一定要全用吗？**
-不需要。你完全可以只用 `project-software-developer` 写代码，跳过方案 / 审查等阶段。整团队调度只在 Plan 模式 / 任务中心**显式指定时**才走全流程。
+不需要。你完全可以只用 `project-software-developer` 写代码，跳过方案 / 审查等阶段。整团队调度只在 任务规划 / 任务中心**显式指定时**才走全流程。
 
 **Q：能不能让两个项目用不同版本的预设角色？**
 项目级配置可以**覆盖默认角色**——在「项目 → 配置」选默认 agent_code，进入项目时自动套用。复杂场景建议复制预设到自己命名的副本再绑定。
@@ -189,9 +189,9 @@ EvoFlow 把预设角色按职责分组（早期按「团队」单桶分组，现
 ## 相关阅读
 
 - [智能体管理](../configuration/agent-management.md) [[guides/configuration/agent-management|智能体管理]] — 自定义角色完整创建流程
-- [智能体员工](../configuration/smart-employees.md) [[guides/configuration/smart-employees|智能体员工]] — 雇佣为定时值班岗
-- [Plan 模式](plan-mode.md) [[plan-mode|Plan 模式]] — 单会话内多步骤协作
-- [项目级 Plan 流程](project-team-plan-workflow.md) [[project-team-plan-workflow|项目级 Plan 流程]] — 项目团队 6 角色协作详解
+- [BOT](../configuration/smart-employees.md) [[guides/configuration/smart-employees|BOT]] — 雇佣为定时值班岗
+- [任务规划](plan-mode.md) [[plan-mode|任务规划]] — 单会话内多步骤协作
+- [项目级任务规划](project-team-plan-workflow.md) [[project-team-plan-workflow|项目级任务规划]] — 项目团队 6 角色协作详解
 - [任务中心](../tasks/task-center.md) [[guides/tasks/task-center|任务中心]] — 跨会话多角色任务调度
 - [工具与 MCP](../configuration/tools-mcp.md) [[guides/configuration/tools-mcp|工具与 MCP]] — 工具白名单原理
 - [基础功能](basic-functions.md) [[basic-functions|基础功能]] — 项目 / 工作空间 / 角色 三者关系

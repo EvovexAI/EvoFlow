@@ -10,7 +10,7 @@
 >
 > 每个角色按依赖关系串行或并行执行，最终汇总产出。这就是多智能体协作——一个完整的软件工程流水线，AI 自己分工干活。
 >
-> 多智能体协作 = Plan 模式（编排步骤）+ 项目团队（专业角色）+ Supervisor（调度执行）。
+> 多智能体协作 = 任务规划（编排步骤）+ 项目团队（专业角色）+ Supervisor（调度执行）。
 
 ## 你将学到什么
 
@@ -262,6 +262,6 @@ Supervisor（超级总控智能体）
 
 - [[getting-started/product-overview|产品总览]] — 功能地图与典型路径
 - [[explanation/subagent-system|子 Agent 系统]] — 并行委派机制
-- [[guides/chat/plan-mode|Plan 模式]] — 任务编排
+- [[guides/chat/plan-mode|任务规划]] — 任务编排
 - [[guides/tasks/task-center|任务中心指南]] — 看板与工作流
 - [[tutorials/create-agent|创建自定义 Agent 教程]] — 角色配置

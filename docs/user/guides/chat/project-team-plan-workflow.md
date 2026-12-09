@@ -1,24 +1,24 @@
-# 项目团队与 Plan 模式协作流程
+# 项目团队与 任务规划协作流程
 
 > **比如你要做一个"Todo 全栈应用"**：
 >
-> 1. 主智能会先出 Plan：方案设计→数据库设计→后端开发→前端开发→测试→部署
+> 1. 主智能会先出任务规划：方案设计→数据库设计→后端开发→前端开发→测试→部署
 > 2. 每一步指定执行角色：`project-architect` 出方案，`project-implementer` 写代码，`project-qa` 跑测试
 > 3. 你确认计划后，Supervisor 按依赖图分发：先跑方案，方案通过后再跑开发……
 > 4. 中间有问题，主智能体自动调整；你随时可以暂停查进度
 >
 > 读完本文你会掌握"主控编排 + 角色分工"的完整协作流程，以及可直接复用的提示词模板。
 >
-> **功能关系**：本文是 [Plan 模式](plan-mode.md) [[plan-mode|Plan 模式]] 与[预设角色与团队](preset-roles.md) [[preset-roles|预设角色与团队]] 的深度结合文档——Plan 模式提供编排机制，项目团队提供专业执行角色，两者配合形成完整的工程协作流水线；与[任务中心](../tasks/task-center.md) [[guides/tasks/task-center|任务中心]]共享同一套任务系统。
+> **功能关系**：本文是 [任务规划](plan-mode.md) [[plan-mode|任务规划]] 与[预设角色与团队](preset-roles.md) [[preset-roles|预设角色与团队]] 的深度结合文档——任务规划提供编排机制，项目团队提供专业执行角色，两者配合形成完整的工程协作流水线；与[任务中心](../tasks/task-center.md) [[guides/tasks/task-center|任务中心]]共享同一套任务系统。
 
-本文说明：**EvoFlow Plan 模式**（主控 `plan` 工具）与**项目团队**（`project-*` 内置角色）如何配合，从 0 到 1 完成软件类任务。可与 [Plan 模式使用](plan-mode.md) [[plan-mode|Plan 模式使用]]、[Agent 管理](../configuration/agent-management.md) [[guides/configuration/agent-management|Agent 管理]] 对照阅读。
+本文说明：**EvoFlow 任务规划**（主控 `plan` 工具）与**项目团队**（`project-*` 内置角色）如何配合，从 0 到 1 完成软件类任务。可与 [任务规划使用](plan-mode.md) [[plan-mode|任务规划使用]]、[Agent 管理](../configuration/agent-management.md) [[guides/configuration/agent-management|Agent 管理]] 对照阅读。
 
 ---
 
 ## 1. 核心结论（先读这段）
 
-- **Plan 模式的 plan** = 主控给**整次用户任务**排的执行表（Step、执行人、依赖、验收）。
-- **项目团队的「方案 / 计划」** = 某个 Step 里子智能体产出的**文档**（设计说明、实现计划 Markdown），不是另一套 Plan 系统。
+- **任务规划的 plan** = 主控给**整次用户任务**排的执行表（Step、执行人、依赖、验收）。
+- **项目团队的「方案 / 计划」** = 某个 Step 里子智能体产出的**文档**（设计说明、实现计划 Markdown），不是另一套任务规划系统。
 - **多角色不会自动串联**：主控在 `plan(steps[])` 里为每一步指定 `assigned_agent` 和 `depends_on`；用户点「开始执行」后，由 `supervisor` 按 DAG 派发。
 - **`general-purpose` / `bash` / `claude-code`** 属于**核心执行**团队，简单 Step 仍可派它们；需要 superpowers 工程流水线时，再派 `project-*`。
 
@@ -26,7 +26,7 @@
 
 ## 2. 两层「计划」对比
 
-| 维度 | EvoFlow Plan 模式（`plan` 工具） | 项目团队角色产出 |
+| 维度 | EvoFlow 任务规划（`plan` 工具） | 项目团队角色产出 |
 |------|----------------------------------|------------------|
 | **谁写** | 主控 `main` | 子智能体（如 `project-architect`、`project-planner`） |
 | **是什么** | 整次任务的**执行 DAG**：Step1→Step2→…，每步有执行人、输入输出、验收 | 某一阶段的**交付物文档** |
@@ -36,8 +36,8 @@
 
 同名「计划」容易混淆：
 
-- 主控说的 **Plan** → 产品层任务编排。
-- `project-planner` 写的 **implementation plan** → 开发视角的实现计划，是 Plan 里**某一步的产出文件**。
+- 主控说的 **任务规划** → 产品层任务编排。
+- `project-planner` 写的 **implementation plan** → 开发视角的实现计划，是任务规划里**某一步的产出文件**。
 
 ---
 
@@ -47,8 +47,8 @@
 flowchart TB
   User[用户需求] --> Main[主控 main]
   Main --> Clarify[澄清需求 + subagent 只读调研]
-  Clarify --> PlanTool["plan(steps[]) 落库"]
-  PlanTool --> UI[界面展示计划 / 查看·修改]
+  Clarify --> TaskPlan["plan(steps[]) 落库"]
+  TaskPlan --> UI[界面展示计划 / 查看·修改]
   UI --> Auth[用户点「开始执行」]
   Auth --> Sup["supervisor(start_execution)"]
   Sup --> DAG[按 depends_on 派发就绪 Step]
@@ -67,19 +67,19 @@ flowchart TB
 
 ---
 
-## 4. Plan 模式主控阶段（与项目团队无关的「外层」）
+## 4. 任务规划主控阶段（与项目团队无关的「外层」）
 
-主控在 Plan 模式下按固定顺序工作（详见系统提示 `<plan_workflow>`）：
+主控在 任务规划下按固定顺序工作（详见系统提示 `<plan_workflow>`）：
 
 | 阶段 | 主控做什么 | 工具 |
 |------|------------|------|
 | 1. 需求澄清 | 目标、范围、交付物、验收边界 | `ask_clarification` |
 | 2. 调研与能力盘点 | 只读摸底、列出可用 agent 与能力对照表 | `subagent`（调研型） |
-| 3. 写 Plan 落库 | 拆解 Step、选人、写依赖与验收 | `plan` |
+| 3. 写 任务规划落库 | 拆解 Step、选人、写依赖与验收 | `plan` |
 | 4. 等待授权 | plan 成功后**不再**问「是否开始执行」 | 用户点按钮或发「开始执行」 |
 | 5. 派发执行 | 启动首波就绪 Step | `supervisor(start_execution)` |
 | 6. 监工 | 跟进进度、失败重试、验收 | `monitor_execution_step`、`get_status`、`continue_subtask_session` |
-| 7. 总体验收 | 对照 Plan 的 `validation` | 主控宣告完成 |
+| 7. 总体验收 | 对照任务规划的 `validation` | 主控宣告完成 |
 
 **要点**：`plan` 成功后会**一次性**把 `steps[]` 同步为子任务，无需再 `create_subtasks`。
 
@@ -106,7 +106,7 @@ flowchart TB
 
 串联靠三件事，**不是**系统自动跑完 6 人：
 
-### 6.1 主控在 Plan 里指定执行人
+### 6.1 主控在任务规划里指定执行人
 
 `plan(steps[])` 每一步需包含（与 `create_subtasks` 对齐）：
 
@@ -139,13 +139,13 @@ flowchart LR
 - 仅需停止、暂不续跑：`interrupt_subtask`
 - Claude/ACP 路径仍用 `continue_subtask_session`（本文档暂不展开）
 - 需从零重来：`retry_subtask`（会重置 progress）
-- 全部 Step 完成后执行 Plan 里的 `validation`，再宣告完成
+- 全部 Step 完成后执行任务规划里的 `validation`，再宣告完成
 
 ---
 
-## 7. 示例：从 0 做新功能的 Plan 步骤
+## 7. 示例：从 0 做新功能的任务规划步骤
 
-主控可为「从 0 开发某功能」写出如下 Plan（可按任务规模压缩或省略步骤）：
+主控可为「从 0 开发某功能」写出如下任务规划（可按任务规模压缩或省略步骤）：
 
 | Step | assigned_agent | 目标 | depends_on | 主要产出 |
 |------|----------------|------|------------|----------|
@@ -165,11 +165,11 @@ flowchart LR
 | | 媒体团队 `media-*` | 项目团队 `project-*` |
 |--|-------------------|----------------------|
 | **场景** | 短视频 / 媒体流水线 | 软件从 0 到 1 |
-| **串联方式** | 主控 Plan 里按顺序派编剧→策划→美术→… | 主控 Plan 里按顺序派方案→计划→开发→… |
-| **外层编排** | 同样是 Plan + supervisor | 同样是 Plan + supervisor |
+| **串联方式** | 主控任务规划里按顺序派编剧→策划→美术→… | 主控任务规划里按顺序派方案→计划→开发→… |
+| **外层编排** | 同样是任务规划 + supervisor | 同样是任务规划 + supervisor |
 | **参考案例** | [多 Agent 协作教程](../../tutorials/multi-agent-collab.md) [[tutorials/multi-agent-collab|多 Agent 协作教程]] | 本文 |
 
-两套团队**共用同一套 Plan 模式机制**；区别只在 Step 里填的 `assigned_agent` 和验收标准。
+两套团队**共用同一套 任务规划机制**；区别只在 Step 里填的 `assigned_agent` 和验收标准。
 
 ---
 
@@ -201,53 +201,53 @@ sequenceDiagram
 
 ## 10. 常见问题
 
-### Q1：Plan 模式和 superpowers 的 brainstorming / writing-plans 冲突吗？
+### Q1：任务规划和 superpowers 的 brainstorming / writing-plans 冲突吗？
 
-不冲突。superpowers 技能挂在 **worker** 上，指导**怎么做这一步**；Plan 模式是 **主控** 层的任务编排。主控把「写设计文档」派给 `project-architect`，该 worker 内部按 `superpowers-brainstorming` 执行。
+不冲突。superpowers 技能挂在 **worker** 上，指导**怎么做这一步**；任务规划是 **主控** 层的任务编排。主控把「写设计文档」派给 `project-architect`，该 worker 内部按 `superpowers-brainstorming` 执行。
 
 ### Q2：为什么 plan 成功后还要等用户点「开始执行」？
 
-Plan 定稿与执行授权分离：先让用户查看/修改 Plan，再显式授权，避免未确认就改仓库或跑长任务。
+任务规划定稿与执行授权分离：先让用户查看/修改任务规划，再显式授权，避免未确认就改仓库或跑长任务。
 
 ### Q3：6 个 project 角色必须全用吗？
 
-不必。主控按任务复杂度选人；核心是 **Plan 的 Step 与 assigned_agent 一致**，且 **depends_on** 反映真实依赖。
+不必。主控按任务复杂度选人；核心是 **任务规划的 Step 与 assigned_agent 一致**，且 **depends_on** 反映真实依赖。
 
 ### Q4：和 TodoList（write_todos）什么关系？
 
-Plan 模式可配合 TodoList 中间件做会话内勾选；**持久化协作计划**以 `plan` 工具写入任务表为准，二者互补而非替代。
+任务规划可配合 TodoList 中间件做会话内勾选；**持久化协作计划**以 `plan` 工具写入任务表为准，二者互补而非替代。
 
 ---
 
 ## 11. 相关文档
 
-- [Plan 模式使用](plan-mode.md) [[plan-mode|Plan 模式使用]]
+- [任务规划使用](plan-mode.md) [[plan-mode|任务规划使用]]
 - [Agent 管理](../configuration/agent-management.md) [[guides/configuration/agent-management|Agent 管理]]
 - [多 Agent 协作教程](../../tutorials/multi-agent-collab.md) [[tutorials/multi-agent-collab|多 Agent 协作教程]]
 
 ---
 
-## 12. 可复制提示词（Plan + 项目团队）
+## 12. 可复制提示词（任务规划 + 项目团队）
 
 使用前请：
 
-1. 保持默认 **Agent** 模式即可（Plan 独立档位已下线，提示词里的「请使用 Plan 模式」会让主控自动走 plan 流程）
+1. 保持默认 **Agent** 模式即可（Plan 独立档位已下线，提示词里的「请使用 任务规划」会让主控自动走 plan 流程）
 2. 绑定 **工作区**（本地空目录或新建子目录，例如 `~/projects/todo-lite-ts`）
 3. 在侧栏 **智能体 → 技能** 中启用相关 `superpowers-*` 技能（简易示例可不强制全开）
 
-> **建议**：先用 **12.1 简易示例**（4 步：计划 → **后端** → **前端** → 验收，前后端各 1 个 implementer Step）验证 Plan → 开始执行 → 工作流面板；熟悉后再用 **12.5 完整 6 角色示例**。
+> **建议**：先用 **12.1 简易示例**（4 步：计划 → **后端** → **前端** → 验收，前后端各 1 个 implementer Step）验证任务规划 → 开始执行 → 工作流面板；熟悉后再用 **12.5 完整 6 角色示例**。
 
 ### 12.1 简易示例提示词（推荐入门，可直接复制）
 
 **单页 Todo（TypeScript 前后端分工）**：`project-planner` 先写 **接口文档**（前后端对齐真源）；**两个 `project-implementer` Step** 分别做后端 TS 与前端 TS（各 1 人、各读文档开发），最后 `project-qa` 验收。**不必凑满 6 人**。
 
   ```
-  请使用 Plan 模式，调用 plan 工具，用「项目团队」完成下面这个小项目（TypeScript 全栈，不要扩 scope）。
+  请使用 任务规划，调用 plan 工具，用「项目团队」完成下面这个小项目（TypeScript 全栈，不要扩 scope）。
 
   ## 项目（已确定，勿再问「做什么项目」）
 
   - **名称**：Todo Lite TS（单页待办）
-  - **目标**：在当前工作区从零做一个「浏览器能打开、能增删改待办」的最小全栈应用，验证 Plan + 项目团队派发；**前后端以接口文档为唯一契约**，两人按文档开发、互不猜字段。
+  - **目标**：在当前工作区从零做一个「浏览器能打开、能增删改待办」的最小全栈应用，验证任务规划 + 项目团队派发；**前后端以接口文档为唯一契约**，两人按文档开发、互不猜字段。
   - **技术栈（固定，勿换语言/框架）**：
     - **后端**：TypeScript（Node.js 20+）、推荐 Express 或 Fastify 任一；`tsc` 编译或 `tsx` 直跑
     - **前端**：TypeScript **手写**（见下方文件清单），`tsc` 编译为 JS；**禁止** Vite/Webpack 脚手架、`npm create vite`、`create-react-app`、React/Vue/Angular
@@ -289,7 +289,7 @@ Plan 模式可配合 TodoList 中间件做会话内勾选；**持久化协作计
     - 根目录 README：如何装依赖、先启后端再启前端、访问地址
     - 浏览器：添加 2 条 → 勾选 1 条 → 删除 1 条；与接口文档行为一致
 
-  ## Plan 要求
+  ## 任务规划要求
 
   1. 用 `list_agents`（可按标签筛选「项目」）看可用角色；本任务 **4 步**（前后端 **必须拆成 2 个 implementer Step**）：
 
@@ -313,10 +313,10 @@ Plan 模式可配合 TodoList 中间件做会话内勾选；**持久化协作计
 **一行压缩版：**
 
 ```
-Plan 模式：Todo Lite TS（Node TS 后端 API；前端手写 index.html+main.ts+tsc，禁止 npm create vite/Vite/React）。docs/api/todo-lite-api.md 为唯一契约。四步 planner→backend/→手写 frontend/→qa，两人各一步、先读文档，落库后等我「开始执行」。
+任务规划：Todo Lite TS（Node TS 后端 API；前端手写 index.html+main.ts+tsc，禁止 npm create vite/Vite/React）。docs/api/todo-lite-api.md 为唯一契约。四步 planner→backend/→手写 frontend/→qa，两人各一步、先读文档，落库后等我「开始执行」。
 ```
 
-### 12.2 授权执行（Plan 落库后）
+### 12.2 授权执行（任务规划落库后）
 
 查看计划无误后发送：
 
@@ -355,12 +355,12 @@ Todo Lite TS 后端 npm test 失败或前端无法调通 API，请先对照 docs
 以下为 **长跑 / 全链路压测** 用例，步骤多、耗时长；日常验证协作流程请优先用 **12.1**。
 
 ```
-请使用 Plan 模式，调用 plan 工具，组织「项目团队」全部 6 个内置角色，从 0 到 1 完成以下软件项目的开发与交付。
+请使用 任务规划，调用 plan 工具，组织「项目团队」全部 6 个内置角色，从 0 到 1 完成以下软件项目的开发与交付。
 
 ## 项目信息（已确定，勿再泛问「想做什么项目」）
 
 - **项目名称**：HabitFlow Lite（个人习惯打卡 REST API）
-- **项目目标**：提供一个可本地运行的轻量后端服务，让用户创建习惯、每日打卡、查看连续打卡天数（streak），用于验证 EvoFlow 项目团队 Plan 协作全流程。
+- **项目目标**：提供一个可本地运行的轻量后端服务，让用户创建习惯、每日打卡、查看连续打卡天数（streak），用于验证 EvoFlow 项目团队任务规划协作全流程。
 - **目标用户 / 场景**：开发者本机自测、CLI/Postman 调用；无多用户、无登录场景。
 - **技术栈（固定）**：
   - Python 3.12
@@ -415,22 +415,22 @@ architect → planner → implementer（多步串行）→ reviewer → qa
 **HabitFlow 压缩版：**
 
 ```
-用 Plan 模式 + 项目团队 6 角色，从 0 在工作区开发 HabitFlow Lite：Python 3.12 + FastAPI + SQLite 的习惯打卡 REST API（health、习惯 CRUD、打卡、streak 统计、pytest 全绿、README+curl 示例）。plan 里 architect→planner→implementer 多步→reviewer→debugger→qa 全用上，depends_on 串好，docs 放 docs/evoflow/runs/...。需求已齐，直接 plan 落库，等我「开始执行」。
+用 任务规划 + 项目团队 6 角色，从 0 在工作区开发 HabitFlow Lite：Python 3.12 + FastAPI + SQLite 的习惯打卡 REST API（health、习惯 CRUD、打卡、streak 统计、pytest 全绿、README+curl 示例）。plan 里 architect→planner→implementer 多步→reviewer→debugger→qa 全用上，depends_on 串好，docs 放 docs/evoflow/runs/...。需求已齐，直接 plan 落库，等我「开始执行」。
 ```
 
 ---
 
 ## 13. 长跑任务超时与 LangGraph 限制
 
-与 **单次工具超时**（`tool_timeout_middleware`，如 `terminal` 默认 10 分钟）分开；下列为 **Plan / 主会话 / 子智能体** 长跑预算（默认 **4 小时**，环境变量 `EVOFLOW_LONG_RUN_WALL_SECONDS` 可改）。
+与 **单次工具超时**（`tool_timeout_middleware`，如 `terminal` 默认 10 分钟）分开；下列为 **任务规划 / 主会话 / 子智能体** 长跑预算（默认 **4 小时**，环境变量 `EVOFLOW_LONG_RUN_WALL_SECONDS` 可改）。
 
 | 层级 | 默认值 | 说明 |
 |------|--------|------|
 | project crew 子智能体墙钟 | 4h | `PROJECT_CREW_TIMEOUT_SECONDS` ← `long_run_limits` |
 | Gateway → LangGraph `runs/stream` HTTP 读超时 | 4h | `langgraph_proxy` / `background_worker` |
-| 主对话 `recursion_limit` | 100000 | EvoFlow `ws-client`、Channel、Plan 授权执行（可用 `EVOFLOW_LONG_RUN_RECURSION_LIMIT` 调低） |
+| 主对话 `recursion_limit` | 100000 | EvoFlow `ws-client`、Channel、任务规划授权执行（可用 `EVOFLOW_LONG_RUN_RECURSION_LIMIT` 调低） |
 | 子智能体 `recursion_limit` 上限 | 9000 | 由 `max_turns` 推导，封顶 `EVOFLOW_SUBAGENT_RECURSION_LIMIT_MAX` |
-| EvoFlow Guardian Plan 保护 | 4h | 执行中 defer 自动 `reload_gateway` |
+| EvoFlow Guardian 任务规划保护 | 4h | 执行中 defer 自动 `reload_gateway` |
 | 自动化 LangGraph `runs.wait` 上限 | 4h | `EVOFLOW_AUTOMATION_LANGGRAPH_TIMEOUT` 默认同墙钟 |
 
 **未改**：`tool_timeout_middleware` 里各工具的单次调用超时（避免一次 `pytest`/构建 hang 占满 4h）。
@@ -443,7 +443,7 @@ architect → planner → implementer（多步串行）→ reviewer → qa
 
 ## 相关阅读
 
-- [[guides/chat/plan-mode|Plan 模式]] — 多步骤任务先对齐方案再执行
+- [[guides/chat/plan-mode|任务规划]] — 多步骤任务先对齐方案再执行
 - [[guides/chat/preset-roles|预设角色与团队]] — 项目团队角色详解
 - [[guides/tasks/task-center|任务中心]] — 跨会话多角色任务调度
 - [[tutorials/multi-agent-collab|多 Agent 协作教程]] — 媒体团队与项目团队协作参考

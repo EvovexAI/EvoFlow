@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.75] - 2026-12-09
+
+相对 **1.3.74**：OpenTrace；V4 滚动锚点/视口诊断；用户文档校对。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.75.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **V4 滚动锚点 / 投影**：投影更新时保留阅读位置
+- **视口异常 / 右栏记忆**：诊断信号与切会话记忆更稳
+
+### Changed
+
+- **OpenTrace**：阶段链路与面板展示
+- **用户文档**：入门/指南/案例批量校对
+
 ## [1.3.74] - 2026-12-09
 
 相对 **1.3.73**：语音 ASR 鉴权；循环/看图死胡同防护；套餐模型与 V4 busy。

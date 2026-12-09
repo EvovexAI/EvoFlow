@@ -48,17 +48,16 @@ Agent 会：
 
 在 EvoFlow 中，你可以直接在对话中看到和下载产出的文件。
 
-### 4. 尝试 Plan 模式
+### 4. 尝试 任务规划
 
-对于更复杂的多步任务，可以试试 Plan 模式：
+对于更复杂的多步任务，可以试试 任务规划：
 
-1. 在聊天输入框底部，把模式从 **Agent** 切换到 **Plan**
-2. 发一个复杂需求（比如"帮我写一个 Python 脚本，每天定时抓取某网站数据并生成 CSV"）
+1. 直接发一个复杂需求（比如"帮我写一个 Python 脚本，每天定时抓取某网站数据并生成 CSV"）
 3. AI 会先输出完整执行方案，不会直接动手
 4. 你看完方案觉得没问题，点输入框上方的 **「开始执行」** 按钮，AI 就按方案一步步干活
 5. 如果想改方案，直接在输入框说修改意见就行
 
-Plan 模式的完整说明见 [Plan 模式](../guides/chat/plan-mode.md) [[guides/chat/plan-mode|Plan 模式]]。
+任务规划的完整说明见 [任务规划](../guides/chat/plan-mode.md) [[guides/chat/plan-mode|任务规划]]。
 
 ## 你完成了！
 
@@ -75,6 +74,6 @@ Plan 模式的完整说明见 [Plan 模式](../guides/chat/plan-mode.md) [[guide
 ## 相关阅读
 
 - [[getting-started/quick-start|5 分钟快速上手]] — 前置条件，快速开始
-- [[guides/chat/plan-mode|Plan 模式]] — 先对齐方案再执行复杂任务
+- [[guides/chat/plan-mode|任务规划]] — 先对齐方案再执行复杂任务
 - [[cases/index|最佳实践案例]] — 更多场景与实战经验
 - [[tutorials/create-agent|创建自定义 Agent]] — 定制专属智能体角色

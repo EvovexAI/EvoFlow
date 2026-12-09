@@ -211,6 +211,8 @@ type HistoryLoadProbe = {
   inPrefetchZone: boolean;
   /** 此刻是否应触发 loadOlder */
   wouldTrigger: boolean;
+  /** data-following≠false：跟底中 */
+  following: boolean;
 };
 
 type OverlaySnapshot = {
@@ -478,6 +480,7 @@ function emptyHistoryProbe(clientHeight: number): HistoryLoadProbe {
     triggerPx,
     inPrefetchZone: false,
     wouldTrigger: false,
+    following: true,
   };
 }
 
@@ -549,9 +552,10 @@ function collectHistoryLoadProbe(
       triggerPx,
       inPrefetchZone,
       wouldTrigger,
+      following,
     };
   } catch {
-    return { ...base, inPrefetchZone, wouldTrigger: false };
+    return { ...base, inPrefetchZone, wouldTrigger: false, following: true };
   }
 }
 
@@ -1586,6 +1590,7 @@ function buildViewportAnomalies(input: {
     clientHeight: snap.clientHeight,
     executing: snap.runStatus.executing,
     uiTurnSettled: snap.runStatus.uiTurnSettled,
+    following: snap.history.following,
     feTip: input.path?.feTip ?? snap.history.windowLastRowId,
     hubTip: input.path?.hubTip ?? null,
     lastV4AtMs:

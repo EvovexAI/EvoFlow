@@ -90,6 +90,7 @@ import {
   shouldShowBackToBottom,
   shouldTriggerLoadOlder,
   shouldWriteStickToBottom,
+  STICK_FALSE_FOLLOW_GAP_PX,
   timelineKeyboardScrollIntent,
   timelineTouchScrollIntent,
   timelineWheelScrollIntent,
@@ -748,9 +749,13 @@ function ConversationTimelineImpl({
         status: "idle" as const,
       });
     } else if (attempt.status === "terminal" && canLoadOlder) {
-      // 同 session 再进：组件级 terminal 仍在，但投影可能已退回尾窗 → 允许重拉。
-      attempt.status = "idle";
-      attempt.attemptCount = 0;
+      // 仅当本代目录尚未 ready 才重开。soft-cap / 尾窗 snapshot 也会让
+      // canLoadOlder=true，若这里无条件 idle，会与 store loadAllOlder 互殴
+      // （beforeRowId 同参连打 + 窗 全量↔尾窗 !JUMP）。
+      if (turnNavigatorReadyKey !== hydrationKey) {
+        attempt.status = "idle";
+        attempt.attemptCount = 0;
+      }
     }
     if (attempt.status !== "idle" || !onLoadAllOlder) return;
     attempt.status = "in-flight";
@@ -823,6 +828,7 @@ function ConversationTimelineImpl({
     turnNavigatorDirectoryRevision,
     turnNavigatorHydrationKey,
     turnNavigatorHydrationRetryRevision,
+    turnNavigatorReadyKey,
   ]);
 
   useEffect(
@@ -1634,9 +1640,11 @@ function ConversationTimelineImpl({
     userAdjustedScrollSinceRestoreRef.current = false;
     markLayoutScrollGuard();
     commitFollowing(true);
-    // 切回瞬间清水位：隐藏态塌高 / 他会话高度会让 scrollToBottom 拒贴或贴到近 0。
+    // 切回瞬间清水位：隐藏态塌高 / 他会话高度会让普通贴底拒贴或贴到近 0。
+    // 必须 force：水位=0 且人在顶（gap≫720）时 shouldWriteStickToBottom 会拒写，
+    // 现场就是 follow=1 + scrollTop=0 + 视口无 turn（点会话空白，下拉才正常）。
     lastStickScrollHeightRef.current = 0;
-    scrollToBottom();
+    scrollToBottom({ force: true });
   };
 
   /**
@@ -1679,7 +1687,8 @@ function ConversationTimelineImpl({
     followAtLoadOlderStartRef.current = false;
     markLayoutScrollGuard();
     commitFollowing(true);
-    scrollToBottom();
+    // 目录补拉后强制贴底：非 force 会在水位清零/顶区被拒写，停在 top=0 空白。
+    scrollToBottom({ force: true });
   }, [
     commitFollowing,
     getActiveUserScrollIntent,
@@ -1701,7 +1710,7 @@ function ConversationTimelineImpl({
     pinBottomAfterDirectoryHydrationRef.current = false;
     markLayoutScrollGuard();
     commitFollowing(true);
-    scrollToBottom();
+    scrollToBottom({ force: true });
   }, [
     commitFollowing,
     directoryStickEpoch,
@@ -2318,7 +2327,8 @@ function ConversationTimelineImpl({
         suppressVirtualizerAdjustmentDuringRestoreRef.current = false;
         followingRef.current = initialFollowing();
         setBackToBottomVisible(false);
-        scrollToBottom();
+        // 切会话默认跟底必须 force：否则水位未立 / 顶区大 gap 被拒写 → 空白顶。
+        scrollToBottom({ force: true });
         return;
       }
       restoreScrollMemory(restoredState);
@@ -2548,7 +2558,14 @@ function ConversationTimelineImpl({
       if (el) {
         const nextHeight = el.scrollHeight;
         const gap = Math.max(0, nextHeight - el.clientHeight - el.scrollTop);
-        if (
+        // follow=1 却卡在顶（scrollTop≈0、离底一整屏+）：普通 shouldWrite 会拒写，
+        // 必须 force，否则点会话后空白/滚动条钉顶直到用户手滑一下。
+        const stuckAtTopWhileFollowing =
+          el.scrollTop < 48 &&
+          gap > Math.max(STICK_FALSE_FOLLOW_GAP_PX, el.clientHeight);
+        if (stuckAtTopWhileFollowing) {
+          scrollToBottom({ force: true });
+        } else if (
           shouldWriteStickToBottom({
             distanceFromBottom: gap,
             prevContentHeight: lastStickScrollHeightRef.current,

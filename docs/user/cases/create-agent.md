@@ -2,7 +2,7 @@
 
 > **场景：团队每天有多个 PR 提交，人工审查费时又容易遗漏。**
 >
-> 雇一个"代码审查员"员工，自动检查新提交的代码质量，输出审查意见。常规问题自动处理，重大设计问题才问你。
+> 雇一个"代码审查员"BOT，自动检查新提交的代码质量，输出审查意见。常规问题自动处理，重大设计问题才问你。
 
 ## 操作步骤
 
@@ -21,7 +21,7 @@
 
 **工具白名单：** 只勾选 `read`、`rg`、`search_code_index`、`git`（只读操作）——**不给** `write` / `delete` / `terminal`（写权限），确保审查员只能看不能改。
 
-### 2. 雇佣为员工
+### 2. 雇佣为BOT
 
 | 字段 | 填写示例 |
 |------|----------|
@@ -33,7 +33,7 @@
 
 ### 3. 审查结果
 
-员工自动执行后，审查意见会写到工作空间。你可以在「工作项」看板查看：
+BOT自动执行后，审查意见会写到工作空间。你可以在「工作项」看板查看：
 
 ```
 审查报告：2025-07-22 10:00
@@ -51,17 +51,17 @@
 | 让审查更严格 | 在 SOUL 里加"安全漏洞必须标记" |
 | 只看特定目录 | 把「管辖工作空间」指到该目录，或在职责里写明范围 |
 | 审查结果推送飞书 | 在职责里写"审查完成后推送到飞书群" |
-| 不想让员工自动改代码 | 工具白名单里**不勾** `write` / `replace` / `delete` |
+| 不想让BOT自动改代码 | 工具白名单里**不勾** `write` / `replace` / `delete` |
 
 ## 要点
 
 - 审查员只读不写：工具白名单是安全边界，不是摆设
 - 「有风险才审」交接审批策略 = 常规审查自动跑，只有"需讨论"级别的问题才等你批
-- 如果员工是审查项目新提交，确保工作空间绑定了正确的项目目录
+- 如果BOT是审查项目新提交，确保工作空间绑定了正确的项目目录
 
 ## 关联文档
 
-- [智能体员工](../guides/configuration/smart-employees.md) [[guides/configuration/smart-employees|智能体员工]]
+- [BOT](../guides/configuration/smart-employees.md) [[guides/configuration/smart-employees|BOT]]
 - [预设角色与团队](../guides/chat/preset-roles.md) [[guides/chat/preset-roles|预设角色与团队]]（内置 `project-reviewer`「项目·审查」可直接复用）
 
 
@@ -70,6 +70,6 @@
 ## 相关阅读
 
 - [[getting-started/product-overview|产品总览]] — 功能地图与典型路径
-- [[explanation/smart-employees|智能体员工概念]] — 设计理念
+- [[explanation/smart-employees|BOT 概念]] — 设计理念
 - [[explanation/agent-system|Agent 系统架构]] — 核心执行单元
 - [[tutorials/hire-first-smart-employee|雇佣教程]] — 10 分钟上手
