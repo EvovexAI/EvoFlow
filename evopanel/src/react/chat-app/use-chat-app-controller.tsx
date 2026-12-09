@@ -2565,9 +2565,12 @@ export function useChatAppController() {
     // 用户刚停：侧栏已灭（isSessionExecuting 尊重冷却），Composer 停止/齿轮必须同源熄灭，
     // 不能再被滞后的 V4 canStop / running 工具卡钉住。
     if (!sk || isSessionRecoveryCooldownActive(sk)) return false
+    // uiTurnSettled 不再一票否决：Bridge 在 canStop=true 时会 unseal 并写入
+    // V4TimelineBusy；若仍 settled 且 store=false，才视为真收口。
     const rt = getSessionRuntime(sk)
-    if (rt.uiTurnSettled) return false
-    return getV4TimelineBusy(sk)
+    const v4Busy = getV4TimelineBusy(sk)
+    if (rt.uiTurnSettled && !v4Busy) return false
+    return v4Busy
   }, [selectedTurnBusy, selectedSessionKey, v4TimelineBusyEpoch, executingListEpoch])
   const [memoryRecallRefreshKey, setMemoryRecallRefreshKey] = useState(0)
   const prevTurnBusyForRecallRef = useRef(false)

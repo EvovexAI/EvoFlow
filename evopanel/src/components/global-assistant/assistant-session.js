@@ -868,6 +868,34 @@ function failXiaomiAssistantRun(errText) {
 }
 
 /**
+ * RUN_FINISHED 时从 AG-UI turn 收割已封存助手正文（含 empty-turn-notice）。
+ * 气泡 last.text 常仍为空：ensureEmptyTurnNotice 只写进 _aguiTurn.messages。
+ * @param {import('../../react/lib/agui-turn-reducer.js').AgUiTurnState | null | undefined} turn
+ * @returns {string}
+ */
+function harvestAguiAssistantPlain(turn) {
+  if (!turn) return ''
+  try {
+    const proj = projectAgUiToStreamTurnFields(turn)
+    const open = String(proj?.openText || '').trim()
+    if (open) return open
+    const msgs = turn.messages
+    if (msgs && typeof msgs.values === 'function') {
+      let best = ''
+      for (const m of msgs.values()) {
+        if (!m || m.role !== 'assistant') continue
+        const c = String(m.content || '').trim()
+        if (c.length > best.length) best = c
+      }
+      if (best) return best
+    }
+  } catch {
+    /* ignore */
+  }
+  return ''
+}
+
+/**
  * AG-UI wire (default stream_format): text arrives as agui_event TEXT_MESSAGE_CONTENT,
  * not classic state=delta. Extract the piece for the panel bubble.
  * @param {Record<string, unknown>} aguiEvent
@@ -953,15 +981,24 @@ export function bindXiaomiStreamListener() {
         if (t === 'RUN_FINISHED') {
           const live2 = getState().messages || []
           const last2 = live2[live2.length - 1]
-          finishXiaomiAssistantRun(aguiRunId || runId, String(last2?.text || '').trim())
+          const bubble2 = String(last2?.text || '').trim()
+          finishXiaomiAssistantRun(
+            aguiRunId || runId,
+            bubble2 || harvestAguiAssistantPlain(_aguiTurn),
+          )
         }
         return
       }
       // RUN_FINISHED：先封存，勿再 sync（sync 会 streaming:true，抵消 finish）
+      // 空回合：气泡常无字，但 reducer 已 ensureEmptyTurnNotice → 从 AG-UI 收割提示去 TTS
       if (t === 'RUN_FINISHED') {
         const live = getState().messages || []
         const last = live[live.length - 1]
-        finishXiaomiAssistantRun(aguiRunId || runId, String(last?.text || '').trim())
+        const bubble = String(last?.text || '').trim()
+        finishXiaomiAssistantRun(
+          aguiRunId || runId,
+          bubble || harvestAguiAssistantPlain(_aguiTurn),
+        )
         return
       }
       syncXiaomiLiveFromAgui()

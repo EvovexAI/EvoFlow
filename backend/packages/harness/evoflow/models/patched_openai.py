@@ -182,14 +182,18 @@ class PatchedChatOpenAI(VendorRoundtripChatMixin, ChatOpenAI):
             reasoning_delta = delta.get("reasoning_content")
             if not (isinstance(reasoning_delta, str) and reasoning_delta):
                 return gen
-            # 语音/小V 已强制关思考：厂商若仍吐 reasoning_content，直接丢弃，
-            # 避免 UI「还在思考」且拖慢 TTS 开口。
+            msg = gen.message
+            if not isinstance(msg, AIMessageChunk):
+                return gen
+            # 语音/小V 强制关思考：勿挂 reasoning 通道（UI 会卡「还在思考」）。
+            # 但厂商常把整段答复只塞进 reasoning_content、content 为空——直接丢弃会
+            # 导致 RUN_FINISHED 0 字、舞台卡「生成中」、无 TTS（voice 日志空正文）。
+            # 本 chunk 无正文时升成 content；已有正文则丢弃 reasoning。
             if getattr(self, "_evoflow_thinking_enabled", None) is False and not (
                 str(getattr(self, "_evoflow_thinking_type", "") or "").strip().lower() == "auto"
             ):
-                return gen
-            msg = gen.message
-            if not isinstance(msg, AIMessageChunk):
+                if not _message_content_text(msg.content):
+                    gen.message = msg.model_copy(update={"content": reasoning_delta})
                 return gen
             ak = dict(msg.additional_kwargs or {})
             existing = ak.get("reasoning_content")

@@ -38,7 +38,6 @@ from app.gateway.speech.runtime.frames import (
     StartFrame,
     TranscriptionFrame,
     TTSAudioRawFrame,
-    TTSSpeakFrame,
     UserBotLatencyFrame,
     UserTurnCompleteFrame,
     UserTurnEmptyFrame,
@@ -53,7 +52,6 @@ from app.gateway.speech.voice_file_log import (
     voice_log_paths_today,
     voice_playback_event,
 )
-from app.gateway.speech.volcengine_speech import speech_configured
 
 logger = logging.getLogger("evoflow.speech.session")
 
@@ -240,7 +238,7 @@ class SpeechSession:
                     elif phase == "thinking" and not exit_listen:
                         voice_log(
                             "决策",
-                            f"忽略 client_listening（phase=thinking，仅 exit_listen 可放麦）",
+                            "忽略 client_listening（phase=thinking，仅 exit_listen 可放麦）",
                         )
                     elif self._bridge and hasattr(self._bridge, "release_stt_unmute_hold"):
                         reason = "exit_listen" if exit_listen else "client_listening"
@@ -322,6 +320,51 @@ class SpeechSession:
         self._default_speaker = speaker or DEFAULT_TTS_SPEAKER
         self._asr_provider = str(data.get("asr_provider") or self._asr_provider).strip() or "volcengine"
         self._tts_provider = str(data.get("tts_provider") or self._tts_provider).strip() or "volcengine"
+        # 【self-evolution-bot · 2026-12-08 · 模型:Xing4.1-Preview】
+        # 前端通道可能仍停在默认 volcengine（localStorage 未同步/入口没走到自动切换），
+        # 后端安全网：请求的 provider 不可用时回退到任一已配置 provider，
+        # 与前端 preferDashscopeWhenVolcMissing 同语义——避免「配了阿里云却打火山 401」。
+        try:
+            from app.gateway.speech.asr_registry import list_asr_providers
+
+            _asr_rows = list_asr_providers()
+            if not any(r.get("id") == self._asr_provider and r.get("configured") for r in _asr_rows):
+                _fb = next((r["id"] for r in _asr_rows if r.get("configured")), None)
+                if _fb:
+                    voice_log("管线", f"ASR 通道 {self._asr_provider} 不可用 → 回退 {_fb}")
+                    self._asr_provider = _fb
+        except Exception:
+            pass
+        try:
+            from app.gateway.speech.tts_registry import list_available_providers
+
+            _tts_rows = list_available_providers()
+            if not any(r.get("id") == self._tts_provider and r.get("configured") for r in _tts_rows):
+                _fb = next((r["id"] for r in _tts_rows if r.get("configured")), None)
+                if _fb:
+                    voice_log("管线", f"TTS 通道 {self._tts_provider} 不可用 → 回退 {_fb}")
+                    self._tts_provider = _fb
+                    # 换厂商时清掉旧厂商音色，避免把火山 uranus 送给阿里云（或反过来）
+                    self._default_speaker = ""
+        except Exception:
+            pass
+        # 火山系运行时判据：Key 存在 ≠ 供应商已启用（validate 只查 Key）。
+        # volcengine-tts 开关关闭时 runtime 必 401/45000010，不能当「可用」。
+        try:
+            from app.gateway.speech.volcengine_speech import speech_configured
+
+            _volc_on = speech_configured()
+            if not _volc_on and self._tts_provider in {"volcengine", "doubao"}:
+                _fb = next(
+                    (r["id"] for r in _tts_rows if r.get("id") not in {"volcengine", "doubao"} and r.get("configured")),
+                    None,
+                )
+                if _fb:
+                    voice_log("管线", f"火山 TTS 供应商未启用 → 回退 {_fb}")
+                    self._tts_provider = _fb
+                    self._default_speaker = ""
+        except Exception:
+            pass
         try:
             silence_ms = float(data.get("silence_ms") or self._silence_ms)
         except (TypeError, ValueError):

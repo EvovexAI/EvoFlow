@@ -21,7 +21,6 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import Any
 
 from loguru import logger
-
 from pipecat.frames.frames import (
     EndFrame,
     ErrorFrame,
@@ -42,7 +41,9 @@ from pipecat.utils.time import time_now_iso8601
 
 from app.gateway.speech.runtime.asr_errors import (
     asr_auth_error_user_message,
+    asr_config_fatal_user_message,
     is_asr_auth_error,
+    is_asr_config_error,
 )
 from app.gateway.speech.voice_file_log import voice_log
 
@@ -144,8 +145,11 @@ class EvoSTTService(STTService):
         if isinstance(frame, VADUserStartedSpeakingFrame):
             self._finalized_this_utt = False
         # 落静音：把末次 interim 冲成 finalized，供 SpeechTimeout 收口（勿等 5s 外层）
+        # Token Plan（无 interim）必须在此 await flush → HTTP 出字，否则 1.1s 后空回合「待命」
         if isinstance(frame, VADUserStoppedSpeakingFrame):
             await self._flush_interim_as_final(reason="vad_stop")
+            if not self._finalized_this_utt:
+                await self.flush_asr()
         # Intercept unmute while FE is still playing
         if isinstance(frame, STTMuteFrame) and not frame.mute and self._hold_unmute:
             self._pending_unmute = True
@@ -396,8 +400,16 @@ class EvoSTTService(STTService):
         if self._auth_error_notified:
             return
         self._auth_error_notified = True
-        friendly = asr_auth_error_user_message()
-        voice_log("语音转文字", f"ASR 鉴权失败 → 停止重建并通知前端：{msg}")
+        # 【self-evolution-bot · 2026-12-08 · 模型:Xing4.1-Preview】
+        # 配置类错误用专用文案（供应商未启用 / Key 未填），鉴权类用 401 文案。
+        if is_asr_config_error(msg):
+            friendly = asr_config_fatal_user_message(msg)
+        else:
+            friendly = asr_auth_error_user_message(self._provider)
+        voice_log(
+            "语音转文字",
+            f"ASR 致命错误 provider={self._provider} → 停止重建并通知前端：{msg}",
+        )
         handler = self._on_fatal_error
         if handler is not None:
             try:
@@ -445,7 +457,10 @@ class EvoSTTService(STTService):
         self._session_dead = True
         self._session = None
         voice_log("语音转文字", f"ASR 错误 provider={self._provider}：{msg}")
-        if is_asr_auth_error(msg):
+        # 【self-evolution-bot · 2026-12-08 · 模型:Xing4.1-Preview】
+        # 鉴权失败 + 配置类（供应商未启用 / Key 未填）都不可自愈 → 停止重建，
+        # 否则无限重建循环，用户永远看到「聆听中」却不知原因。
+        if is_asr_auth_error(msg) or is_asr_config_error(msg):
             self._auth_fatal = True
             try:
                 loop = self._loop or asyncio.get_running_loop()

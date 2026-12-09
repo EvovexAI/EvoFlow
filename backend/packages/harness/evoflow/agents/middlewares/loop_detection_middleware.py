@@ -121,6 +121,11 @@ def _is_explore_streak_batch(tool_calls: list[dict]) -> bool:
             continue
         name = _normalize_explore_tool_name(raw)
         if name in _EXPLORE_STREAK_TOOLS:
+            # 【self-evolution-bot · 2026-12-08】terminal 里的写操作也是「落地修改」。
+            # 旧口径把 `python x.py` 生成文件、`sed -i`、`cp/mv/tee >>` 全算纯探索，
+            # 于是「边生成边核验」的正常干活被记成连续探索并挨「[探索过久]」。
+            if name == "terminal" and _terminal_command_mutates_fs(tc.get("args")):
+                return False
             saw_streak_tool = True
             continue
         if raw == "mind_map":
@@ -133,6 +138,11 @@ def _batch_has_act_or_progress(tool_calls: list[dict]) -> bool:
     for tc in tool_calls:
         raw = str(tc.get("name") or "").strip().lower()
         if raw in _ACT_OR_PROGRESS_TOOLS:
+            return True
+        # terminal 的写操作同样算 act：streak 必须归零，不能把它当探索继续累加。
+        if _normalize_explore_tool_name(raw) == "terminal" and _terminal_command_mutates_fs(
+            tc.get("args")
+        ):
             return True
     return False
 
@@ -215,8 +225,14 @@ _EXPLORE_CANONICAL = frozenset(
     }
 )
 _LIST_DIR_DEFAULT_DEPTH = 2
-# Offset micro-nudges (e.g. 130 vs 132) must share a fingerprint.
-_READ_OFFSET_BUCKET = 50
+# 【self-evolution-bot · 2026-12-08 · 第？轮】改了什么：offset 分桶 50 → 200。
+# 为什么：旧值把「同一文件不同区段」判成重复探索 —— offset=100 与 offset=130 同为 b2
+# 只差 30 行，第 3 次起就报「[重复探索] 同一 read/rg/search 目标调用过多」。但真正
+# 读代码时按 100~200 行步进扫一个大文件是**正当行为**：每段的 offset 间距必然小于
+# 50，于是整份文件只看清了前两三段就被拦。现网表现是「读大文件必被拦，只能换写法绕」。
+# 判据边界（不放宽微调判重）：偏移差 <200 行仍算同一区段（130 vs 132 依旧同指纹，
+# 反复在同处打转照样第 5 次硬拦）；只有跨度 ≥200 行才算新区段。
+_READ_OFFSET_BUCKET = 200
 _EXPLORE_WARN_THRESHOLD = 3
 _EXPLORE_HARD_THRESHOLD = 5
 _EXPLORE_DECAY_SECONDS = 120
@@ -288,6 +304,120 @@ def _is_safe_terminal_command(args: dict) -> bool:
             return True
     if parts and parts[0].lower() == "curl.exe":
         return True
+    return False
+
+
+_MUTATING_SHELL_TOKENS = frozenset(
+    {
+        "cp",
+        "copy",
+        "mv",
+        "move",
+        "mkdir",
+        "md",
+        "touch",
+        "rm",
+        "rmdir",
+        "del",
+        "tee",
+        "chmod",
+        "ln",
+        "truncate",
+        "install",
+        "unzip",
+        "tar",
+    }
+)
+# git 子命令里真正会改动工作区/索引的（status/log/diff/show 等留在 _SAFE_GIT_SUBCOMMANDS）。
+_MUTATING_GIT_SUBCOMMANDS = frozenset(
+    {
+        "add",
+        "commit",
+        "apply",
+        "am",
+        "checkout",
+        "switch",
+        "reset",
+        "stash",
+        "merge",
+        "rebase",
+        "cherry-pick",
+        "revert",
+        "init",
+        "clone",
+        "push",
+        "pull",
+        "fetch",
+        "clean",
+        "rm",
+        "mv",
+        "tag",
+        "worktree",
+        "submodule",
+        "restore",
+    }
+)
+_SCRIPT_SUFFIXES = (".py", ".js", ".mjs", ".cjs", ".sh", ".ps1", ".bat", ".cmd", ".pl", ".rb")
+_SCRIPT_RUNNERS = frozenset({"python", "python3", "py", "node", "bash", "sh", "pwsh", "powershell"})
+
+
+def _terminal_command_mutates_fs(args: object) -> bool:
+    """True when a terminal command is expected to *write* something, not just look.
+
+    【self-evolution-bot · 2026-12-08】为什么需要这条判据：
+    ``terminal`` 在守卫里被当成纯探索工具，于是「跑脚本生成海报 / 改文件 / 建目录 /
+    sed 改配置」这些**落地修改**也被记进「探索过久」的连续只读计数，正常干活被误报。
+    判据只认**明显会写盘**的形状，宁可漏判不可误判 —— 漏判最坏只是退回旧行为（继续
+    按探索计数），误判则会把真 thrash 也放过；因此这里不做「可能是写入」的猜测：
+
+      · 输出重定向 / tee：``>``、``>>``、``tee``；
+      · 原地编辑：``sed -i`` / ``sed --in-place``；
+      · 文件系统动作：``cp mv mkdir touch rm rmdir chmod ln unzip tar``；
+      · ``git`` 的写类子命令：add/commit/apply/checkout/reset/stash/… ；
+      · 执行**脚本文件**（``python x.py`` / ``node x.js`` / ``bash x.sh``）——
+        这是现网最典型的「跑脚本产出文件」；``python -c`` / ``python -m`` 不算，
+        它们多数是只读探针。
+    """
+    if not isinstance(args, dict):
+        return False
+    cmd = str(args.get("command") or "").strip()
+    if not cmd:
+        return False
+    # 输出重定向：> / >> / 2> / &> 等一律算写（含覆盖写）。
+    if ">" in cmd or ">>" in cmd:
+        return True
+    if "tee" in cmd and any(tok == "tee" or tok.endswith("/tee") for tok in cmd.split()):
+        return True
+    if "sed" in cmd and ("-i" in cmd.split() or "--in-place" in cmd):
+        return True
+
+    # 逐段拆开看首个命令词（``;;`` / ``&&`` / ``||`` / ``|`` 都可能串多个动作）。
+    for segment in _split_shell_segments(cmd):
+        tokens = [t for t in segment.strip().split() if t and not t.startswith("-")]
+        if not tokens:
+            continue
+        # 去掉开头的环境赋值（``FOO=1 python x.py``）。
+        tokens = _strip_env_assignments(tokens) or tokens
+        if not tokens:
+            continue
+        head = tokens[0].strip("\"'").lower()
+        base = head.replace("\\", "/").rsplit("/", 1)[-1]
+        if base in _MUTATING_SHELL_TOKENS:
+            return True
+        if base == "git" and len(tokens) >= 2 and tokens[1].lower() in _MUTATING_GIT_SUBCOMMANDS:
+            return True
+        if base in _SCRIPT_RUNNERS:
+            # 跳过解释器自身的 -c/-m/-e 探针形态，只看「执行脚本文件」。
+            first_arg = ""
+            for tok in tokens[1:]:
+                if tok in ("-c", "-m", "-e", "--eval", "-"):
+                    first_arg = ""
+                    break
+                if not tok.startswith("-") and not tok.startswith("+"):
+                    first_arg = tok
+                    break
+            if first_arg and _script_basename(first_arg).lower().endswith(_SCRIPT_SUFFIXES):
+                return True
     return False
 
 

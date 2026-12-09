@@ -36,11 +36,26 @@ def test_agent_plan_media_catalog_includes_2026_11_23_models():
 
 
 def test_agent_plan_chat_includes_glm_54():
-    """官方 Agent Plan 模型上线公告 2026-11-23：glm-5.4。"""
+    """官方 Agent Plan 模型上线公告 2026-11-23：glm-5.4（多模态）。"""
     row = next(m for m in AGENT_PLAN_CHAT_MODELS if m["id"] == "glm-5.4")
     assert row["context_window"] == 1024000
     assert row["max_output"] == 128000
     assert row["min_tier"] == "small"
+    assert row["vision"] is True
+
+
+def test_agent_plan_chat_includes_minimax_m4():
+    """官方 Agent Plan 2026-12-08/09：minimax-m4。"""
+    row = next(m for m in AGENT_PLAN_CHAT_MODELS if m["id"] == "minimax-m4")
+    assert row["context_window"] == 1049000
+    assert row["max_output"] == 256000
+    assert row["vision"] is True
+    assert row["min_tier"] == "small"
+
+
+def test_agent_plan_kimi_k28_max_output_128k():
+    row = next(m for m in AGENT_PLAN_CHAT_MODELS if m["id"] == "kimi-k2.8-preview")
+    assert row["max_output"] == 128000
 
 
 def test_sync_agent_plan_vision_heals_stale_rows(monkeypatch):

@@ -24,6 +24,7 @@ import {
   resetRuntimeStream,
   reviveTurnBusyIfLivePostOpen,
   reviveAllTurnBusyIfLivePostOpen,
+  unsealUiTurnIfControlCanStop,
   rowsAlreadyStopSealedForTurn,
   rowsBaseForSend,
   subscribeSessionRuntime,
@@ -199,6 +200,21 @@ describe('session-runtime-store', () => {
     dispatchSessionTurnEvent(sk, { type: 'TURN_IDLE' })
     expect(isLivePostStreamOpen(getSessionRuntime(sk))).toBe(false)
     expect(reviveTurnBusyIfLivePostOpen(sk)).toBe(false)
+    clearSessionRuntime(sk)
+  })
+
+  it('unsealUiTurnIfControlCanStop clears false settled without inventing AG-UI wire', () => {
+    const sk = 'agent:main:v4-control-unseal'
+    clearSessionRuntime(sk)
+    dispatchSessionTurnEvent(sk, { type: 'RUN_LIVE', runId: 'run-x' })
+    markSessionStreamWireSource(sk, null)
+    dispatchSessionTurnEvent(sk, { type: 'TURN_IDLE' })
+    expect(getSessionRuntime(sk).uiTurnSettled).toBe(true)
+    expect(unsealUiTurnIfControlCanStop(sk)).toBe(true)
+    expect(getSessionRuntime(sk).uiTurnSettled).toBe(false)
+    expect(getSessionRuntime(sk).turnPhase).toBe('live')
+    expect(isLivePostStreamOpen(getSessionRuntime(sk))).toBe(false)
+    expect(unsealUiTurnIfControlCanStop(sk)).toBe(false)
     clearSessionRuntime(sk)
   })
 

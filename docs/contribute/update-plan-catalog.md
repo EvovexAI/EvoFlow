@@ -63,4 +63,4 @@
 
 改完后更新本文件顶部「上次核对」日期（建议在 PR 描述里写官方 changelog 链接）。
 
-上次核对：2026-11-24（Agent Plan：新增 GLM-5.4；火山/百炼均新增独立 `*.coding_plan` catalog，可与 Agent/Token Plan 并存。火山 Coding 官方尚未列 GLM-5.4；百炼 Coding 为 qwen3.7/3.6-plus、kimi-k2.5、glm-5、MiniMax-M2.5）
+上次核对：2026-12-09（火山 Agent：新增 minimax-m4；glm-5.4 改为多模态；kimi-k2.8-preview 最大输出 128K。火山 Coding：已列入 glm-5.4。百炼 Token：新增 glm-5.4 / decision-model / happywan；qwen4-max-preview 已下线说明；百炼 Coding 仍为 qwen3.7/3.6-plus、kimi-k2.5、glm-5、MiniMax-M2.5）

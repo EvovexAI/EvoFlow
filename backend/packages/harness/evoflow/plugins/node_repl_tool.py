@@ -87,6 +87,21 @@ If `text:` has the answer, stop and reply; do not re-open the same URL.
 - `tabs.new()` without url is a no-op reclaim (same page). Prefer `open(url)` / `tab.goto(url)`.
 - Locator results: `await tab.playwright.locator("a").count()` returns a real number. If count is 0 the page genuinely has no match — take a fresh domSnapshot to see what is there instead of re-running count with a reworded selector.
 
+## Viewport (settable — don't fake it with crop math)
+The WebView viewport **can** be resized: `viewportSet` is wired end-to-end (`browser_contract.py`
+method list -> `_wv2_viewportSet` -> `test_browser_bridge.py`). Set it before screenshotting when
+layout / breakpoints matter, instead of shooting a default-size capture and guessing:
+```js
+await browser.execute({ method: "viewportSet", width: 750, height: 1334 }); // or { params: {...} }
+```
+- `tab.playwright.setViewportSize(...)` does **not** exist — that is upstream Playwright's name,
+  not this bridge's. `tab.playwright.*` only carries the tab/locator operations listed in the
+  unsupported-error text; viewport is a **browser** command, not a locator operation.
+- Design at a real device size (390x844 phone, 750x1334 for a 2x poster, 1280x720 desktop) rather
+  than cropping a desktop-width shot.
+- `getState()` reports the live `viewport`; check it when a screenshot's aspect looks unexpected.
+  Never infer viewport size from PNG pixels — the returned image may be scaled.
+
 ## Lookups
 - Screenshots: `await agent.documentation.get("screenshots")`
 - Recording / troubleshooting: `await agent.documentation.get("recording"|"browser-troubleshooting")`

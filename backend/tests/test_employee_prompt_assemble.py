@@ -162,7 +162,8 @@ def test_solo_org_is_one_line_stub() -> None:
         include_memory=False,
     )
     assert "<employee_org" in text
-    assert "独立岗" in text
+    # 1.3.61 dropped the literal「独立岗」 label; the solo stub now states it plainly.
+    assert "无上下级/平级" in text
     org = text.split("<employee_org", 1)[-1].split("</employee_org>", 1)[0]
     assert "handlers" not in org  # roster block only
     assert "你是「" not in org
@@ -183,7 +184,7 @@ def test_unbound_workspace_does_not_dump_global_roster_as_org() -> None:
         user_profile_block="<user_identity>u</user_identity>",
         include_memory=False,
     )
-    assert "独立岗" in text
+    assert "无上下级/平级" in text
     assert "dev-frontend" not in text.split("<employee_org", 1)[-1].split("</employee_org>", 1)[0]
 
 

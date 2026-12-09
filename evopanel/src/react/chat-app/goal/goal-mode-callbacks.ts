@@ -2,6 +2,8 @@
 /**
  * useGoalMode host callbacks. Extracted from ChatApp.tsx (P100).
  */
+import { getV4TimelineBusy } from '../../v4/v4-timeline-busy-store.js'
+
 export type GoalModeCallbacksCtx = Record<string, any>
 
 export function createOnGoalRunningChange(ctx: GoalModeCallbacksCtx) {
@@ -40,6 +42,8 @@ export function createOnRefreshChatHistory(ctx: GoalModeCallbacksCtx) {
       const rt = ctx.getSessionRuntime(sk)
       // live POST 未关：probe 滞后不得清 busy（与 shell refresh / RUN_FINISHED 同病）
       if (ctx.isLivePostStreamOpen(rt)) return
+      // V4 投影仍 busy：不得因 probe 滞后 stamp settled（与 shell refresh 同病）
+      if (getV4TimelineBusy(sk)) return
       const stillBusy = ctx.isTurnBusy(rt) || ctx.isSessionRuntimeLive(rt)
       const backendDone = probe ? !probe.executing && !probe.goalActive : true
       if (stillBusy && backendDone) {

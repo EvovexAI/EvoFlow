@@ -111,9 +111,24 @@ describe("resolveSessionBusyFromControl — control-first 层级", () => {
 });
 
 describe("resolveHostTimelineBusy — 停止钮灭时齿轮不得空转", () => {
-  it("uiTurnSettled 时强制 idle（即使 canStop/running 工具仍在投影）", () => {
+  it("uiTurnSettled + canStop=true → 仍 busy（误盖章不得灭停止钮）", () => {
     const s = snap({
       control: { canStop: true, phase: "running" },
+      rows: [RUNNING_TOOL, STREAMING_TEXT],
+    });
+    expect(
+      resolveHostTimelineBusy({
+        sessionMatched: true,
+        settledIdle: true,
+        snapshot: s as never,
+        hostExecuting: false,
+      }),
+    ).toBe(true);
+  });
+
+  it("uiTurnSettled + canStop=false → idle（压陈旧 running 卡）", () => {
+    const s = snap({
+      control: { canStop: false, phase: "completedSuccess" },
       rows: [RUNNING_TOOL, STREAMING_TEXT],
     });
     expect(

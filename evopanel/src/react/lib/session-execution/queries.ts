@@ -44,10 +44,10 @@ export function isSessionExecuting(
   const rt = getSessionRuntime(sk)
   if (isTurnBusy(rt)) return true
 
-  // Local turn already settled (early RUN_FINISHED / abort). Stream buffer may
-  // still hold visible text until SSE `final`, and DB/probe may stay `running`
-  // through checkpoint — neither must revive the stop button.
+  // Local turn settled：默认不让 stream 缓冲 / 滞后 probe 救活停止钮。
+  // 例外：V4 投影已 control-first 标 busy（canStop=true 解封后），侧栏要与 Composer 同源。
   if (rt.uiTurnSettled) {
+    if (getV4TimelineBusy(sk)) return true
     return isSessionGoalActive(sk)
   }
 

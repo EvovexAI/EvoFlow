@@ -1,6 +1,9 @@
 /* =========================================================
    EvoFlow Console · 中枢指挥台（2D 赛博朋克讲解页）
    中央：AI 对话指挥屏（真实对话流 + 任务派发动画）
+   【self-evolution-bot · 2026-12-09 · 第148轮 · 模型:Xing4.1-Preview】
+   「扩展应用」统一改名「Agent 应用」（与 React 面板既有叫法对齐）。
+
    周围：六块模块屏，每屏都是一段可读的实时演示
    ========================================================= */
 (function () {
@@ -19,7 +22,7 @@
     agents: '「智能体员工」写手、分析师、助理各司其职，像同事一样接活干活。',
     knowledge: '「知识库」团队资料统一沉淀，AI 的回答有据可查。',
     auto: '「自动化」定时任务自动触发，你不盯屏幕，事情也在推进。',
-    plugins: '「扩展应用」接入自定义工作台、自定义 Agent 与 AI 应用，能力持续生长。'
+    plugins: '「Agent 应用」接入自定义工作台、自定义 Agent 与 AI 应用，能力持续生长。'
   };
 
   // 中央对话脚本（循环播放），dispatch = 触发哪块模块屏的数据脉冲
@@ -41,7 +44,7 @@
     { id: 'auto',      title: '自动化',     en: 'AUTOMATION',  color: P.lime,    rect: [42, 618, 402, 214] },
     { id: 'agents',    title: '智能体员工', en: 'AI AGENTS',   color: P.purple,  rect: [1156, 118, 402, 222] },
     { id: 'knowledge', title: '知识库',     en: 'KNOWLEDGE',   color: P.ice,     rect: [1156, 368, 402, 242] },
-    { id: 'plugins',   title: '扩展应用',   en: 'PLUGINS',     color: '#4f8dff', rect: [1156, 618, 402, 214] }
+    { id: 'plugins',   title: 'Agent 应用', en: 'PLUGINS',     color: '#4f8dff', rect: [1156, 618, 402, 214] }
   ];
 
   const ALL = [CORE].concat(MODS);
@@ -712,7 +715,7 @@
       ctx.fillText('共 128 份文档 · 向量检索 0.2s', x, r[1] + r[3] - 14);
     }
 
-    /* ---- 扩展应用：自定义工作台 + 自定义 Agent / AI 应用 ---- */
+    /* ---- Agent 应用：自定义工作台 + 自定义 Agent / AI 应用 ---- */
     draw_plugins(ctx, r, active) {
       const x = r[0] + 14, y = r[1] + 46;
       const cols = 2, rows = 2;

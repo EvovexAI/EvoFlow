@@ -33,6 +33,13 @@ logger = logging.getLogger(__name__)
 # (paths/URLs/snapshots) — ``read`` dispatches images to the same pipeline.
 _IMAGE_READ_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
 _VIEW_IMAGE_SOURCES_KEY = "view_image_sources"
+# 【self-evolution-bot · 2026-12-08】像素没送达时的「明说」通知。
+# 为什么：模型调 read 读本地 PNG，工具回 {"pixels_status":"pending_inject"}，然后
+# 中间件在 no_vision / 暂存没落到 state 两种情况下**静默 return None** —— 模型等一个
+# 永远不来的 inject，只能把「看不见图」当「没有图」，于是要么瞎猜内容、要么改用
+# http-server + 浏览器截图绕远路（现网真实发生）。这里让失败**可见且可执行**：
+# 注入一条明确说 pixels_delivered=false + 下一步怎么做 的通知（每轮最多一条）。
+_NOTICE_NAME = "view_image_notice"
 _OMITTED_MARKER = "base64 data omitted to save context"
 # platform 生图成片的 stage label（tools/builtins/platform_tool.py）——
 # auto 注入文案按 label 区分「生图成片」与「屏幕截图」，避免误导模型。
@@ -107,6 +114,10 @@ def _has_live_image_url(msg: HumanMessage) -> bool:
         if url.startswith("data:image") and _OMITTED_MARKER not in url:
             return True
     return False
+
+
+def _is_view_image_notice(msg: object) -> bool:
+    return isinstance(msg, HumanMessage) and str(getattr(msg, "name", "") or "").strip() == _NOTICE_NAME
 
 
 def _content_has_omitted_placeholder(msg: HumanMessage) -> bool:
@@ -329,19 +340,115 @@ class ViewImageMiddleware(AgentMiddleware[ViewImageMiddlewareState]):
 
         return True, "ok"
 
+    def _image_refs_in_last_assistant_turn(self, messages: list) -> list[str]:
+        """Image refs the last assistant turn tried to read (view_image / read)."""
+        ai = self._get_last_assistant_message(messages)
+        if ai is None or not getattr(ai, "tool_calls", None):
+            return []
+        refs: list[str] = []
+        for tc in ai.tool_calls:
+            name = str(tc.get("name") or "")
+            args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
+            if name == "view_image":
+                raw = args.get("image_path") or args.get("path")
+            elif name == "read":
+                raw = args.get("path") or args.get("file_path")
+            else:
+                continue
+            for ref in raw if isinstance(raw, list) else [raw]:
+                s = str(ref or "").strip()
+                if not s:
+                    continue
+                low = s.lower().replace("\\", "/")
+                if low.startswith(("http://", "https://")) or "/browser-snapshots/" in low:
+                    refs.append(s)
+                elif low.split("?", 1)[0].split("#", 1)[0].endswith(_IMAGE_READ_EXTENSIONS):
+                    refs.append(s)
+        return refs
+
+    def _noticed_this_turn(self, messages: list) -> bool:
+        ai = self._get_last_assistant_message(messages)
+        if ai is None:
+            return False
+        try:
+            idx = messages.index(ai)
+        except ValueError:
+            return False
+        return any(_is_view_image_notice(m) for m in messages[idx + 1 :])
+
+    def _pixels_not_delivered_notice(
+        self,
+        state: ViewImageMiddlewareState,
+        *,
+        reason: str,
+        refs: list[str],
+    ) -> HumanMessage | None:
+        """像素 ✗ 送达时的明确通知（每轮最多一条，不做静默死路）。
+
+        旧行为：``no_vision`` 或「暂存没落到 state」时直接 return None —— 模型手上
+        只有工具回的那句 ``pixels_status=pending_inject``，于是它只能要么瞎猜图里
+        有什么、要么改用 http-server + 浏览器截图绕远路（现网真实发生）。
+        新行为：注入一条**明说**失败 + 给出可执行下一步的通知；模型不用再猜，
+        也不会把「等不到的注入」当成「图不存在」。
+        """
+        messages = state.get("messages", []) or []
+        if self._noticed_this_turn(messages):
+            return None
+
+        ref_lines = "\n".join(f"  - {r}" for r in refs[:5]) if refs else "  - (路径未知)"
+        body = (
+            "[pixels_delivered=false] 本次读图的**像素没有送达**，不要据此图猜测内容。\n"
+            f"原因：{reason}\n"
+            f"已暂存的图片：\n{ref_lines}\n"
+            "下一步（按需选一条，别再原地重读等注入）：\n"
+            "  1) 要「看懂内容」→ 用视觉模型出文字结论：platform action=openai.vision "
+            "（image=上面的路径, message=你的问题, confirm=true）；\n"
+            "  2) 要「量出版式/尺寸」→ 用 PIL 程序化检查，例如 "
+            "python -c \"from PIL import Image; im=Image.open(r'<path>'); print(im.size, im.mode)\"，"
+            "再按需裁切放大做像素统计；\n"
+            "  3) 要「确认改动生效」→ 直接用 Python/终端比对文件或数据，不要开静态服务绕圈。"
+        )
+        logger.warning(
+            "[ViewImageMiddleware] NOTICE pixels_not_delivered reason=%s refs=%s",
+            reason,
+            refs[:5],
+        )
+        return HumanMessage(content=body, name=_NOTICE_NAME)
+
     def _inject_image_message(self, state: ViewImageMiddlewareState, runtime: Runtime) -> dict | None:
         viewed_images = state.get("viewed_images", {}) or {}
         staged_n = len(viewed_images)
 
         if not main_model_supports_vision(runtime):
             if viewed_images:
-                logger.info(
+                logger.warning(
                     "[ViewImageMiddleware] SKIP inject reason=no_vision staged=%s refs=%s",
                     staged_n,
                     list(viewed_images.keys())[:5],
                 )
-                return {"viewed_images": {}}
-            return None
+                # 清空暂存 + 明说「像素送达不了」，不给模型留「等注入」的死路。
+                update: dict = {"viewed_images": {}}
+                notice = self._pixels_not_delivered_notice(
+                    state,
+                    reason="当前主模型未开启图像输入能力（supports_vision=false），像素无路可走。",
+                    refs=list(viewed_images.keys()) or self._image_refs_in_last_assistant_turn(
+                        state.get("messages", []) or []
+                    ),
+                )
+                if notice is not None:
+                    update["messages"] = [notice]
+                return update
+            refs = self._image_refs_in_last_assistant_turn(state.get("messages", []) or [])
+            notice = (
+                self._pixels_not_delivered_notice(
+                    state,
+                    reason="读图调用没有产生可注入的暂存条目（暂存未落 state，或被守卫拦下未执行）。",
+                    refs=refs,
+                )
+                if refs
+                else None
+            )
+            return {"messages": [notice]} if notice is not None else None
 
         # Hard-blocked re-reads used to leave viewed_images empty while the
         # assistant still had a view_image/read tool call → inject ran and

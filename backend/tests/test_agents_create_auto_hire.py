@@ -118,7 +118,9 @@ def test_hire_merges_responsibilities_into_system_prompt() -> None:
         assert "汇报异常" in sp
         role = ProactiveRepository.get_role(code)
         assert role is not None
-        assert list(role.config.responsibilities or []) == []
+        # Duties are merged into the agent system_prompt AND kept on role.config
+        # so org-pack declarations survive in config_json (see _hire_existing_agent).
+        assert list(role.config.responsibilities or []) == ["巡检日志", "汇报异常"]
     finally:
         try:
             delete_agent(code, confirm_cascade=True)

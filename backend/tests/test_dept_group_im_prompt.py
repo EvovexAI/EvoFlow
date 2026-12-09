@@ -158,13 +158,20 @@ def test_resolve_dept_group_chat_route_pins_sticky(monkeypatch):
         "evoflow.persistence.session_repositories.get_session_context_for_run_config",
         lambda _sk: {"dept_group_id": "d40263165395", "dept_group_im": True},
     )
+    # Sticky rollover is real system state: with a live generation>0 pointer the
+    # key legitimately becomes ``…:dept-<id>:rN`` (sticky_session_key_for_generation).
+    # Pin generation 1 here so this test asserts routing, not the dev DB's pointer.
+    monkeypatch.setattr(
+        "evoflow.persistence.dept_group_sticky_repositories.ensure_active_sticky",
+        lambda **_kw: {"session_key": "proactive:manju-writer:chat:dept-d40263165395:r1"},
+    )
     route = mod.resolve_dept_group_chat_route(
         caller_session_key="proactive:manju-director:chat:dept-d40263165395",
         target_agent_code="manju-writer",
         target_role_name="漫剧编剧",
     )
     assert route is not None
-    assert route["sticky_session_key"] == "proactive:manju-writer:chat:dept-d40263165395"
+    assert route["sticky_session_key"] == "proactive:manju-writer:chat:dept-d40263165395:r1"
     assert route["timeline_session_key"] == "dept:d40263165395:chat"
 
 

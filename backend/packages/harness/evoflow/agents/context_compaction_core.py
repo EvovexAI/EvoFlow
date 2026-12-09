@@ -1797,7 +1797,7 @@ def _is_vision_content_block(block: dict[str, Any]) -> bool:
 
 def _is_view_image_inject_message(msg: BaseMessage) -> bool:
     """True for ephemeral HumanMessages produced by ``ViewImageMiddleware``."""
-    if str(getattr(msg, "name", None) or "").strip() == "view_image_inject":
+    if str(getattr(msg, "name", None) or "").strip() in {"view_image_inject", "view_image_notice"}:
         return True
     content = getattr(msg, "content", None)
     if isinstance(content, list):

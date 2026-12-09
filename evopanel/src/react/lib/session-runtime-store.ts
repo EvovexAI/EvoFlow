@@ -10,6 +10,7 @@ import { SESSION_RUNNING_ACTIVITY_LABEL } from './resolve-live-stream-activity.j
 import { capSessionRows } from './session-rows-cap.js'
 import { emptyStream, streamRefHasVisibleContent } from './stream-state.js'
 import type { LiveRunStatus } from './run-turn-gate.js'
+import { isSessionRecoveryCooldownActive } from './stream-reattach-cooldown.js'
 
 const ACTIVE_RUN_STATUSES = new Set(['running', 'pending'])
 
@@ -522,6 +523,32 @@ export function reviveAllTurnBusyIfLivePostOpen(): number {
     if (reviveTurnBusyIfLivePostOpen(sk)) n += 1
   }
   return n
+}
+
+/**
+ * V4 投影仍宣称 canStop 时，解开误盖的 uiTurnSettled。
+ * 场景：sse_final / refresh_backend_done 已 stamp settled，但 frames SSE 还在推 tip。
+ * 点停冷却期间不解开（用户主动停）。
+ */
+export function unsealUiTurnIfControlCanStop(
+  sessionKey: string,
+  opts?: { runId?: string | null },
+): boolean {
+  const sk = String(sessionKey || '').trim()
+  if (!sk) return false
+  const rt = getSessionRuntime(sk)
+  if (!rt.uiTurnSettled) return false
+  // 用户点停冷却：禁止被迟到的 canStop=true 帧救活
+  if (isSessionRecoveryCooldownActive(sk)) return false
+  const runId =
+    String(opts?.runId || rt.activeChatRunId || rt.stream.runId || '').trim() ||
+    'v4-control-unseal'
+  dispatchSessionTurnEvent(sk, {
+    type: 'RUN_LIVE',
+    runId,
+    // 不伪造 AG-UI POST wire；只清 settled + 回到 live，忙闲交给 control-first
+  })
+  return true
 }
 
 export function dispatchSessionTurnEvent(sessionKey: string, event: SessionTurnEvent): SessionRuntime {

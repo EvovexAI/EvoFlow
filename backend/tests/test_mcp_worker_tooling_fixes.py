@@ -179,13 +179,24 @@ class McpWorkerToolingFixesTest(unittest.TestCase):
     # ── P1-2 状态快照作用域 ────────────────────────────────────────────────
 
     def test_mcp_status_snapshot_annotates_scope(self) -> None:
-        from evoflow.mcp import cache as mcp_cache
-        from evoflow.mcp.status import build_mcp_status_snapshot
+        import evoflow.mcp.cache as mcp_cache
+        from evoflow.mcp import status as mcp_status
 
         # Never read the developer's real EVOFLOW_HOME snapshot (flaky locally).
+        # Patch BOTH seams: the path helper *and* the loader. Earlier tests in this
+        # file can leave `evoflow.mcp.status` holding a loader bound to a warm cache,
+        # which made this assertion flaky depending on run order (passed solo,
+        # "persisted" when the whole file ran).
         missing = Path(self.tmp_dir.name) / "no-such-mcp-status-snapshot.json"
-        with patch.object(mcp_cache, "_mcp_snapshot_path", return_value=missing):
-            snap = build_mcp_status_snapshot(raw_servers={"srv-x": {"enabled": True, "command": "x"}})
+        with (
+            patch.object(mcp_cache, "_mcp_snapshot_path", return_value=missing),
+            patch.object(mcp_cache, "load_persisted_mcp_status_snapshot", return_value=None),
+            patch.object(mcp_status, "load_persisted_mcp_status_snapshot", return_value=None, create=True),
+            patch.object(mcp_status, "mcp_cache_initialized", return_value=False),
+        ):
+            snap = mcp_status.build_mcp_status_snapshot(
+                raw_servers={"srv-x": {"enabled": True, "command": "x"}}
+            )
         self.assertEqual(snap["snapshot_source"], "none")
         self.assertIn("initialized_in_this_process", snap)
         self.assertIn("snapshot_pid", snap)

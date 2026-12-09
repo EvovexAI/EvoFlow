@@ -139,7 +139,9 @@ def test_install_wires_knowledge_extension_and_employee(
     assert len(arts["knowledge"]) == 1
     kb_id = arts["knowledge"][0]
     assert arts["extensions"] == ["my-ext"]
-    assert any("ready (created)" in w for w in result["warnings"])
+    # The KB is ready either way; "created" vs "reused" depends on whether a prior
+    # test/session already left a `reports-kb` in the shared owned-KB store.
+    assert any("ready (created)" in w or "ready (reused)" in w for w in result["warnings"])
 
     # 知识库已建并导入（同步拷贝部分）
     from evoflow.knowledge.owned import service as owned_service

@@ -51,12 +51,22 @@ def test_chat_models_and_media_defaults():
     assert "qwen3.8-max" in ids
     assert "qwen4-max" in ids
     assert "qwen4-max-preview" in ids
+    assert "glm-5.4" in ids
+    assert "decision-model" in ids
     assert "decision-model-preview" in ids
     assert "deepseek-v4.1-flash" in ids
     assert "wan2.7-image" not in ids
+    by_id = {m["id"]: m for m in models}
+    assert by_id["glm-5.4"]["vision"] is True
+    assert by_id["decision-model"]["vision"] is True
+    assert "下线" in str(by_id["qwen4-max-preview"].get("notes") or "")
     media = default_media_models_for_tier("essential")
     assert media["image"]
     assert media["video"]
+    from evoflow.plans.aliyun_token_plan_models import media_capability_items
+
+    video_ids = {str(r["id"]) for r in media_capability_items("video")}
+    assert "happywan" in video_ids
 
 
 def test_token_plan_context_windows_match_official_bailian():

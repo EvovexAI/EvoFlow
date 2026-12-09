@@ -1,4 +1,6 @@
-"""Gateway 直接 serve 内置 UI 扩展应用的静态文件。
+"""Gateway 直接 serve 内置 UI Agent 应用的静态文件。
+
+【self-evolution-bot · 2026-12-09 · 第148轮 · 模型:Xing4.1-Preview】「扩展应用」改称「Agent 应用」。
 
 背景：面板扩展壳用 ``<iframe src=manifest.ui.entry>`` 打开应用。WebView2 拒绝
 ``file://`` 作为 iframe src，外置扩展因此都要自起本地 HTTP 服务（managed 模式，

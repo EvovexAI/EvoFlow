@@ -2061,6 +2061,28 @@ export function feedXiaomiFrameAssistant(fullText, { final = false } = {}) {
     _assistantSegmentEndSent = false
     // 正文 TTS 可能还要等几秒：这段窗口也要能喊退出
     _armExitListenWhileThinking('assistant_end')
+    // 空正文：绝无 TTS 可等。旧逻辑仍挂 8s end_flush → 舞台卡「生成中」
+    if (!plain) {
+      if (_endFlushTimer) {
+        window.clearTimeout(_endFlushTimer)
+        _endFlushTimer = 0
+      }
+      voiceFeLog('管线', '正文结束且空 → 立刻释放思考（无 TTS）')
+      voiceDecisionLog('empty_assistant_end', {
+        awaitingReply: _awaitingReply,
+        heardBodySpeak: !!_heardBodySpeak,
+        playing: isXiaomiFramePlaying(),
+      })
+      _awaitingReply = false
+      _heardBodySpeak = false
+      if (_pendingTurns.length) {
+        _drainPendingAfterIdle('empty_assistant_end')
+      } else {
+        _refreshTray()
+        _scheduleListenUnmute('empty_assistant_end')
+      }
+      return true
+    }
     // 正文 end 后 TTS 常晚 1–2s（火山 ttfb）；旧 1.2s 就 flush → 误 unmute →
     // 回声 stopAll → 只播一句（日志 18:30:23→25）。等 tts_start 取消；仅超久无播才兜底。
     if (_endFlushTimer) window.clearTimeout(_endFlushTimer)

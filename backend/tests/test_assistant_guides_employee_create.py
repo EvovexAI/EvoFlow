@@ -313,4 +313,9 @@ def test_v4_platform_ui_display_block_from_wire_and_content():
     assert from_json["sessionId"] == "s2"
     assert from_json["channel"] == "wecom"
 
-    assert _platform_ui_display_block({"title": "noop"}, "") is None
+    # 1.3.43 intentionally emits a card header for title-only platform_ui payloads
+    # ("有 title 也出 display（卡头）"), so this is a block, not None.
+    title_only = _platform_ui_display_block({"title": "noop"}, "")
+    assert title_only is not None
+    assert title_only["kind"] == "platform_ui"
+    assert title_only["title"] == "noop"

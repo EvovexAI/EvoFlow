@@ -29,14 +29,24 @@ def test_coding_plan_catalog_shape():
     assert "image" not in entry["entitlements"]
 
 
-def test_coding_plan_models_omit_glm_54_until_official():
-    """Agent Plan 已有 glm-5.4；Coding Plan 官方概览尚未列入。"""
+def test_coding_plan_models_include_glm_54():
+    """官方 Coding Plan 概览已列入 glm-5.4；minimax-m4 仍仅 Agent Plan。"""
     coding_ids = {m["id"] for m in CODING_PLAN_CHAT_MODELS}
     agent_ids = {m["id"] for m in AGENT_PLAN_CHAT_MODELS}
     assert "glm-5.4" in agent_ids
-    assert "glm-5.4" not in coding_ids
+    assert "glm-5.4" in coding_ids
+    assert "minimax-m4" in agent_ids
+    assert "minimax-m4" not in coding_ids
     assert "glm-5.3" in coding_ids
     assert "ark-code-latest" in coding_ids
+    glm54 = next(m for m in CODING_PLAN_CHAT_MODELS if m["id"] == "glm-5.4")
+    assert glm54["vision"] is True
+    assert glm54["max_output"] == 128000
+
+
+def test_coding_plan_kimi_k28_max_output_128k():
+    row = next(m for m in CODING_PLAN_CHAT_MODELS if m["id"] == "kimi-k2.8-preview")
+    assert row["max_output"] == 128000
 
 
 def test_coding_plan_kimi_k3_requires_pro():
@@ -129,3 +139,4 @@ def test_agent_plan_includes_glm_54():
     assert row["context_window"] == 1024000
     assert row["max_output"] == 128000
     assert row["min_tier"] == "small"
+    assert row["vision"] is True

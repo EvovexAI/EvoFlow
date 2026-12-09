@@ -26,8 +26,8 @@ CODING_CATALOG_ID = "volcengine.coding_plan"
 
 _TIER_RANK = {"lite": 0, "pro": 1}
 
-# 对齐 Coding Plan 套餐概览（2026-11-24）。官方尚未把 glm-5.4 列入 Coding Plan
-# （glm-5.4 目前在 Agent Plan 2026-11-23 上线公告中）。
+# 对齐 Coding Plan 套餐概览（2026-12-09）。官方已列入 glm-5.4；未列 minimax-m4
+# （minimax-m4 仅 Agent Plan）。kimi-k2.8-preview 最大输出官方表为 128K。
 CODING_PLAN_CHAT_MODELS: list[dict[str, Any]] = [
     {
         "id": "ark-code-latest",
@@ -81,6 +81,17 @@ CODING_PLAN_CHAT_MODELS: list[dict[str, Any]] = [
         "notes": "周级升级统一 ID",
     },
     {
+        "id": "glm-5.4",
+        "label": "GLM 5.4",
+        "context_window": 1024000,
+        "max_output": 128000,
+        "vision": True,
+        "reasoning": True,
+        "min_tier": "lite",
+        "preferred_primary": True,
+        "notes": "原生多模态（文本/图片/视频）；限时折扣覆盖",
+    },
+    {
         "id": "glm-5.3-flash",
         "label": "GLM 5.3 Flash",
         "context_window": 1024000,
@@ -105,10 +116,11 @@ CODING_PLAN_CHAT_MODELS: list[dict[str, Any]] = [
         "id": "kimi-k2.8-preview",
         "label": "Kimi K2.8 Preview",
         "context_window": 1024000,
-        "max_output": 1024000,
+        "max_output": 128000,
         "vision": True,
         "reasoning": True,
         "min_tier": "lite",
+        "notes": "官方最大输出 128K；限时折扣覆盖",
     },
     {
         "id": "deepseek-v4-flash",

@@ -19,6 +19,7 @@ import {
   clearSessionExecutionProbe,
   fetchAndCacheSessionExecutionState,
 } from '../../lib/session-execution/index.js'
+import { getV4TimelineBusy } from '../../v4/v4-timeline-busy-store.js'
 import { invalidatePlanApiCache } from '../../../lib/plan-from-api.js'
 import {
   collectAssistantToolArraysFromRows,
@@ -127,6 +128,9 @@ export async function runShellSessionRefresh(
         const rtAfter = getSessionRuntime(sk)
         if (rtAfter.streamWireSource === 'run') {
           // live POST 未关：probe 滞后不得清 busy
+        } else if (getV4TimelineBusy(sk)) {
+          // V4 投影仍 busy（frames / canStop）：probe 说结束也不得 stamp settled，
+          // 否则停止钮/转圈灭掉但 tip 还在涨。
         } else {
           const stillBusy = isTurnBusy(rtAfter) || isSessionRuntimeLive(rtAfter)
           const backendDone = probe ? !probe.executing && !probe.goalActive : true

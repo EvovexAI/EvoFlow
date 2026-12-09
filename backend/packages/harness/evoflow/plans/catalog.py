@@ -41,18 +41,20 @@ _BUILTIN: list[dict[str, Any]] = [
         "name": "火山方舟 Agent Plan",
         "description": (
             "胜任 Coding，不止 Coding。支持 DeepSeek-V4.1-Flash、Kimi-K3.1-Pro、"
-            "Doubao-Seed-2.1、GLM-5.4 / 5.3 / Flash、Seedream 5.5、Seedance 2.5 / Flash 等；"
-            "全模态 + Harness。可与 Coding Plan 同时订阅。价格与额度以控制台为准。"
+            "Doubao-Seed-2.1、MiniMax-M4、GLM-5.4 / 5.3 / Flash、Seedream 5.5、"
+            "Seedance 2.5 / Flash 等；全模态 + Harness。可与 Coding Plan 同时订阅。"
+            "价格与额度以控制台为准。"
         ),
         "subscribe_url": "https://www.volcengine.com/product/ark",
         "invite_code": "",
         "docs_url": "https://www.volcengine.com/docs/82379/2366394?lang=zh",
         "promo_hint": (
-            "套餐概览同步于 2026-11-24：新增 GLM-5.4（11-23）；"
-            "Seedream 5.5 / Seedance 2.5 Flash；Kimi-K3 即将下线；"
-            "限时折扣覆盖 Auto / GLM-5.4 / V4.1-Flash(-Economy) / K2.8 / K3.1-Pro"
+            "套餐概览同步于 2026-12-09：新增 MiniMax-M4（12-08）；"
+            "GLM-5.4 多模态；Kimi-K3 即将下线；"
+            "限时折扣覆盖 Auto / MiniMax-M4 / GLM-5.4 / V4.1-Flash(-Economy) / K2.8 / K3.1-Pro"
         ),
         "models_hint": [
+            "MiniMax-M4",
             "GLM-5.4",
             "DeepSeek-V4.1-Flash",
             "Kimi-K3.1-Pro",
@@ -204,7 +206,7 @@ _BUILTIN: list[dict[str, Any]] = [
         "name": "火山方舟 Coding Plan",
         "description": (
             "面向 AI 编程工具的订阅套餐（Claude Code / Cursor / OpenCode 等）。"
-            "支持 Doubao-Seed-2.1、GLM-5.3 / Flash、DeepSeek-V4.1、Kimi-K3.1-Pro 等；"
+            "支持 Doubao-Seed-2.1、GLM-5.4 / 5.3 / Flash、DeepSeek-V4.1、Kimi-K3.1-Pro 等；"
             "可与 Agent Plan 同时存在（独立 Key / 独立 Base）。"
             "官方：额度主要在编程工具内抵扣，勿当普通按量 API 滥用。"
         ),
@@ -212,14 +214,14 @@ _BUILTIN: list[dict[str, Any]] = [
         "invite_code": "",
         "docs_url": "https://www.volcengine.com/docs/82379/2098574?lang=zh",
         "promo_hint": (
-            "套餐概览同步于 2026-11-24：Lite ¥40/月 · Pro ¥200/月；"
-            "Base 为 /api/coding/v3；官方 Coding Plan 模型表尚未列入 GLM-5.4"
-            "（GLM-5.4 目前在 Agent Plan）。"
+            "套餐概览同步于 2026-12-09：Lite ¥40/月 · Pro ¥200/月；"
+            "Base 为 /api/coding/v3；已列入 GLM-5.4（限时折扣覆盖）；"
+            "MiniMax-M4 仅 Agent Plan。"
         ),
         "models_hint": [
             "ark-code-latest",
+            "glm-5.4",
             "doubao-seed-2.1-pro",
-            "glm-5.3",
             "deepseek-v4.1-flash",
             "kimi-k3.1-pro",
         ],
@@ -290,23 +292,23 @@ _BUILTIN: list[dict[str, Any]] = [
         "plan_family": "token_plan",
         "name": "阿里云百炼 Token Plan",
         "description": (
-            "Credits 统一计量；千问 / DeepSeek / GLM / 万相 / HappyHorse 等；"
+            "Credits 统一计量；千问 / DeepSeek / GLM-5.4 / 万相 / HappyHorse / HappyWan 等；"
             "内置联网搜索与代码解释器。个人版 Lite→Pro（以控制台为准）。"
         ),
         "subscribe_url": "https://bailian.console.aliyun.com/",
         "invite_code": "",
         "docs_url": "https://help.aliyun.com/zh/model-studio/token-plan-personal-overview",
         "promo_hint": (
-            "套餐概览同步于 2026-11-23：Key 以 sk-sp- 开头；聊天用 compatible-mode/v1；"
-            "2026-11-09 起额度上调（Lite 20k / Essential 45k / Standard 80k / Pro 200k Credits）；"
-            "Pro 目录价 ¥312/月"
+            "套餐概览同步于 2026-12-09：新增 GLM-5.4 / decision-model / HappyWan；"
+            "qwen4-max-preview 已下线（路由至 qwen4-max）；"
+            "Lite 20k / Essential 45k / Standard 80k / Pro 200k Credits；Pro ¥312/月"
         ),
         "models_hint": [
             "auto",
             "qwen4-max",
             "qwen3.8-max",
+            "glm-5.4",
             "deepseek-v4.1-flash",
-            "glm-5.3",
         ],
         "chat_models": TOKEN_PLAN_CHAT_MODELS,
         "capabilities": TOKEN_PLAN_CAPABILITIES,
@@ -315,14 +317,14 @@ _BUILTIN: list[dict[str, Any]] = [
             {
                 "id": "lite",
                 "label": "Lite",
-                "price_hint": "¥39/月（新用户限时约 ¥19.5，至 2026-11-30）",
+                "price_hint": "¥39/月（新用户限时约 ¥19.5，至 2027-01-01）",
                 "entitlements": ["chat", "tts", "asr", "image", "video", "web_search"],
                 "limits_hint": {"credits_month": 20000, "harness": False},
             },
             {
                 "id": "essential",
                 "label": "Essential",
-                "price_hint": "¥79/月（新用户限时约 ¥39.5，至 2026-11-30）",
+                "price_hint": "¥79/月（新用户限时约 ¥39.5，至 2027-01-01）",
                 "entitlements": ["chat", "tts", "asr", "image", "video", "web_search"],
                 "limits_hint": {"credits_month": 45000, "harness": False},
             },

@@ -124,7 +124,7 @@ export const MODEL_PRESETS = {
     { id: 'llama3.2', name: 'Llama 3.2', contextWindow: 8192 },
     { id: 'gemma3', name: 'Gemma 3', contextWindow: 32768 },
   ],
-  // 火山方舟 / Agent Plan 快捷添加（对齐套餐概览 2026-11-08）
+  // 火山方舟 / Agent Plan 快捷添加（对齐套餐概览 2026-12-09）
   volcengine: [
     {
       id: 'ark-code-latest',
@@ -160,10 +160,20 @@ export const MODEL_PRESETS = {
       section: 'recommended',
     },
     {
+      id: 'minimax-m4',
+      name: 'MiniMax M4（多模态）',
+      contextWindow: 1049000,
+      maxOutput: 256000,
+      reasoning: true,
+      vision: true,
+      section: 'recommended',
+    },
+    {
       id: 'glm-5.4',
-      name: 'GLM-5.4',
+      name: 'GLM-5.4（多模态）',
       contextWindow: 1024000,
       reasoning: true,
+      vision: true,
       section: 'recommended',
     },
     {
@@ -215,6 +225,7 @@ export const MODEL_PRESETS = {
       id: 'kimi-k2.8-preview',
       name: 'Kimi K2.8 Preview',
       contextWindow: 1024000,
+      maxOutput: 128000,
       reasoning: true,
       vision: true,
       section: 'more',
@@ -261,19 +272,27 @@ export const MODEL_PRESETS = {
       section: 'recommended',
     },
   ],
-  // 百炼 / Token Plan 快捷添加（对齐个人版套餐概览）
+  // 百炼 / Token Plan 快捷添加（对齐个人版套餐概览 2026-12-09）
   aliyun: [
     {
       id: 'auto',
       name: 'Auto',
-      contextWindow: 256000,
+      contextWindow: 1000000,
       reasoning: true,
+      section: 'recommended',
+    },
+    {
+      id: 'qwen4-max',
+      name: 'Qwen 4 Max（图片理解）',
+      contextWindow: 1000000,
+      reasoning: true,
+      vision: true,
       section: 'recommended',
     },
     {
       id: 'qwen3.8-flash',
       name: 'Qwen 3.8 Flash（图片理解）',
-      contextWindow: 256000,
+      contextWindow: 1000000,
       reasoning: true,
       vision: true,
       section: 'recommended',
@@ -281,7 +300,7 @@ export const MODEL_PRESETS = {
     {
       id: 'qwen3.8-max',
       name: 'Qwen 3.8 Max（图片理解）',
-      contextWindow: 256000,
+      contextWindow: 1000000,
       reasoning: true,
       vision: true,
       section: 'recommended',
@@ -289,7 +308,15 @@ export const MODEL_PRESETS = {
     {
       id: 'deepseek-v4.1-flash',
       name: 'DeepSeek V4.1 Flash（图片理解）',
-      contextWindow: 256000,
+      contextWindow: 1000000,
+      reasoning: true,
+      vision: true,
+      section: 'recommended',
+    },
+    {
+      id: 'glm-5.4',
+      name: 'GLM 5.4（图片理解）',
+      contextWindow: 1000000,
       reasoning: true,
       vision: true,
       section: 'recommended',
@@ -297,14 +324,14 @@ export const MODEL_PRESETS = {
     {
       id: 'glm-5.3',
       name: 'GLM 5.3',
-      contextWindow: 256000,
+      contextWindow: 1000000,
       reasoning: true,
       section: 'recommended',
     },
     {
       id: 'qwen3.7-plus',
       name: 'Qwen 3.7 Plus（图片理解）',
-      contextWindow: 256000,
+      contextWindow: 1000000,
       reasoning: true,
       vision: true,
       section: 'more',
@@ -312,8 +339,15 @@ export const MODEL_PRESETS = {
     {
       id: 'qwen3.6-flash',
       name: 'Qwen 3.6 Flash（图片理解）',
-      contextWindow: 256000,
+      contextWindow: 1000000,
       reasoning: true,
+      vision: true,
+      section: 'more',
+    },
+    {
+      id: 'decision-model',
+      name: 'Decision Model（图片理解）',
+      contextWindow: 1000000,
       vision: true,
       section: 'more',
     },

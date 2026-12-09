@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.74] - 2026-12-09
+
+相对 **1.3.73**：语音 ASR 鉴权；循环/看图死胡同防护；套餐模型与 V4 busy。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.74.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **语音 ASR**：鉴权失败更明确，减少假死刷错
+- **循环 / 看图死胡同**：空转与无效看图更早打断
+- **会话 busy / 顶栏**：busy 与 header 状态更准
+
+### Changed
+
+- **套餐 / 模型预设**：火山与阿里套餐、面板预设对齐
+- **V4 流桥 / 小V 语音**：流桥与语音管道衔接
+
 ## [1.3.73] - 2026-12-08
 
 相对 **1.3.72**：修复 macOS 正式包编译（非 Windows 勿依赖 browser_cdp_server）。

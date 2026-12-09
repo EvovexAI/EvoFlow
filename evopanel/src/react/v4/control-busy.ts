@@ -59,10 +59,21 @@ export function resolveSessionBusyFromControl(
   });
 }
 
+/** 投影 control 是否明确 canStop=true（权威「还在跑」）。 */
+export function isControlCanStopTrue(snapshot: ControlBusySnapshot): boolean {
+  const control = (snapshot as { control?: { canStop?: boolean } | null } | null)
+    ?.control;
+  return !!(control && control.canStop === true);
+}
+
 /**
  * 主聊时间线「还有活」——驱动 sessionBusy / 轮尾 ChatLoading。
- * 点停冷却或 uiTurnSettled 时必须 false：Composer 停止钮已灭时，齿轮不得被
- * 投影里陈旧 running header/tool 单独钉住。
+ *
+ * - 点停冷却：必须 false（Composer 已灭，齿轮不得空转）。
+ * - uiTurnSettled：只否决「control 未宣称还在跑」的陈旧 running 卡；
+ *   若 `canStop===true`（V4 frames 仍在推、host 却被 sse_final /
+ *   refresh_backend_done 误盖章），**不得**一票否决——否则停止钮/转圈全灭、
+ *   对话却还在回。
  */
 export function resolveHostTimelineBusy(opts: {
   sessionMatched: boolean;
@@ -73,7 +84,7 @@ export function resolveHostTimelineBusy(opts: {
 }): boolean {
   if (!opts.sessionMatched) return false;
   if (opts.stopRecovering) return false;
-  if (opts.settledIdle) return false;
+  if (opts.settledIdle && !isControlCanStopTrue(opts.snapshot)) return false;
   return resolveSessionBusyFromControl(opts.snapshot, {
     hostExecuting: opts.hostExecuting,
   });

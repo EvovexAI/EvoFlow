@@ -39,12 +39,16 @@ import { bindOpenTraceThread, endOpenTrace, markOpenStage } from "@zcode/ui/lib/
 import { publishV4DisplayAuthority } from "./v4Gate.js";
 import { getV4TimelineBusy, setV4TimelineBusy } from "./v4-timeline-busy-store.js";
 import { isSessionExecuting } from "../lib/session-execution/queries.js";
-import { resolveSessionBusyFromControl } from "./control-busy.js";
+import {
+  isControlCanStopTrue,
+  resolveSessionBusyFromControl,
+} from "./control-busy.js";
 import {
   getSessionRuntime,
   isLivePostStreamOpen,
   isTurnBusy,
   noteSessionEvent,
+  unsealUiTurnIfControlCanStop,
 } from "../lib/session-runtime-store.js";
 import { isSessionRecoveryCooldownActive } from "../lib/stream-reattach-cooldown.js";
 import { evoflowFetch } from "../../lib/ws-client.js";
@@ -295,6 +299,41 @@ try {
 /** pin busy 订阅指纹：同 store+sk 已订则只推一次，避免 sync 循环撕订触发 #185 */
 const _pinBusyBindKey = new Map<string, string>();
 
+/**
+ * 把投影 control → V4 timeline busy。
+ * settled 误盖章时：若 canStop=true 先 unseal，再按 control-first 算 busy；
+ * canStop≠true 时仍强制熄灭（压点停后陈旧 running 卡）。
+ */
+function _syncPinBusyFromSnapshot(
+  sessionKey: string,
+  snapshot: StoreState["snapshot"] | null | undefined,
+): boolean {
+  const sk = String(sessionKey || "").trim();
+  if (!sk) return false;
+  if (isSessionRecoveryCooldownActive(sk)) {
+    setV4TimelineBusy(sk, false);
+    return false;
+  }
+  const canStop = isControlCanStopTrue(snapshot as never);
+  if (canStop) {
+    unsealUiTurnIfControlCanStop(sk);
+  } else {
+    const rt = getSessionRuntime(sk);
+    if (rt.uiTurnSettled) {
+      setV4TimelineBusy(sk, false);
+      return false;
+    }
+  }
+  const rt = getSessionRuntime(sk);
+  // host 仍在跑：并集因子；勿用 isSessionRuntimeLive；禁止并进 getV4TimelineBusy（#185）
+  const hostExecuting = isTurnBusy(rt) || isLivePostStreamOpen(rt);
+  const busy = resolveSessionBusyFromControl(snapshot as never, {
+    hostExecuting: hostExecuting ? true : false,
+  });
+  setV4TimelineBusy(sk, busy);
+  return busy;
+}
+
 function _pushPinBusyFromStore(
   threadId: string,
   sessionKey: string,
@@ -308,19 +347,7 @@ function _pushPinBusyFromStore(
   if (prevUnsub && _pinBusyBindKey.get(tid) === bindKey) {
     // 已订同一会话：只同步一次 busy，不拆订阅（拆订+重订会在投影帧风暴里放大更新）
     try {
-      const rt = getSessionRuntime(sk);
-      if (isSessionRecoveryCooldownActive(sk) || rt.uiTurnSettled) {
-        setV4TimelineBusy(sk, false);
-        return;
-      }
-      const snap = store.getState()?.snapshot ?? null;
-      const hostExecuting = isTurnBusy(rt) || isLivePostStreamOpen(rt);
-      setV4TimelineBusy(
-        sk,
-        resolveSessionBusyFromControl(snap, {
-          hostExecuting: hostExecuting ? true : false,
-        }),
-      );
+      _syncPinBusyFromSnapshot(sk, store.getState()?.snapshot ?? null);
     } catch {
       /* best-effort */
     }
@@ -336,23 +363,10 @@ function _pushPinBusyFromStore(
   }
   const push = () => {
     try {
-      const rt = getSessionRuntime(sk);
-      // 用户点停后的冷却 / 已 settled：投影里陈旧 running 工具不得再钉齿轮与停止钮。
-      if (isSessionRecoveryCooldownActive(sk) || rt.uiTurnSettled) {
-        setV4TimelineBusy(sk, false);
-        return;
-      }
       const snap = store.getState()?.snapshot ?? null;
-      // host 仍在跑：并集因子；host 已 idle 时 control 终态直接收口（control-first，
-      // 见 control-busy.ts——Phase A 后 control 与快照同源，可做权威）。
-      // 勿用 isSessionRuntimeLive（停后 stream 缓冲仍有字也会 true）。
-      // 禁止把 getV4TimelineBusy 并进 hostExecuting——会与 SyncV4TimelineBusy 互喂成 #185。
-      const hostExecuting = isTurnBusy(rt) || isLivePostStreamOpen(rt);
-      const busy = resolveSessionBusyFromControl(snap, {
-        hostExecuting: hostExecuting ? true : false,
-      });
-      setV4TimelineBusy(sk, busy);
+      const busy = _syncPinBusyFromSnapshot(sk, snap);
       if (busy) {
+        const rt = getSessionRuntime(sk);
         noteSessionEvent(sk, rt, { at: Date.now(), silent: true });
         // 长跑工具轮：V4 投影还在 bump 就续命收口看门狗，避免 5min 误报 stream_end_missing
         noteChatTurnStreamActivity({

@@ -21,6 +21,11 @@ _SYNTHETIC_USER_NAMES = frozenset(
         "context_usage_hint",
         # Ephemeral pixels from ViewImageMiddleware — not a genuine user turn.
         "view_image_inject",
+        # 【self-evolution-bot · 2026-12-08】像素没送达时的明说通知。
+        # 它和 inject 一样是中间件造出来的，不是用户发的；漏在这里会让它被当成
+        # 真实用户轮次（污染 latest-question 判定、也会让 strip_image_base64 把
+        # 上一轮 inject 当「旧历史」剥掉像素）。
+        "view_image_notice",
         # Live footers / injections appended *after* ViewImage inject in before_model.
         # If these count as "real user", strip_image_base64 treats the inject as
         # "old history" and replaces pixels with "base64 data omitted" (Mode A).
@@ -59,7 +64,7 @@ def _text_from_content(content: Any) -> str:
 def _looks_like_view_image_inject(msg: Any) -> bool:
     """True for ViewImageMiddleware injects (by name or known header text)."""
     name = str(getattr(msg, "name", None) or "").strip()
-    if name == "view_image_inject":
+    if name in {"view_image_inject", "view_image_notice"}:
         return True
     text = _text_from_content(getattr(msg, "content", ""))
     if not text:

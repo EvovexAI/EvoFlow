@@ -27,6 +27,7 @@ PREFERRED_PRIMARY_IDS = (
     "qwen4-max",
     "qwen3.8-flash",
     "qwen3.8-max",
+    "glm-5.4",
     "deepseek-v4.1-flash",
     "qwen3.7-plus",
 )
@@ -52,11 +53,10 @@ _SKIP_SUBSTR = (
     "realtime",
 )
 
-# Official 套餐概览 chat IDs（个人版，对齐 2026-11-21 百炼模型页）
-# 【self-evolution-bot · 2026-11-21 · 第110轮 · 模型:deepseek-v4.1-flash-1017】
-# 改了什么：去掉「全家 256K/65K」占位；按官方 context_window / max_output 写入。
-# 为什么：压缩闸门与用量提示读 evoflow_models.context_length——写小了会过早压上下文，
-# 且 DeepSeek/Qwen 旗舰官方已是 1M（火山 Agent Plan 侧早已按 1M 写）。
+# Official 套餐概览 chat IDs（个人版，对齐 2026-12-09 百炼 Token Plan 个人版）
+# 2026-11-21：去掉「全家 256K/65K」占位，按官方 context / max_output 写入。
+# 2026-12-09：新增 glm-5.4、decision-model；qwen4-max-preview 已下线（仍可路由到 qwen4-max）；
+# decision-model-preview 即将下线；视频能力新增 happywan。
 TOKEN_PLAN_CHAT_MODELS: list[dict[str, Any]] = [
     {
         "id": "auto",
@@ -86,7 +86,7 @@ TOKEN_PLAN_CHAT_MODELS: list[dict[str, Any]] = [
         "vision": True,
         "reasoning": True,
         "min_tier": "lite",
-        "notes": "预览期至 2026-11-25；别名 qwen4.0-max-preview",
+        "notes": "已下线；仍可调用并自动路由至 qwen4-max，按 qwen4-max 计费；建议改用 qwen4-max",
     },
     {
         "id": "qwen3.8-max",
@@ -185,6 +185,16 @@ TOKEN_PLAN_CHAT_MODELS: list[dict[str, Any]] = [
         "notes": "夜间 5 折（22:00–08:00）",
     },
     {
+        "id": "glm-5.4",
+        "label": "GLM 5.4",
+        "context_window": _DEFAULT_CONTEXT,
+        "max_output": _DEFAULT_MAX_OUT,
+        "vision": True,
+        "reasoning": True,
+        "min_tier": "lite",
+        "notes": "推理 + 视觉理解 + 文本生成",
+    },
+    {
         "id": "glm-5.3",
         "label": "GLM 5.3",
         "context_window": _DEFAULT_CONTEXT,
@@ -203,6 +213,16 @@ TOKEN_PLAN_CHAT_MODELS: list[dict[str, Any]] = [
         "min_tier": "lite",
     },
     {
+        "id": "decision-model",
+        "label": "Decision Model",
+        "context_window": _DEFAULT_CONTEXT,
+        "max_output": 65_536,
+        "vision": True,
+        "reasoning": False,
+        "min_tier": "lite",
+        "notes": "领域决策模型；调用消耗 Credits",
+    },
+    {
         "id": "decision-model-preview",
         "label": "Decision Model Preview",
         "context_window": _DEFAULT_CONTEXT,
@@ -210,7 +230,7 @@ TOKEN_PLAN_CHAT_MODELS: list[dict[str, Any]] = [
         "vision": False,
         "reasoning": False,
         "min_tier": "lite",
-        "notes": "领域决策模型；限时调用不消耗 Credits",
+        "notes": "即将下线；限时调用不消耗 Credits；建议迁移 decision-model",
     },
 ]
 
@@ -272,6 +292,7 @@ TOKEN_PLAN_CAPABILITIES: list[dict[str, Any]] = [
         "min_tier": "lite",
         "items": [
             {"id": "wan3.0-video", "label": "万相 3.0 Video", "min_tier": "lite"},
+            {"id": "happywan", "label": "HappyWan", "min_tier": "lite"},
             {"id": "happyhorse-1.1-t2v", "label": "HappyHorse 1.1 T2V", "min_tier": "lite"},
             {"id": "happyhorse-1.1-i2v", "label": "HappyHorse 1.1 I2V", "min_tier": "lite"},
             {"id": "happyhorse-1.1-r2v", "label": "HappyHorse 1.1 R2V", "min_tier": "lite"},

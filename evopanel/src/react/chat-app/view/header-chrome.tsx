@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import {
   fetchObsEnabledStatus,
+  notifyObsEnabledChanged,
   setObsEnabled,
 } from '../../obs/lib/obs-api.js'
 import {
@@ -190,6 +191,8 @@ export function ChatHeaderHelpMenu(): ReactNode {
         if (cancelled) return
         setDebugOn(st.enabled)
         setDebugLocked(st.lockedByEnv)
+        // 菜单拉到的真值同步给浮层 useObsEnabled，避免「调试亮着 / 浮层仍 return null」
+        notifyObsEnabledChanged(st.enabled)
       })
       .catch(() => {
         if (!cancelled) {
@@ -420,11 +423,12 @@ export function ChatHeaderHelpMenu(): ReactNode {
                 setV4ViewportOverlayEnabled(next)
                 if (next && !debugOn) {
                   void toastMsg('请先开启调试模式，浮层才会显示', 'info')
+                } else if (next) {
+                  // 把菜单里已确认的调试态再广播一次，立刻点亮浮层
+                  notifyObsEnabledChanged(true)
+                  void toastMsg('视口调试浮层已开', 'success')
                 } else {
-                  void toastMsg(
-                    next ? '视口调试浮层已开' : '视口调试浮层已关',
-                    'success',
-                  )
+                  void toastMsg('视口调试浮层已关', 'success')
                 }
               }}
             >

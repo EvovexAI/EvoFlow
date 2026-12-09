@@ -1,5 +1,6 @@
-"""系统内置 UI 扩展应用（演示工作台）— 安装/刷新 + gateway 静态 serve。"""
+"""系统内置 UI Agent 应用（演示工作台）— 安装/刷新 + gateway 静态 serve。"""
 
+# 【self-evolution-bot · 2026-12-09 · 第148轮 · 模型:Xing4.1-Preview】「扩展应用」改称「Agent 应用」。
 from __future__ import annotations
 
 import json

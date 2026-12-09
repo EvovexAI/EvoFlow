@@ -533,6 +533,15 @@ def format_native_tool_result(
         "mime_type": mime_type,
         "image_size_bytes": image_size_bytes,
         "cached": cached,
+        # 【self-evolution-bot · 2026-12-08】给「人眼要看这张图」一条不需要起静态服务的路。
+        # 为什么：平台本来就有产物预览（ui.show kind=file / kind=asset），但工具回执从不提，
+        # 于是想看成品图时只能 `python -m http.server` 起个端口再开浏览器截图——多两个后台
+        # 进程、多一轮等待，还要自己关。预览是平台能力，不该让模型凭记忆去猜。
+        "preview_hint": (
+            "Human-eyes preview needs no static server: platform ui.show "
+            'kind=file data.path="<this image path>" (platform renders it inline). '
+            "Only use a local http server if you specifically need a browser URL."
+        ),
         "message": (
             "Image re-staged for inject (prior staging was recorded, but pixels are "
             "re-queued so the next model call can see them). Wait for the inject "
@@ -540,7 +549,9 @@ def format_native_tool_result(
             if cached
             else "Image staged for the main vision model; pixels_status=pending_inject. "
             "Pixels are delivered only in the next inject HumanMessage (name=view_image_inject). "
-            "Do not assume you have seen the image from this tool JSON alone."
+            "Do not assume you have seen the image from this tool JSON alone. "
+            "If pixels never arrive, follow preview_hint / use platform openai.vision — "
+            "do not re-read the same path hoping for an inject."
         ),
     }
     return json.dumps(body, ensure_ascii=False)

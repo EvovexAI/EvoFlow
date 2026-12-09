@@ -1,4 +1,6 @@
-"""系统内置 UI 扩展应用（builtin ext apps）安装与刷新。
+"""系统内置 UI Agent 应用（builtin ext apps）安装与刷新。
+
+【self-evolution-bot · 2026-12-09 · 第148轮 · 模型:Xing4.1-Preview】「扩展应用」改称「Agent 应用」。
 
 仓库在 ``evoflow/assets/builtin_ext_apps/<app-id>/`` 随包携带演示应用的完整源码
 （单页 HTML 工作台，无需构建）。网关启动时把它们安装进用户数据目录

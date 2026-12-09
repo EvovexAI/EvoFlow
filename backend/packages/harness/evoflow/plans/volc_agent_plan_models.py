@@ -33,8 +33,9 @@ _TIER_RANK = {"small": 0, "medium": 1, "large": 2, "max": 3}
 _DATED_ID = re.compile(r"-\d{6}$")
 _SKIP_SUBSTR = ("embedding", "seedream", "seedance", "tts", "asr", "voice")
 
-# Official 套餐概览 chat IDs（对齐 https://www.volcengine.com/docs/82379/2366394 ，2026-11-24）
-# 2026-11-05 起官方列表已移除 minimax-m3、kimi-k2.7-code；2026-11-23 新增 glm-5.4。
+# Official 套餐概览 chat IDs（对齐 https://www.volcengine.com/docs/82379/2366394 ，2026-12-09）
+# 2026-11-05 起官方列表已移除 minimax-m3、kimi-k2.7-code；2026-11-23 新增 glm-5.4；
+# 2026-12-08/09 新增 minimax-m4；glm-5.4 官方输入模态含图片/视频；kimi-k2.8-preview 最大输出 128K。
 AGENT_PLAN_CHAT_MODELS: list[dict[str, Any]] = [
     {
         # Official Auto / latest alias for Agent & Coding Plan clients (not the literal id "auto").
@@ -110,15 +111,25 @@ AGENT_PLAN_CHAT_MODELS: list[dict[str, Any]] = [
         "min_tier": "small",
     },
     {
+        "id": "minimax-m4",
+        "label": "MiniMax M4",
+        "context_window": 1049000,
+        "max_output": 256000,
+        "vision": True,
+        "reasoning": True,
+        "min_tier": "small",
+        "notes": "2026-12-08 上线；文本生成（进阶）；限时折扣覆盖",
+    },
+    {
         "id": "glm-5.4",
         "label": "GLM 5.4",
         "context_window": 1024000,
         "max_output": 128000,
-        "vision": False,
+        "vision": True,
         "reasoning": True,
         "min_tier": "small",
         "preferred_primary": True,
-        "notes": "2026-11-23 上线；面向长程 Agent / 多文件开发；限时折扣覆盖",
+        "notes": "2026-11-23 上线；原生多模态（文本/图片/视频）；限时折扣覆盖",
     },
     {
         "id": "glm-5.3",
@@ -135,10 +146,11 @@ AGENT_PLAN_CHAT_MODELS: list[dict[str, Any]] = [
         "id": "kimi-k2.8-preview",
         "label": "Kimi K2.8 Preview",
         "context_window": 1024000,
-        "max_output": 1024000,
+        "max_output": 128000,
         "vision": True,
         "reasoning": True,
         "min_tier": "small",
+        "notes": "官方最大输出 128K；限时折扣覆盖",
     },
     {
         "id": "deepseek-v4-pro",
@@ -589,7 +601,13 @@ def sync_agent_plan_vision_from_catalog() -> int:
         doc = dict(row)
         doc["supports_vision"] = want
         # Keep display hints in sync when flipping vision on for known multimodal ids.
-        if want and mid in {"deepseek-v4.1-flash", "deepseek-v4.1-flash-economy", "ark-code-latest"}:
+        if want and mid in {
+            "deepseek-v4.1-flash",
+            "deepseek-v4.1-flash-economy",
+            "ark-code-latest",
+            "glm-5.4",
+            "minimax-m4",
+        }:
             spec = next((m for m in AGENT_PLAN_CHAT_MODELS if str(m.get("id")) == mid), None)
             if spec and spec.get("notes"):
                 doc["description"] = f"方舟 Agent Plan · {spec['notes']}"

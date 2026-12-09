@@ -2022,7 +2022,7 @@ function mountV4ViewportDiagHook(): void {
 mountV4ViewportDiagHook();
 
 export function V4ViewportDebugOverlay() {
-  const { enabled: obsEnabled } = useObsEnabled();
+  const { enabled: obsEnabled, refresh: refreshObs } = useObsEnabled();
   const [prefOn, setPrefOn] = useState(readOverlayPref);
   const [minimized, setMinimized] = useState(false);
   const [tab, setTab] = useState<OverlayTab>(readOverlayTab);
@@ -2095,15 +2095,23 @@ export function V4ViewportDebugOverlay() {
   useEffect(() => {
     const onPref = (ev: Event) => {
       const detail = (ev as CustomEvent<{ enabled?: boolean }>).detail;
-      if (typeof detail?.enabled === "boolean") {
-        setPrefOn(detail.enabled);
-      } else {
-        setPrefOn(readOverlayPref());
-      }
+      const next =
+        typeof detail?.enabled === "boolean"
+          ? detail.enabled
+          : readOverlayPref();
+      setPrefOn(next);
+      // 菜单里「调试模式」与 useObsEnabled 可能不同步：偏好刚开时重拉一次，
+      // 避免 toast「浮层已开」但 active=false 整块 return null。
+      if (next) void refreshObs();
     };
     window.addEventListener(V4_VIEWPORT_OVERLAY_CHANGED, onPref);
     return () => window.removeEventListener(V4_VIEWPORT_OVERLAY_CHANGED, onPref);
-  }, []);
+  }, [refreshObs]);
+
+  // 偏好已开但 obs 钩子仍是 false：挂载后再拉一次（Gateway 晚就绪 / 首屏 fetch 失败）
+  useEffect(() => {
+    if (prefOn && !obsEnabled) void refreshObs();
+  }, [prefOn, obsEnabled, refreshObs]);
 
   // 退役「本机运行监控」：浮层在时清掉旧 HUD，避免调试模式叠两块。
   useEffect(() => {
@@ -2728,7 +2736,56 @@ export function V4ViewportDebugOverlay() {
     [snapshot, flashCopyHint],
   );
 
-  if (!active || typeof document === "undefined") return null;
+  if (!prefOn || typeof document === "undefined") return null;
+
+  // 偏好开了但调试模式未生效：仍画出浮层壳，避免「开关亮着却什么都没有」
+  if (!obsEnabled) {
+    const stub = (
+      <div
+        data-v4-viewport-debug-overlay="true"
+        data-v4-viewport-debug-waiting-obs="true"
+        style={{
+          ...shellStyle,
+          left: pos.left,
+          top: pos.top,
+          right: "auto",
+          bottom: "auto",
+          width: Math.min(size.width, 360),
+          height: "auto",
+          padding: "10px 12px",
+          gap: 8,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <strong style={{ fontSize: 12, color: "#f8fafc" }}>视口调试</strong>
+          <span style={{ color: "#fbbf24", fontWeight: 700 }}>等待调试模式</span>
+          <button
+            type="button"
+            style={{ ...btnStyle, marginLeft: "auto" }}
+            onClick={() => setV4ViewportOverlayEnabled(false)}
+            title="关闭浮层"
+          >
+            ×
+          </button>
+        </div>
+        <div style={{ fontSize: 11, color: "#cbd5e1", lineHeight: 1.45 }}>
+          顶栏开关已开，但观测/调试模式尚未生效。请在「?」菜单确认「调试模式」已开；若已开仍如此，点下方重试同步。
+        </div>
+        <button
+          type="button"
+          style={{ ...btnStyle, alignSelf: "flex-start" }}
+          onClick={() => {
+            void refreshObs();
+          }}
+        >
+          重试同步
+        </button>
+      </div>
+    );
+    return createPortal(stub, document.body);
+  }
+
+  if (!active) return null;
 
   const panel = (
     <div

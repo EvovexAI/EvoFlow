@@ -605,6 +605,10 @@ def assets_tool(
                 "kind": kind,
                 "tag": data.get("tag"),
                 "updated": bool(data.get("updated")),
+                # 【self-evolution-bot · 2026-12-08】`updated:false` 是裸布尔，读起来像
+                # 「什么也没发生」。它真正含义只是「这次没有覆盖已有同名笔记」= 新建。
+                # 补一个自解释字段，让调用方不必猜：created / overwritten。
+                "write_mode": "overwritten" if data.get("updated") else "created",
                 "hint": hint,
             }
             # 【fullstack-dev · 2026-11-14 · 第7轮】修：正文超 4000 字时 ad_hoc_note 会砍尾

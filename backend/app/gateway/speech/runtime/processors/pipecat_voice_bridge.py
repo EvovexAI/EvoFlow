@@ -667,6 +667,7 @@ class PipecatVoiceBridge(FrameProcessor):
         # 播报预算：本轮已播正文字数 / 是否已截断改播收尾提示
         self._turn_spoken_chars = 0
         self._turn_trimmed = False
+        self._soft_tail_logged = False
 
     # ── public API used by SpeechSession ───────────────────────────────
 
@@ -702,6 +703,7 @@ class PipecatVoiceBridge(FrameProcessor):
         self._turn_spoken_texts = []
         self._turn_spoken_chars = 0
         self._turn_trimmed = False
+        self._soft_tail_logged = False
         self._cancel_end_fallback()
         self._turn += 1
         # 上轮 End 与分句竞态时，残句会留在 aggregator，混进下一轮（日志：turn2 先合成「更细的…」）
@@ -764,11 +766,12 @@ class PipecatVoiceBridge(FrameProcessor):
             self._stream_buf = ""
             self._stream_merge = ""
             return
-        if spoken >= _VOICE_SPEAK_MAX_CHARS and remaining > 0:
+        if spoken >= _VOICE_SPEAK_MAX_CHARS and remaining > 0 and not self._soft_tail_logged:
+            self._soft_tail_logged = True
             voice_log(
                 "播报",
                 f"预算超限但尾段短 turn={self._turn} 已播={spoken}字 "
-                f"后续≈{remaining}字≤{_VOICE_SPEAK_SOFT_TAIL} → 继续念完"
+                f"后续≈{remaining}字≤{_VOICE_SPEAK_SOFT_TAIL} → 攒整段再送合成"
                 f"{'（End冲尾）' if force else ''}"
                 f"{' ·越过硬顶' if spoken >= _VOICE_SPEAK_HARD_MAX else ''}",
             )
@@ -796,12 +799,17 @@ class PipecatVoiceBridge(FrameProcessor):
                     cut = len(buf)
             if cut < 0 and force and _has_readable(buf):
                 cut = len(buf)
-            # 已超软预算且尾段短：不必等强句号，尽快把剩余送出去（避免干等 End）
+            # 软收尾禁止「每 delta 整段切走」：日志曾切出「想派」「给谁的」碎片 → DashScope TTS 429
+            # 只在 End/force，或已攒够一段可读字时才整包切
             if (
                 cut < 0
                 and spoken >= _VOICE_SPEAK_MAX_CHARS
                 and remaining <= _VOICE_SPEAK_SOFT_TAIL
                 and _has_readable(buf)
+                and (
+                    force
+                    or _readable_len(f"{self._stream_merge or ''}{buf}") >= 40
+                )
             ):
                 cut = len(buf)
         if cut <= 0:
@@ -815,9 +823,10 @@ class PipecatVoiceBridge(FrameProcessor):
         # 合并：软切/硬切只攒字；中途送合成必须强句号且够长，否则等 End 整段一次。
         pending = f"{self._stream_merge}{body}" if self._stream_merge else body
         readable = _readable_len(pending)
-        # 软超预算收尾：允许低于 MIN_EMIT 也送，避免尾巴卡在 merge 里再触发收尾提示
+        # 软超预算收尾：仍要求攒够一段或 End，避免 2 字一片打爆限流
         soft_finish = spoken >= _VOICE_SPEAK_MAX_CHARS and remaining <= _VOICE_SPEAK_SOFT_TAIL
-        should_emit = force or soft_finish or (
+        soft_ready = soft_finish and readable >= 40
+        should_emit = force or soft_ready or (
             strong_cut and readable >= _STREAM_MIN_EMIT_CHARS
         )
         if not should_emit:

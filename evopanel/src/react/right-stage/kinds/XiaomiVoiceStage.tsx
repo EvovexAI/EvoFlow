@@ -789,7 +789,8 @@ export function XiaomiVoiceStage() {
   }, [visible, hasInteracted, state, sessionActive, transcript])
 
   const stColor = STATE_COLOR[state]
-  const stateWord = state === 'listen' && !hasInteracted ? '待命' : STATE_LABEL[state]
+  // 勿写「待命」：与员工/看板待命撞名；语音全屏打开就是在听
+  const stateWord = STATE_LABEL[state]
   const showRecent = hasInteracted
   /** 右侧关着 = 语音域已铺满整窗。 */
   const voiceExpanded = !rightStageOpen
