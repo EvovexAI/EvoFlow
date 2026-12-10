@@ -3081,9 +3081,8 @@
 
 .wf-drawer-cap-tabs .react-chat-agent-cap-overview-item.is-active {
   color: var(--text-primary);
-  background: color-mix(
-    in srgb,
-    var(--accent, #635bff) 12%,
+  background: var(
+    --shell-active-bg,
     var(--surface-raised-bg, var(--bg-card, #fff))
   );
   box-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary) 6%, transparent);
@@ -6824,9 +6823,8 @@ html[data-translucent-ui='1'] .wf-studio-float-bubble {
 
 .wf-studio-float .wf-drawer-cap-tabs .react-chat-agent-cap-overview-item.is-active {
   color: var(--text-primary);
-  background: color-mix(
-    in srgb,
-    var(--accent, #635bff) 12%,
+  background: var(
+    --shell-active-bg,
     var(--wf-studio-control-bg, var(--bg-card, #fff))
   );
   box-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary) 6%, transparent);

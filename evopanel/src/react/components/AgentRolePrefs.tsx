@@ -39,6 +39,8 @@ export type AgentRolePrefsProps = {
   onMemoryEnabledChange?: (on: boolean) => void
   /** 岗位保存后回调（刷新 employeeRoleDetail） */
   onRolePrefsSaved?: () => void
+  /** 外部强制重拉系统提示词 / SOUL（状态面板「刷新 BOT 信息」） */
+  reloadToken?: number
 }
 
 /** 开关展示用生效态：显式关→关；显式开→开；跟随则看模型能力 */
@@ -119,6 +121,7 @@ export function AgentRolePrefs({
   onApplySessionMemory,
   onMemoryEnabledChange,
   onRolePrefsSaved,
+  reloadToken = 0,
 }: AgentRolePrefsProps) {
   const code = String(agentCode || roleCode || '').trim()
   const dutyCode = String(roleCode || agentCode || '').trim()
@@ -170,7 +173,7 @@ export function AgentRolePrefs({
   useEffect(() => {
     setDraft({ systemPrompt: '', soul: '', loaded: false, dirty: false })
     void loadPrompt()
-  }, [code, isEmployee, loadPrompt])
+  }, [code, isEmployee, loadPrompt, reloadToken])
 
   // 面板常驻时 DB 可能已被后端回填清空；未改脏时回前台再拉一次
   useEffect(() => {

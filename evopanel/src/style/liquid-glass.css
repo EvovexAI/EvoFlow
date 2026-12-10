@@ -122,7 +122,7 @@ html[data-translucent-ui='1'] .shell-aside-host {
   --shell-text-body: var(--text-primary);
   --shell-text-muted: var(--text-primary);
   --shell-text-weak: var(--text-primary);
-  --shell-brand-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --shell-brand-soft: color-mix(in srgb, var(--text-primary) 10%, transparent);
 }
 
 html[data-translucent-ui='1'] .react-chat-history-item-time,
@@ -184,7 +184,7 @@ html[data-translucent-ui='1'] .react-chat-session-aside.shell-aside-host {
   --shell-bg: transparent;
   --shell-bg-elevated: color-mix(in srgb, var(--bg-card) 58%, transparent);
   --shell-hover: color-mix(in srgb, var(--accent) 10%, transparent);
-  --shell-brand-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --shell-brand-soft: color-mix(in srgb, var(--text-primary) 10%, transparent);
   --shell-border: color-mix(in srgb, var(--ef-glass-border) 42%, transparent);
 }
 

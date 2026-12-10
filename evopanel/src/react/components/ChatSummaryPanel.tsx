@@ -24,6 +24,7 @@ import {
   Ellipsis,
   Minimize2,
   Pencil,
+  RefreshCw,
   TriangleAlert,
   type LucideIcon,
 } from 'lucide-react'
@@ -119,6 +120,10 @@ type Props = {
   /** 资产沉淀：记录过程 / 沉淀经验 / 反思 */
   onAssetQuickAction?: (kind: 'episode' | 'craft' | 'journal') => void
   assetQuickBusy?: boolean
+  /** ⋯ 菜单：重新拉取智能体/BOT 岗位、能力、提示词 */
+  onRefreshEntityInfo?: () => void | Promise<void>
+  /** 传给 AgentRolePrefs，强制重拉 SOUL / 系统提示词 */
+  roleReloadToken?: number
 
   /** 更多区：产物 / 平台 / 调试 */
   artifacts?: ChatArtifact[]
@@ -489,6 +494,8 @@ function ChatSummaryPanelInner({
   onMemoryEnabledChange,
   onAssetQuickAction,
   assetQuickBusy = false,
+  onRefreshEntityInfo,
+  roleReloadToken = 0,
   artifacts = [],
   recentArtifacts = [],
   artifactFocusId = '',
@@ -507,6 +514,7 @@ function ChatSummaryPanelInner({
 }: Props) {
   const [policy, setPolicy] = useState<ChatSummaryExpandPolicy>('auto-expand')
   const [policyOpen, setPolicyOpen] = useState(false)
+  const [refreshBusy, setRefreshBusy] = useState(false)
   const [panelTab, setPanelTab] = useState<PanelTab>('agent')
   /** 进程行点开的子智能体实时流浮层（taskId） */
   const [agentDetailTaskId, setAgentDetailTaskId] = useState<string | null>(null)
@@ -861,15 +869,42 @@ function ChatSummaryPanelInner({
                 <button
                   type="button"
                   className="chat-summary-panel-icon-btn"
-                  aria-label="状态面板展开策略"
+                  aria-label="状态面板菜单"
                   aria-haspopup="menu"
                   aria-expanded={policyOpen}
+                  title="更多"
                   onClick={() => setPolicyOpen((v) => !v)}
                 >
                   <Ellipsis aria-hidden />
                 </button>
                 {policyOpen ? (
-                  <div className="chat-summary-policy-menu" role="menu" aria-label="展开策略">
+                  <div className="chat-summary-policy-menu" role="menu" aria-label="状态面板菜单">
+                    {onRefreshEntityInfo ? (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="chat-summary-policy-item"
+                          disabled={refreshBusy}
+                          onClick={() => {
+                            setPolicyOpen(false)
+                            setRefreshBusy(true)
+                            void Promise.resolve(onRefreshEntityInfo()).finally(() => {
+                              setRefreshBusy(false)
+                            })
+                          }}
+                        >
+                          <RefreshCw
+                            className={`chat-summary-policy-icon${refreshBusy ? ' is-spinning' : ''}`}
+                            aria-hidden
+                          />
+                          {isEmployeeSession || isDeptChatSession
+                            ? '刷新 BOT 信息'
+                            : '刷新智能体信息'}
+                        </button>
+                        <div className="chat-summary-policy-sep" role="separator" />
+                      </>
+                    ) : null}
                     {EXPAND_POLICY_OPTIONS.map((opt) => (
                       <button
                         key={opt.id}
@@ -994,6 +1029,7 @@ function ChatSummaryPanelInner({
                     onApplySessionThinking={onApplySessionThinking}
                     onApplySessionMemory={onApplySessionMemory}
                     onMemoryEnabledChange={onMemoryEnabledChange}
+                    reloadToken={roleReloadToken}
                   />
                   <AgentCapabilityTabs
                     skillNames={skillNames}

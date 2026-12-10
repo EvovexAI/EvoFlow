@@ -160,13 +160,13 @@ html[data-theme='dark'][data-translucent-ui='1'] .react-chat-aside-segment {
 html[data-theme='dark'] .react-chat-aside-segment-btn:hover,
 [data-theme='dark'] .react-chat-aside-segment-btn:hover {
   color: var(--text-primary) !important;
-  background: color-mix(in srgb, var(--accent) 10%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
 }
 
 html[data-theme='dark'] .react-chat-aside-segment-btn.is-active,
 [data-theme='dark'] .react-chat-aside-segment-btn.is-active {
-  color: var(--accent) !important;
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  color: var(--text-primary) !important;
+  background: var(--shell-bg-elevated, var(--surface-raised-bg, #0b101a)) !important;
   font-weight: 400 !important;
 }
 
@@ -192,16 +192,12 @@ html[data-theme='dark'][data-translucent-ui='1'] .shell-view-tabs {
 html[data-theme='dark'] .shell-view-tab.is-active,
 [data-theme='dark'] .shell-view-tab.is-active {
   color: var(--shell-text, var(--text-primary)) !important;
-  background: color-mix(
-    in srgb,
-    var(--accent) 18%,
-    var(--shell-bg-elevated, var(--surface-raised-bg, #0b101a))
-  ) !important;
+  background: var(--shell-bg-elevated, var(--surface-raised-bg, #0b101a)) !important;
 }
 
 html[data-theme='dark'][data-translucent-ui='1'] .shell-view-tab.is-active {
-  color: var(--accent) !important;
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  color: var(--text-primary) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
   box-shadow: none !important;
 }
 
@@ -1443,5 +1439,82 @@ html:not([data-translucent-ui='1']) body #app.evopanel-kv-detail-mode #content >
     border-radius: 0 !important;
     box-shadow: none !important;
   }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+ * 全局：分段 / Tab / Chip 选中面中性化
+ * 禁止 --accent 紫雾底；主按钮/链接仍用 --accent 实色。
+ * ═══════════════════════════════════════════════════════════════ */
+:is(
+  .shell-view-tab,
+  .react-chat-aside-segment-btn,
+  .chat-summary-more-tab,
+  .react-chat-agent-cap-tab,
+  .react-chat-agent-cap-overview-item,
+  .react-chat-aside-ws-menu-item,
+  .evo-home-todo-tab,
+  .tasks-filter-btn,
+  .tasks-ledger-btn,
+  .tasks-time-filter-btn,
+  .im-chip,
+  .cron-tab,
+  .pro-employee-tab,
+  .pro-worklog-viewtab,
+  .pro-growth-view-tab,
+  .pro-org-view-tab,
+  .sr-chip,
+  .sr-subtab,
+  .apps-filter-btn,
+  .role-filter-btn,
+  .td-section-tab,
+  .guide-tab,
+  .hire-chip,
+  .ac-tab-btn,
+  .settings-usage-period-btn,
+  .wf-howto-tab,
+  .ef-rm-tab,
+  .nav-item
+):is(.is-active, .is-on, .active),
+:is(
+  .shell-view-tab,
+  .react-chat-aside-segment-btn,
+  .chat-summary-more-tab,
+  .react-chat-agent-cap-tab,
+  .react-chat-agent-cap-overview-item,
+  .react-chat-aside-ws-menu-item,
+  .evo-home-todo-tab,
+  .tasks-filter-btn,
+  .tasks-ledger-btn,
+  .tasks-time-filter-btn,
+  .im-chip,
+  .cron-tab,
+  .pro-employee-tab,
+  .pro-worklog-viewtab,
+  .pro-growth-view-tab,
+  .pro-org-view-tab,
+  .sr-chip,
+  .sr-subtab,
+  .apps-filter-btn,
+  .role-filter-btn,
+  .td-section-tab,
+  .guide-tab,
+  .hire-chip,
+  .ac-tab-btn,
+  .settings-usage-period-btn,
+  .wf-howto-tab,
+  .ef-rm-tab,
+  .nav-item
+)[aria-selected='true'] {
+  color: var(--shell-active-fg, var(--text-primary)) !important;
+  background: var(
+    --shell-active-bg,
+    color-mix(in srgb, var(--text-primary) 8%, var(--bg-card, transparent))
+  ) !important;
+}
+
+/* 状态类文字 Tab（下划线指示）保留 accent 指示条，文字改中性 */
+:is(.tasks-status-tab, .tasks-source-tab).is-active {
+  color: var(--text-primary) !important;
+  background: transparent !important;
 }
 

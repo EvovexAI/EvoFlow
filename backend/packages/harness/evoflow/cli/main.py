@@ -50,10 +50,17 @@ _COMMAND_MODULES: dict[str, str] = {
 
 
 def _peek_command(argv: list[str]) -> str | None:
-    """预扫描首个子命令名（跳过 --config PATH 与其他选项），用于按需 import。"""
+    """预扫描首个子命令名（跳过 --config PATH 与其他选项），用于按需 import。
+
+    --version / -V 与 --help / -h 同样跳过：它们是全局参数，走全局分支，
+    不该被当成子命令去 import 对应模块（此前 `evoflow --version` 直接报
+    「the following arguments are required: command」）。
+    """
     i = 0
     while i < len(argv):
         token = argv[i]
+        if token in ("--version", "-V", "--help", "-h"):
+            return None  # 全局选项，由 build_parser 的全局参数处理
         if token == "--config":
             i += 2  # 跳过 PATH 值
             continue
@@ -62,6 +69,39 @@ def _peek_command(argv: list[str]) -> str | None:
             continue
         return token
     return None
+
+
+# 【self-evolution-bot · 2026-12-09 · 第149轮 · 模型:Xing4.1-Preview】改了什么 / 为什么：
+# `evoflow --version` 因 subparsers required=True 直接报「the following arguments are
+# required: command」。修法：全局注册 --version/-V（版本号读 importlib.metadata，
+# 失败回落 pyproject.toml），_peek_command 把 --version/-V/--help/-h 归为全局参数。
+def _read_version() -> str:
+    """读版本号：优先已安装包元数据，失败回落读 harness pyproject.toml 的 version 行。
+
+    不 import 任何重模块（metadata 查询只走 importlib.metadata，无 torch 冷启动）。
+    """
+    try:
+        from importlib.metadata import PackageNotFoundError, version
+
+        try:
+            return version("evoflow-harness")
+        except PackageNotFoundError:
+            pass
+    except Exception:
+        pass
+    for candidate in (
+        "packages/harness/pyproject.toml",
+        "pyproject.toml",
+    ):
+        try:
+            with open(candidate, encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.strip()
+                    if line.startswith("version"):
+                        return line.split("=", 1)[1].strip().strip('"').strip("'")
+        except OSError:
+            continue
+    return "unknown"
 
 
 def build_parser(commands: list[str] | None = None) -> argparse.ArgumentParser:
@@ -81,6 +121,13 @@ def build_parser(commands: list[str] | None = None) -> argparse.ArgumentParser:
         "--config",
         metavar="PATH",
         help="Path to config.yaml (sets EVOFLOW_CONFIG_PATH for this process)",
+    )
+    parser.add_argument(
+        "--version",
+        "-V",
+        action="version",
+        version=f"evoflow {_read_version()}",
+        help="Show version and exit",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     targets = commands if commands is not None else list(_COMMAND_MODULES)

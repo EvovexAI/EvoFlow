@@ -56,9 +56,11 @@ import {
 } from "@/v4/conversationTurnFoldHealth.js";
 import { logV4Life } from "../../react/lib/v4-lifecycle-log.js";
 import {
+  CONVERSATION_TURN_NAVIGATOR_MIN_WIDTH_PX,
   createConversationTurnNavigatorQueryRowIdsSelector,
   resolveConversationTurnNavigatorActiveQueryRowId,
   resolveConversationTurnNavigatorHydrationRetryDelayMs,
+  shouldHydrateConversationTurnNavigatorDirectory,
   type ConversationTurnNavigatorHydrationResult,
   type ConversationTurnNavigatorQueryPosition,
   type ConversationTurnNavigatorVirtualItem,
@@ -600,15 +602,24 @@ function ConversationTimelineImpl({
     key: string | null;
     retryTimer: number | null;
     status: "idle" | "in-flight" | "waiting" | "terminal";
-  }>({ attemptCount: 0, key: null, retryTimer: null, status: "idle" });
+    /** 最近一次终态；hydrated 后若又出现 hasOlder（尾窗回灌）要重开 TN07 */
+    lastResult: "hydrated" | "not-enough-queries" | "exhausted" | null;
+  }>({
+    attemptCount: 0,
+    key: null,
+    retryTimer: null,
+    status: "idle",
+    lastResult: null,
+  });
   const [turnNavigatorHydrationRetryRevision, setTurnNavigatorHydrationRetryRevision] = useState(0);
+  /** 对齐 ZCode：测量会话列宽（rail 资格）；投影补拉另用 ignoreMinWidth。 */
+  const [turnNavigatorContainerWide, setTurnNavigatorContainerWide] = useState(false);
   /**
-   * 数据补拉 vs rail 显隐拆开：
-   * - 补拉：有更早 rows 就 `loadAllOlder`（不看宽；否则永远尾窗，滚动条突然撑高）
-   * - rail：等目录补齐 + ≥2 query 才挂载（避免半截刻度）。**不再用 ≥864 JS 门闸**——
-   *   evopanel 未产出 `@min-[864px]/conversation` utility，真显隐由 styles-bridge
-   *   对可见 host 强制露出；JS 再卡 864 会在常见窄主栏（~475）永远不挂载，
-   *   表现为「有时有进度条、有时要上拉等一会儿才出 / 刻度不准」。
+   * 数据补拉 vs rail 显隐拆开（对齐 ZCode TN07）：
+   * - 补拉：`shouldHydrate…({ ignoreMinWidth: true })`——主栏常 <864 也要 loadAllOlder，
+   *   否则永远尾窗，上滚才撑高滚动条。
+   * - rail：等目录补齐 + ≥2 query；真显隐仍靠 styles-bridge / CSS，不靠 JS 卡 864。
+   * - 不跟直播 `hasRunningUnit` 互斥（ZCode 无此闸）；游标失效走 stale 重试。
    */
   const needsTurnNavigatorHydration =
     !hideTurnNavigator && Boolean(onLoadAllOlder) && canLoadOlder;
@@ -716,23 +727,55 @@ function ConversationTimelineImpl({
   useEffect(() => {
     // 切会话清 ready，避免上一会话 terminal key 在 canLoadOlder 抖动时误开半截目录。
     setTurnNavigatorReadyKey(null);
+    const attempt = turnNavigatorHydrationAttemptRef.current;
+    if (attempt.retryTimer !== null) window.clearTimeout(attempt.retryTimer);
+    Object.assign(attempt, {
+      attemptCount: 0,
+      key: null,
+      retryTimer: null,
+      status: "idle" as const,
+      lastResult: null,
+    });
   }, [sessionKey]);
 
+  // 对齐 ZCode：只读测量会话列宽（rail 资格）；不恢复 composer 几何。
+  useLayoutEffect(() => {
+    const element = timelineRootRef.current;
+    if (!element) return;
+    const commitWidth = (width: number) => {
+      setTurnNavigatorContainerWide(width >= CONVERSATION_TURN_NAVIGATOR_MIN_WIDTH_PX);
+    };
+    const readWidth = () => commitWidth(element.clientWidth);
+    readWidth();
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        const borderBox = entry?.borderBoxSize?.[0];
+        commitWidth(
+          borderBox?.inlineSize ?? entry?.contentRect.width ?? element.clientWidth,
+        );
+      });
+      observer.observe(element);
+      return () => observer.disconnect();
+    }
+    window.addEventListener("resize", readWidth);
+    return () => window.removeEventListener("resize", readWidth);
+  }, []);
+
   useEffect(() => {
-    // EvoFlow：补拉不看 864 宽（主栏常更窄）；ZCode 原 helper 用宽门闸避免手机远控白拉。
     if (
       hideTurnNavigator ||
-      !canLoadOlder ||
-      loadingOlder ||
-      !onLoadAllOlder
+      !shouldHydrateConversationTurnNavigatorDirectory({
+        canLoadOlder,
+        containerWidthPx: turnNavigatorContainerWide
+          ? CONVERSATION_TURN_NAVIGATOR_MIN_WIDTH_PX
+          : 0,
+        hasLoadHandler: Boolean(onLoadAllOlder),
+        loadingOlder,
+        // 投影窗补齐不看 864：窄主栏也要 TN07，否则永远尾窗、上滚滚动条突变。
+        ignoreMinWidth: true,
+      })
     ) {
-      return;
-    }
-    // 直播轮在跑时勿目录补拉：snapshot/resync 会抬 turnNavigatorDirectoryRevision，
-    // 与 loadAllOlder 抢同一 beforeRowId → 诊断里「查历史·上拉」同参连打，
-    // 窗在 2～3 轮尾窗与全量之间抖（现场 beforeRowId=50 ×6 / STREAM_AHEAD）。
-    // 收口后再补；placeholder 仍显示「目录补齐中」。
-    if (hasRunningUnit) {
       return;
     }
     // terminal key 必须与 store turnNavigatorDirectoryRevision 同步。
@@ -747,14 +790,19 @@ function ConversationTimelineImpl({
         key: hydrationKey,
         retryTimer: null,
         status: "idle" as const,
+        lastResult: null,
       });
     } else if (attempt.status === "terminal" && canLoadOlder) {
-      // 仅当本代目录尚未 ready 才重开。soft-cap / 尾窗 snapshot 也会让
-      // canLoadOlder=true，若这里无条件 idle，会与 store loadAllOlder 互殴
-      // （beforeRowId 同参连打 + 窗 全量↔尾窗 !JUMP）。
-      if (turnNavigatorReadyKey !== hydrationKey) {
+      // 本代尚未 ready → 重开；曾 hydrated 但窗又明显短于 total（尾窗回灌）→ 重开。
+      const tipRegressed =
+        attempt.lastResult === "hydrated" &&
+        typeof totalCount === "number" &&
+        totalCount > rows.length + 10;
+      if (turnNavigatorReadyKey !== hydrationKey || tipRegressed) {
+        if (tipRegressed) setTurnNavigatorReadyKey(null);
         attempt.status = "idle";
         attempt.attemptCount = 0;
+        attempt.lastResult = null;
       }
     }
     if (attempt.status !== "idle" || !onLoadAllOlder) return;
@@ -785,21 +833,35 @@ function ConversationTimelineImpl({
       if (attempt.key !== hydrationKey) return;
       if (result.status === "hydrated" || result.status === "not-enough-queries") {
         attempt.status = "terminal";
+        attempt.lastResult = result.status;
         setTurnNavigatorReadyKey(hydrationKey);
         if (directoryStickRequestedRef.current) {
           setDirectoryStickEpoch((epoch) => epoch + 1);
         }
         return;
       }
-      // stale/retryable：sticky 先画而 store 仍 error/无 snapshot（subscribe timeout）时
-      // 不可 idle 停死——否则 canLoadOlder=true 却永远停在尾窗（现场 120/1476）。
+      // stale/retryable：不可 idle 停死——否则 canLoadOlder=true 却永远停在尾窗。
       attempt.attemptCount += 1;
       const retryDelayMs = resolveConversationTurnNavigatorHydrationRetryDelayMs(
         attempt.attemptCount,
       );
       if (retryDelayMs === null) {
+        // 仍有更早行时不要标 ready（否则 TN07 永不再跑，上滚才 loadOlder 撑条）。
+        if (canLoadOlder) {
+          attempt.status = "waiting";
+          attempt.lastResult = "exhausted";
+          attempt.retryTimer = window.setTimeout(() => {
+            if (attempt.key !== hydrationKey) return;
+            attempt.retryTimer = null;
+            attempt.attemptCount = 0;
+            attempt.status = "idle";
+            attempt.lastResult = null;
+            setTurnNavigatorHydrationRetryRevision((revision) => revision + 1);
+          }, 15_000);
+          return;
+        }
         attempt.status = "terminal";
-        // 重试耗尽：仍展示当前窗，避免目录永远空白。
+        attempt.lastResult = "exhausted";
         setTurnNavigatorReadyKey(hydrationKey);
         if (directoryStickRequestedRef.current) {
           setDirectoryStickEpoch((epoch) => epoch + 1);
@@ -816,7 +878,6 @@ function ConversationTimelineImpl({
     });
   }, [
     canLoadOlder,
-    hasRunningUnit,
     hideTurnNavigator,
     loadingOlder,
     onLoadAllOlder,
@@ -825,6 +886,7 @@ function ConversationTimelineImpl({
     scrollMemoryKey,
     sessionKey,
     totalCount,
+    turnNavigatorContainerWide,
     turnNavigatorDirectoryRevision,
     turnNavigatorHydrationKey,
     turnNavigatorHydrationRetryRevision,

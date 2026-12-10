@@ -2051,11 +2051,13 @@ export class ConversationProjectionStore {
       this.turnNavigatorHydrationTerminal?.logEpoch === snapshot.logEpoch &&
       this.turnNavigatorHydrationTerminal.directoryRevision === directoryRevision
     ) {
-      // 终态仅在「已无更早行」时可信。keep-warm 失效 / 尾窗 snapshot 重灌后
-      // hasOlder 又变 true，却仍命中旧 hydrated → 永远停在 2–3 轮（现场 120/1476）。
-      if (!hasOlderRows(snapshot)) {
-        return this.turnNavigatorHydrationTerminal;
+      const terminal = this.turnNavigatorHydrationTerminal;
+      // 对齐 ZCode：not-enough-queries 故意不合并探测页，hasOlder 仍可能 true，勿重扫。
+      if (terminal.status === "not-enough-queries" || !hasOlderRows(snapshot)) {
+        return terminal;
       }
+      // hydrated 后 hasOlder 又变 true（keep-warm / 尾窗 snapshot 冲掉已前插行）→ 重探。
+      // 现场：旧逻辑无条件命中终态 → 永远 2–3 轮（120/1476）。
       this.turnNavigatorHydrationTerminal = null;
     }
     if (!hasOlderRows(snapshot)) return stale(snapshot.logEpoch);

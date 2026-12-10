@@ -44,13 +44,15 @@ const CUSTOM_ID = 'custom'
  *    文字主色不变 —— 语义色保留，避免 success 变红时以为出错）。
  *  - 边框 / 焦点 / glow：跟 accent 走。
  *  - 代码块 / 高亮 token：hl-func / hl-keyword 跟随品牌色，hl-string/number/comment 保留。
- *  - shell-brand 系：左侧栏 active 项 / 顶栏品牌色块。
+ *  - shell-brand：CTA / 指示条
+ *  - shell-active / brand-soft：仅非 default 色卡写入；default 保持 CSS 中性选中面
  */
 const ACCENT_VARS = [
   // accent 核心
   '--accent',
   '--accent-hover',
   '--accent-muted',
+  '--accent-soft',
   '--accent-secondary',
   // brand 系（修渐变硬编码)
   '--brand-primary',
@@ -74,7 +76,7 @@ const ACCENT_VARS = [
   // 高亮 token（仅与品牌相关的）
   '--hl-keyword',
   '--hl-func',
-  // 侧栏 / 顶栏品牌色
+  // 侧栏品牌 + 选中面（色卡开启时）
   '--shell-brand',
   '--shell-brand-hover',
   '--shell-brand-soft',
@@ -83,10 +85,6 @@ const ACCENT_VARS = [
   '--shell-active-fg',
   '--shell-aside-active-bg',
   '--shell-aside-active-fg',
-  // 全侧栏/顶栏背景与文字跟随色卡（VS Code 风格）
-  '--shell-bg',
-  '--shell-text',
-  '--chrome-bg',
   // logo hue
   '--logo-hue-rotate',
 ]
@@ -151,11 +149,10 @@ function clearAccentOverrides() {
 
 /**
  * 把色卡色值写到根节点的 CSS 变量上。
- * 设计：不揉进 --bg-* 系列，避免背景染色导致文本对比度崩坏。
- * 颜色派生规则：
- *  - hover：浅色叠加深、暗色叠加亮
- *  - muted：色 + 透明
- *  - shell-brand-soft：色 + 较高比例白/透明，给左栏 active 项底色
+ * 设计：
+ *  - default 色卡：不写选中底（CSS 保持中性灰抬起，避免默认紫雾）
+ *  - 其它色卡：按钮/链接/选中底/焦点一并跟随所选色
+ *  - 不写 --chrome-bg / --shell-bg，避免整栏染色
  */
 function applyAccentColor(hex) {
   const root = document.documentElement
@@ -164,16 +161,21 @@ function applyAccentColor(hex) {
     ? `color-mix(in srgb, ${hex} 70%, white)`
     : `color-mix(in srgb, ${hex} 82%, black)`
   const soft = dark
-    ? `color-mix(in srgb, ${hex} 22%, transparent)`
+    ? `color-mix(in srgb, ${hex} 20%, transparent)`
     : `color-mix(in srgb, ${hex} 14%, white)`
   const softer = dark
-    ? `color-mix(in srgb, ${hex} 14%, transparent)`
+    ? `color-mix(in srgb, ${hex} 12%, transparent)`
     : `color-mix(in srgb, ${hex} 8%, white)`
+  // 选中面：色卡淡底叠 elevated，文字保持主色可读
+  const activeBg = dark
+    ? `color-mix(in srgb, ${hex} 22%, var(--surface-raised-bg, var(--bg-card, #0b101a)))`
+    : `color-mix(in srgb, ${hex} 14%, var(--surface-raised-bg, var(--bg-card, #fff)))`
 
   // accent 核心
   root.style.setProperty('--accent', hex)
   root.style.setProperty('--accent-hover', hover)
   root.style.setProperty('--accent-muted', `color-mix(in srgb, ${hex} ${dark ? 18 : 12}%, transparent)`)
+  root.style.setProperty('--accent-soft', soft)
   root.style.setProperty('--accent-secondary', hex)
 
   // brand 系（覆盖 variables.css 里的硬编码）
@@ -201,22 +203,18 @@ function applyAccentColor(hex) {
   root.style.setProperty('--hl-keyword', hex)
   root.style.setProperty('--hl-func', hex)
 
-  // 侧栏 / 顶栏品牌色（关键修复点：让左侧 active 项底色跟随色卡）
+  // 品牌实色 + 选中淡底（跟随色卡；不染整栏 chrome）
   root.style.setProperty('--shell-brand', hex)
   root.style.setProperty('--shell-brand-hover', hover)
   root.style.setProperty('--shell-brand-soft', soft)
   root.style.setProperty('--shell-brand-softer', softer)
-  root.style.setProperty('--shell-active-bg', soft)
-  root.style.setProperty('--shell-active-fg', hex)
-  root.style.setProperty('--shell-aside-active-bg', soft)
-  root.style.setProperty('--shell-aside-active-fg', hex)
-
-  // 全侧栏/顶栏背景跟随色卡（VS Code 风格）
-  // 设 --chrome-bg 而非 --shell-bg，因为 .react-chat-session-aside 内部
-  // local --shell-bg: var(--chrome-bg) 会遮蔽继承，设 chrome-bg 覆盖其 fallback
-  root.style.setProperty('--chrome-bg', soft)
-  root.style.setProperty('--shell-bg', soft)
-  root.style.setProperty('--shell-text', dark ? 'rgba(255,255,255,0.92)' : '#1a1c24')
+  root.style.setProperty('--shell-active-bg', activeBg)
+  root.style.setProperty('--shell-active-fg', 'var(--text-primary)')
+  root.style.setProperty('--shell-aside-active-bg', activeBg)
+  root.style.setProperty('--shell-aside-active-fg', 'var(--text-primary)')
+  root.style.removeProperty('--chrome-bg')
+  root.style.removeProperty('--shell-bg')
+  root.style.removeProperty('--shell-text')
 
   applyLogoHueRotate(hex)
 

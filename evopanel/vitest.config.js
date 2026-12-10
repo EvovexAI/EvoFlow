@@ -67,6 +67,7 @@ export default defineConfig({
       'tests/assistant-display-noise.test.js',
       'tests/chat-normalize.test.js',
       'tests/evo-asset-citation.test.js',
+      'tests/asset-quick-entity.test.ts',
       'tests/chat-cua-display.test.js',
       'tests/node-repl-cua-display.test.js',
       'tests/clarify-preview-resolve.test.js',
@@ -385,6 +386,7 @@ export default defineConfig({
       // 超大会话渲染层尾窗软顶（防 loadAllOlder / 长流式撑爆 window）
       'tests/projection-window-cap.test.ts',
       'tests/tip-soft-cap-latch.test.ts',
+      'tests/conversation-turn-navigator-hydrate.test.ts',
       // overflow/recovery 尾窗快照不得冲掉已 loadOlder 的更早行
       'tests/v4-preserve-older-on-tail-snapshot.test.ts',
       'tests/v4-userinput-visible-in-tail.test.ts',

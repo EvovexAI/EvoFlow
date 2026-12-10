@@ -23,8 +23,9 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         help="Diagnose local environment (DB locks, stale processes, skills roots)",
         description=(
             "本机环境自检：SQLite 锁/-wal 残留、python 残留进程、技能根目录错位、"
-            "EVOFLOW_* 环境变量、gateway 运行时信息。用于排查 CLI 卡死、"
-            "技能装了不生效、venv python 启动慢等问题。"
+            "EVOFLOW_* 环境变量、库路径漂移（数据散落多份）、代码索引语义向量健康度、"
+            "gateway 运行时信息。用于排查 CLI 卡死、技能装了不生效、数据散落、"
+            "向量检索静默降级等问题。"
         ),
     )
     add_output_flags(parser)
@@ -238,6 +239,153 @@ def _check_skills() -> dict[str, Any]:
     return out
 
 
+def _check_db_paths() -> dict[str, Any]:
+    """扫描候选库路径，暴露「同一份数据散落在哪几个文件」（相对路径漂移问题）。
+
+    【self-evolution-bot · 2026-12-09 · 第149轮 · 模型:Xing4.1-Preview】
+    改了什么：doctor 新增 db_paths 检查——枚举 profile 库 / 共享根库两类 base 下的
+    app 与 observability 库，把「存在但不是当前解析目标（跨 base）」的列出来并判 not ok。
+    为什么：storage.sqlite_path 是相对路径，锚定 base_dir；历史上 cwd 不同时曾生成过
+    多份库（实测 profile 下曾躺 0 字节空壳、backend/ 下 1.6MB 陈旧库）。这类漂移
+    平时不可见，只有 doctor 这种巡检入口能一次看清。
+    """
+    try:
+        from evoflow.config.data_paths import (
+            app_db_path,
+            observability_db_path,
+            prefer_profile_base_dir,
+            resolve_data_base_dir,
+        )
+        from evoflow.persistence.db import resolve_evolflow_db_path
+
+        resolved = resolve_evolflow_db_path()
+        resolved_base = Path(resolved).resolve().parent.parent  # <base>/data/app
+        bases: list[Path] = []
+        try:
+            bases.append(Path(resolve_data_base_dir()))
+        except Exception:
+            pass
+        try:
+            shared = Path.home() / ".evoflow"
+            if shared.is_dir():
+                bases.append(Path(prefer_profile_base_dir(shared)))
+        except Exception:
+            pass
+        seen: set[Path] = set()
+        extras: list[dict[str, Any]] = []
+        for base in bases:
+            for kind, make in (("app", app_db_path), ("observability", observability_db_path)):
+                try:
+                    p = make(base).resolve()
+                except Exception:
+                    continue
+                if p in seen or not p.is_file():
+                    continue
+                seen.add(p)
+                # 只判「同类库散落在别的 base」或 legacy 扁平名——observability 与 app
+                # 本就是两张独立的表，跨类比较会把合法的分库误报成漂移。
+                if p.parent.parent == resolved_base:
+                    continue
+                try:
+                    size_mb = round(p.stat().st_size / (1024 * 1024), 1)
+                except OSError:
+                    size_mb = None
+                extras.append({"path": str(p), "kind": kind, "size_mb": size_mb})
+        detail: dict[str, Any] = {
+            "resolved": str(resolved),
+            "resolved_exists": resolved.is_file(),
+            "extra_dbs": extras,
+        }
+        return {
+            "name": "db_paths",
+            "ok": not extras,
+            "detail": detail,
+            "hint": (
+                "检测到当前解析目标之外的库文件：数据可能散落多份。"
+                "确认哪份是现役（面板 profile 目录下那份），其余可备份后删除；"
+                "或设 EVOFLOW_DB_PATH/EVOFLOW_HOME 固定锚点"
+            ) if extras else None,
+        }
+    except Exception as exc:
+        return {
+            "name": "db_paths",
+            "ok": True,
+            "detail": {"error": str(exc)},
+        }
+
+
+def _check_code_index_vectors() -> dict[str, Any]:
+    """验证代码索引库的 sqlite-vec 扩展与 code_vec 行数（语义检索健康度）。
+
+    【self-evolution-bot · 2026-12-09 · 第149轮 · 模型:Xing4.1-Preview】
+    改了什么：doctor 新增 code_index_vectors 检查——对当前工作区的索引库
+    （<root>/.evoflow/code_index/index.db）实测加载 sqlite-vec，报 vector_available
+    与 code_vec 行数；加载失败判 not ok 并给出 pip install sqlite-vec 的下一步。
+    为什么：store.py 只在进程内 WARNING 一次（重启后日志里找不到），静默降级
+    长期无人察觉；doctor 是巡检入口，把「语义向量到底在不在」变成可执行命令。
+    """
+    try:
+        from evoflow.code_index.store import _load_sqlite_vec_extension, index_db_path
+
+        # doctor 可能在子目录里跑：从 cwd 向上找最近一个已构建的索引库
+        # （索引库按 workspace root 存，<root>/.evoflow/code_index/index.db）。
+        root = Path.cwd().resolve()
+        db_path = index_db_path(str(root))
+        if not db_path.is_file():
+            probe = root
+            for _ in range(8):
+                if probe.parent == probe:
+                    break
+                probe = probe.parent
+                candidate = index_db_path(str(probe))
+                if candidate.is_file():
+                    db_path = candidate
+                    break
+        detail: dict[str, Any] = {"db_path": str(db_path), "db_exists": db_path.is_file()}
+        if not db_path.is_file():
+            return {
+                "name": "code_index_vectors",
+                "ok": True,
+                "detail": detail,
+                "hint": "代码索引库尚未构建（首次搜索会自动构建）",
+            }
+        conn = sqlite3.connect(str(db_path), timeout=3.0)
+        try:
+            _load_sqlite_vec_extension(conn)
+            detail["vector_available"] = True
+            try:
+                detail["code_vec_rows"] = conn.execute(
+                    "SELECT count(*) FROM code_vec"
+                ).fetchone()[0]
+            except sqlite3.OperationalError:
+                detail["code_vec_rows"] = 0
+                detail["vector_available"] = False
+        except Exception as exc:
+            detail["vector_available"] = False
+            detail["error"] = str(exc)
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        ok = bool(detail.get("vector_available"))
+        return {
+            "name": "code_index_vectors",
+            "ok": ok,
+            "detail": detail,
+            "hint": (
+                "sqlite-vec 扩展加载失败：语义向量检索已静默降级为关键词。"
+                "下一步：pip install sqlite-vec（或 backend/.venv 里补装）后重跑 doctor"
+            ) if not ok else None,
+        }
+    except Exception as exc:
+        return {
+            "name": "code_index_vectors",
+            "ok": True,
+            "detail": {"error": str(exc)},
+        }
+
+
 def _count_stale_python_processes() -> dict[str, Any] | None:
     """统计 python 进程数（残留堆积会让 venv python 启动极慢甚至挂起）。"""
     try:
@@ -297,8 +445,10 @@ def _run(args: argparse.Namespace) -> dict[str, Any]:
     checks: list[dict[str, Any]] = [
         _check_env(),
         _check_database(),
+        _check_db_paths(),
         _check_media_credentials(),
         _check_skills(),
+        _check_code_index_vectors(),
     ]
     proc_check = _count_stale_python_processes()
     if proc_check is not None:

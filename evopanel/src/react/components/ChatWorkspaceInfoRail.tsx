@@ -66,6 +66,11 @@ import {
 } from '../../lib/right-stage/platform-feedback.js'
 import { parseProactiveSessionKey } from '../lib/session-list/workspace-groups.js'
 import { resolveEmployeeDisplayName } from '../lib/employee-display.js'
+import {
+  assetsCenterHref,
+  effectiveAssetQuickEntity,
+  pickAssetQuickEntity,
+} from '../lib/asset-quick-entity.js'
 import { roleDescIsNameEcho } from '../../lib/proactive-role-card-meta.js'
 import {
   agentCodeLabelZh,
@@ -193,19 +198,7 @@ function EmptyHint({ children }: { children: ReactNode }) {
   return <div className="react-chat-info-rail-empty">{children}</div>
 }
 
-/** 打开资产中心时落到指定实体（员工会话必须带 entity，否则会落到「我」）。 */
-export function assetsCenterHref(opts?: {
-  entityType?: string | null
-  entityId?: string | null
-}): string {
-  const et = String(opts?.entityType || '').trim()
-  const eid = String(opts?.entityId || '').trim()
-  if (!et || !eid) return '#/assets'
-  const params = new URLSearchParams()
-  params.set('entityType', et)
-  params.set('entityId', eid)
-  return `#/assets?${params.toString()}`
-}
+export { assetsCenterHref }
 
 type AssetQuickCounts = {
   episode: number
@@ -213,13 +206,10 @@ type AssetQuickCounts = {
   journal: number
 }
 
-async function resolveAssetQuickEntity(opts: {
-  entityType?: string | null
-  entityId?: string | null
-}): Promise<{ entityType: string; entityId: string } | null> {
-  const et = String(opts.entityType || '').trim()
-  const eid = String(opts.entityId || '').trim()
-  if (et && eid) return { entityType: et, entityId: eid }
+async function resolveUserAssetEntity(): Promise<{
+  entityType: string
+  entityId: string
+} | null> {
   try {
     const { api } = await import('../../lib/tauri-api.js')
     const payload = (await api.assetsListEntities()) as {
@@ -269,29 +259,43 @@ export function AssetQuickActions({
     entityType: string
     entityId: string
   } | null>(() => {
-    const et = String(entityType || '').trim()
-    const eid = String(entityId || '').trim()
-    return et && eid ? { entityType: et, entityId: eid } : null
+    const picked = pickAssetQuickEntity({ entityType, entityId })
+    return picked && picked !== 'pending' ? picked : null
   })
   const [counts, setCounts] = useState<AssetQuickCounts | null>(null)
   const prevBusyRef = useRef(busy)
+  const refreshGenRef = useRef(0)
 
-  const href = assetsCenterHref({
-    entityType: resolvedEntity?.entityType || entityType,
-    entityId: resolvedEntity?.entityId || entityId,
+  const effective = effectiveAssetQuickEntity({
+    entityType,
+    entityId,
+    resolved: resolvedEntity,
   })
+  const employeePending =
+    pickAssetQuickEntity({ entityType, entityId }) === 'pending'
+  // pending 时不要给裸 `#/assets`（会落到「我」）；等 agent_code 齐了再出链
+  const href = employeePending ? null : assetsCenterHref(effective || undefined)
   const linkTitle =
-    (resolvedEntity?.entityType || entityType) === 'employee' &&
-    (resolvedEntity?.entityId || entityId)
-      ? `打开「${resolvedEntity?.entityId || entityId}」的资产中心`
-      : '打开资产中心'
+    employeePending
+      ? '员工身份加载中，稍后可打开其资产中心'
+      : effective?.entityType === 'employee' && effective.entityId
+        ? `打开「${effective.entityId}」的资产中心`
+        : '打开资产中心'
 
   const refreshCounts = useCallback(async () => {
-    const ent =
-      (String(entityType || '').trim() && String(entityId || '').trim()
-        ? { entityType: String(entityType).trim(), entityId: String(entityId).trim() }
-        : null) ||
-      (await resolveAssetQuickEntity({ entityType, entityId }))
+    const gen = ++refreshGenRef.current
+    const picked = pickAssetQuickEntity({ entityType, entityId })
+    if (picked === 'pending') {
+      // 员工码尚未到：清空串台数字，等下一轮；绝不回落「我」
+      setResolvedEntity(null)
+      setCounts(null)
+      return
+    }
+    let ent = picked
+    if (!ent) {
+      ent = await resolveUserAssetEntity()
+    }
+    if (gen !== refreshGenRef.current) return
     if (!ent) {
       setCounts(null)
       return
@@ -302,6 +306,7 @@ export function AssetQuickActions({
       countTreeFiles(ent.entityType, ent.entityId, 'craft'),
       countTreeFiles(ent.entityType, ent.entityId, 'memory/journal'),
     ])
+    if (gen !== refreshGenRef.current) return
     setCounts({ episode, craft, journal })
   }, [entityType, entityId])
 
@@ -376,9 +381,15 @@ export function AssetQuickActions({
           {countLabel(counts?.journal)}
         </button>
       </div>
-      <a className="react-chat-asset-quick-link" href={href} title={linkTitle}>
-        查看资产中心 →
-      </a>
+      {href ? (
+        <a className="react-chat-asset-quick-link" href={href} title={linkTitle}>
+          查看资产中心 →
+        </a>
+      ) : (
+        <span className="react-chat-asset-quick-link is-pending" title={linkTitle}>
+          查看资产中心 →
+        </span>
+      )}
     </section>
   )
 }
@@ -1723,6 +1734,7 @@ export function EmployeePane({
   onRolePrefsSaved,
   onMemoryEnabledChange,
   sessionKey = '',
+  roleReloadToken = 0,
 }: {
   employeeInfo?: EmployeeRailInfo | null
   sessionTitle: string
@@ -1750,6 +1762,8 @@ export function EmployeePane({
   onRolePrefsSaved?: () => void
   onMemoryEnabledChange?: (on: boolean) => void
   sessionKey?: string
+  /** 外部刷新时重拉 SOUL / 系统提示词 */
+  roleReloadToken?: number
 }) {
   const code = String(employeeInfo?.agentCode || agentCode || '').trim()
   // 详见 evopanel/src/react/lib/employee-display.ts —— 优先 role_name,降级 agent_name,
@@ -1882,6 +1896,7 @@ export function EmployeePane({
         modelSupportsThinking={modelSupportsThinking}
         onMemoryEnabledChange={onMemoryEnabledChange}
         onRolePrefsSaved={onRolePrefsSaved}
+        reloadToken={roleReloadToken}
       />
 
       <AgentCapabilityTabs
@@ -1899,7 +1914,8 @@ export function EmployeePane({
         <AssetQuickActions
           onAction={onAssetQuickAction}
           busy={assetQuickBusy}
-          entityType={code ? 'employee' : null}
+          // 固定 employee：码未到时 pending，禁止回落「我」串台
+          entityType="employee"
           entityId={code || null}
         />
       ) : null}

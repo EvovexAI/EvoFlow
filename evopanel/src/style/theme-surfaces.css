@@ -677,13 +677,13 @@ html[data-translucent-ui='1'] .evo-home-todo-tab:not(.is-active) {
 html[data-theme='dark'] .evo-home-todo-tab:hover,
 html[data-translucent-ui='1'] .evo-home-todo-tab:hover {
   color: var(--text-primary) !important;
-  background: color-mix(in srgb, var(--accent) 10%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
 }
 
 html[data-theme='dark'] .evo-home-todo-tab.is-active,
 html[data-translucent-ui='1'] .evo-home-todo-tab.is-active {
   color: var(--accent) !important;
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
   box-shadow: none !important;
 }
 
@@ -695,7 +695,7 @@ html[data-translucent-ui='1'] .evo-home-todo-tab__count {
 
 html[data-theme='dark'] .evo-home-todo-tab.is-active .evo-home-todo-tab__count,
 html[data-translucent-ui='1'] .evo-home-todo-tab.is-active .evo-home-todo-tab__count {
-  background: color-mix(in srgb, var(--accent) 18%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 14%, transparent) !important;
   color: var(--accent) !important;
 }
 
@@ -825,7 +825,7 @@ html[data-theme='dark'] .tasks-page .tasks-filter-btn.is-active,
 html[data-translucent-ui='1'] .tasks-page .tasks-filter-btn:hover,
 html[data-translucent-ui='1'] .tasks-page .tasks-filter-btn.is-active {
   color: var(--accent) !important;
-  background: color-mix(in srgb, var(--accent) 12%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent) !important;
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border-primary)) !important;
 }
 
@@ -992,7 +992,7 @@ html[data-theme='dark'] .tasks-page :is(
 
 html[data-theme='dark'] .tasks-page .tasks-ledger-summary,
 html[data-translucent-ui='1'] .tasks-page .tasks-ledger-summary {
-  background: color-mix(in srgb, var(--accent) 8%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
   border-color: var(--border-primary) !important;
 }
 
@@ -1066,7 +1066,7 @@ html[data-translucent-ui='1'] .tasks-page.is-ledger-items .im-chip {
 html[data-theme='dark'] .tasks-page.is-ledger-items .im-chip.is-active,
 html[data-translucent-ui='1'] .tasks-page.is-ledger-items .im-chip.is-active {
   color: var(--accent) !important;
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
   border-color: color-mix(in srgb, var(--accent) 30%, var(--border-primary)) !important;
 }
 
@@ -1184,13 +1184,13 @@ html[data-translucent-ui='1'] .task-detail-page .td-exec-timeline {
 html[data-theme='dark'] .task-detail-page .td-section-tab.is-active,
 html[data-translucent-ui='1'] .task-detail-page .td-section-tab.is-active {
   color: var(--accent) !important;
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
 }
 
 html[data-theme='dark'] .task-detail-page .td-section-tab:not(.is-active):hover,
 html[data-translucent-ui='1'] .task-detail-page .td-section-tab:not(.is-active):hover {
   color: var(--text-primary) !important;
-  background: color-mix(in srgb, var(--accent) 8%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
 }
 
 html[data-theme='dark'] .task-detail-page .form-input,
@@ -1310,7 +1310,7 @@ html[data-theme='dark'] .tasks-page .page-actions .btn-secondary:hover,
 html[data-translucent-ui='1'] .tasks-page .tl-ops .btn-secondary:hover,
 html[data-translucent-ui='1'] .tasks-page .page-actions .btn-secondary:hover {
   color: var(--text-primary) !important;
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border-primary)) !important;
 }
 
@@ -1461,7 +1461,7 @@ html[data-translucent-ui='1'] .role-page .re-search:focus,
 html[data-translucent-ui='1'] .expert-page .role-search-input:focus {
   background: var(--ef-field-surface-strong) !important;
   border-color: var(--accent) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-primary) 14%, transparent) !important;
 }
 
 html[data-theme='dark'] .role-page .role-search-input::placeholder,
@@ -1501,7 +1501,7 @@ html[data-translucent-ui='1'] .role-page .role-more-menu {
 
 html[data-translucent-ui='1'] .role-page .role-filter-btn:hover,
 html[data-translucent-ui='1'] .expert-page .role-filter-btn:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
   color: var(--text-primary) !important;
 }
 
@@ -1509,7 +1509,7 @@ html[data-theme='dark'] .role-page .role-filter-btn.is-active,
 html[data-translucent-ui='1'] .role-page .role-filter-btn.is-active,
 html[data-translucent-ui='1'] .expert-page .role-filter-btn.is-active {
   color: var(--accent) !important;
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border-primary)) !important;
 }
 
@@ -1531,13 +1531,13 @@ html[data-translucent-ui='1'] .proactive-page .pro-tab {
 html[data-theme='dark'] .proactive-page .pro-tab:hover,
 html[data-translucent-ui='1'] .proactive-page .pro-tab:hover {
   color: var(--text-primary) !important;
-  background: color-mix(in srgb, var(--accent) 8%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
 }
 
 html[data-theme='dark'] .proactive-page .pro-tab--active,
 html[data-translucent-ui='1'] .proactive-page .pro-tab--active {
   color: var(--accent) !important;
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
   box-shadow: none !important;
 }
 
@@ -1798,14 +1798,14 @@ html[data-translucent-ui='1'] :is(.hire-overlay, .role-editor-overlay) .re-nav-i
 
 html[data-theme='dark'] :is(.hire-overlay, .role-editor-overlay) .re-nav-item:hover,
 html[data-translucent-ui='1'] :is(.hire-overlay, .role-editor-overlay) .re-nav-item:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
   color: var(--text-primary) !important;
 }
 
 html[data-theme='dark'] :is(.hire-overlay, .role-editor-overlay) .re-nav-item--active,
 html[data-translucent-ui='1'] :is(.hire-overlay, .role-editor-overlay) .re-nav-item--active {
   color: var(--accent) !important;
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
   border-color: color-mix(in srgb, var(--accent) 28%, transparent) !important;
   font-weight: 600;
 }
@@ -1835,13 +1835,13 @@ html[data-translucent-ui='1'] .expert-page .expert-seg-item {
 html[data-theme='dark'] .expert-page .expert-seg-item:hover,
 html[data-translucent-ui='1'] .expert-page .expert-seg-item:hover {
   color: var(--text-primary) !important;
-  background: color-mix(in srgb, var(--accent) 8%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
 }
 
 html[data-theme='dark'] .expert-page .expert-seg-item.active,
 html[data-translucent-ui='1'] .expert-page .expert-seg-item.active {
   color: var(--accent) !important;
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
   box-shadow: none !important;
 }
 
@@ -1862,12 +1862,12 @@ html[data-translucent-ui='1'] .expert-page .tab-toolbar-row .tab {
 html[data-theme='dark'] .expert-page .tab-toolbar-row .tab:hover,
 html[data-translucent-ui='1'] .expert-page .tab-toolbar-row .tab:hover {
   color: var(--text-primary) !important;
-  background: color-mix(in srgb, var(--accent) 8%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
 }
 
 html[data-theme='dark'] .expert-page .tab-toolbar-row .tab.active,
 html[data-translucent-ui='1'] .expert-page .tab-toolbar-row .tab.active {
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
   color: var(--accent) !important;
   box-shadow: none !important;
 }
@@ -1891,7 +1891,7 @@ html[data-translucent-ui='1'] .role-page .role-btn--hired {
 
 html[data-theme='dark'] .role-page .role-btn:not(.role-btn--primary):not(.role-btn--hire):hover,
 html[data-translucent-ui='1'] .role-page .role-btn:not(.role-btn--primary):not(.role-btn--hire):hover {
-  background: color-mix(in srgb, var(--accent) 10%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
   border-color: color-mix(in srgb, var(--accent) 32%, var(--border-primary)) !important;
   color: var(--text-primary) !important;
 }
@@ -1927,7 +1927,7 @@ html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .role-page .role-more
 /* 卡片底部主操作（打开 / 部署 / 雇佣）— 去实色渐变 */
 html[data-translucent-ui='1'] .role-page .role-card-foot .role-btn--primary,
 html[data-translucent-ui='1'] .role-page .role-card-foot .role-btn--hire {
-  background: color-mix(in srgb, var(--accent) 18%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 14%, transparent) !important;
   border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent) !important;
   color: var(--text-primary) !important;
   box-shadow: none !important;
@@ -1951,7 +1951,7 @@ html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .role-page .role-card
 
 html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .role-page .role-card-foot .role-btn--primary:hover,
 html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .role-page .role-card-foot .role-btn--hire:hover {
-  background: color-mix(in srgb, var(--accent) 12%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent) !important;
   color: var(--accent) !important;
 }
 
@@ -1988,7 +1988,7 @@ html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .role-page :is(
 
 html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .expert-page .role-search-input:focus,
 html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .role-page .role-search-input:focus {
-  background: color-mix(in srgb, var(--accent) 8%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
   border-color: var(--accent) !important;
 }
 
@@ -2067,7 +2067,7 @@ html[data-translucent-ui='1'] .proactive-page .pro-page-nav :is(
   .btn-ghost,
   .pro-dispatch-btn
 ):hover {
-  background: color-mix(in srgb, var(--accent) 10%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
   color: var(--text-primary) !important;
   transform: none !important;
 }
@@ -2172,11 +2172,11 @@ html[data-translucent-ui='1'] .proactive-page .pro-employee-tab {
 }
 
 html[data-translucent-ui='1'] .proactive-page .pro-employee-tab:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
 }
 
 html[data-translucent-ui='1'] .proactive-page .pro-employee-tab.is-active {
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
   color: var(--accent) !important;
   box-shadow: none !important;
 }
@@ -2215,7 +2215,7 @@ html[data-translucent-ui='1'] .proactive-page .pro-config-fold__body {
 }
 
 html[data-translucent-ui='1'] :is(.hire-overlay, .role-editor-overlay) .hire-chip.is-on {
-  background: color-mix(in srgb, var(--accent) 12%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent) !important;
   border-color: color-mix(in srgb, var(--accent) 38%, var(--border-primary)) !important;
   color: var(--accent) !important;
 }
@@ -2277,7 +2277,7 @@ html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .proactive-page :is(
 }
 
 html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .proactive-page .pro-employee-tab.is-active {
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
 }
 
 html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .proactive-page .pro-role-more-menu,
@@ -2433,7 +2433,7 @@ html[data-translucent-ui='1'] .proactive-page .pro-worklog-daychip {
 
 html[data-theme='dark'] .proactive-page .pro-worklog-daychip:hover,
 html[data-translucent-ui='1'] .proactive-page .pro-worklog-daychip:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
   border-color: transparent !important;
   color: var(--text-primary) !important;
 }
@@ -2461,7 +2461,7 @@ html[data-theme='dark'] .proactive-page .pro-worklog-viewtab:hover,
 html[data-translucent-ui='1'] .proactive-page .pro-worklog-viewtab:hover,
 html[data-theme='dark'] .proactive-page .pro-growth-view-tab:hover,
 html[data-translucent-ui='1'] .proactive-page .pro-growth-view-tab:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
   color: var(--text-primary) !important;
 }
 
@@ -2469,7 +2469,7 @@ html[data-theme='dark'] .proactive-page .pro-worklog-viewtab.is-active,
 html[data-translucent-ui='1'] .proactive-page .pro-worklog-viewtab.is-active,
 html[data-theme='dark'] .proactive-page .pro-growth-view-tab.is-active,
 html[data-translucent-ui='1'] .proactive-page .pro-growth-view-tab.is-active {
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
   color: var(--accent) !important;
   box-shadow: none !important;
 }
@@ -2593,7 +2593,7 @@ html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .proactive-page :is(
 
 html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .proactive-page .pro-worklog-viewtab.is-active,
 html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .proactive-page .pro-growth-view-tab.is-active {
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
 }
 
 html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .proactive-page .pro-worklog-daychip.is-active {
@@ -2710,7 +2710,7 @@ html[data-translucent-ui='1'] .knowledge-owned-page {
   --kb-elevated: color-mix(in srgb, var(--bg-secondary) 48%, transparent) !important;
   --kb-side: color-mix(in srgb, var(--bg-secondary) 48%, transparent) !important;
   --kb-nav-bg: color-mix(in srgb, var(--bg-tertiary) 42%, transparent) !important;
-  --kb-nav-active: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  --kb-nav-active: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
   --kb-input-bg: transparent !important;
   --kb-drawer: color-mix(in srgb, var(--bg-secondary) 68%, transparent) !important;
   --ko-surface: transparent !important;
@@ -2780,7 +2780,7 @@ html[data-translucent-ui='1'] .knowledge-owned-page :is(
   .ko-rail-related button:hover,
   .ko-activity-list__btn:hover
 ) {
-  background: color-mix(in srgb, var(--accent) 12%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent) !important;
 }
 
 html[data-translucent-ui='1'] .knowledge-owned-page .ko-data-list__main:hover {
@@ -2788,11 +2788,11 @@ html[data-translucent-ui='1'] .knowledge-owned-page .ko-data-list__main:hover {
 }
 
 html[data-translucent-ui='1'] .knowledge-owned-page .ko-stat-card__icon {
-  background: color-mix(in srgb, var(--accent) 10%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
 }
 
 html[data-translucent-ui='1'] .knowledge-owned-page .ko-gauge__track {
-  stroke: color-mix(in srgb, var(--accent) 18%, transparent) !important;
+  stroke: color-mix(in srgb, var(--text-primary) 14%, transparent) !important;
 }
 
 /* Vault / Obsidian 列表：统计条、筛选、卡片 */
@@ -2874,12 +2874,12 @@ html[data-translucent-ui='1'] .kb-source-tabs__item {
 
 html[data-theme='dark'] .kb-source-tabs__item:hover,
 html[data-translucent-ui='1'] .kb-source-tabs__item:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
 }
 
 html[data-theme='dark'] .kb-source-tabs__item.is-active,
 html[data-translucent-ui='1'] .kb-source-tabs__item.is-active {
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
   color: var(--accent) !important;
   box-shadow: none !important;
 }
@@ -2896,7 +2896,7 @@ html[data-translucent-ui='1'] .kv-page :is(
 }
 
 html[data-translucent-ui='1'] .kv-page .kv-button.is-primary {
-  background: color-mix(in srgb, var(--accent) 18%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 14%, transparent) !important;
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border-primary)) !important;
   color: var(--accent) !important;
   box-shadow: none !important;
@@ -2914,7 +2914,7 @@ html[data-translucent-ui='1'] .knowledge-owned-page :is(
 }
 
 html[data-translucent-ui='1'] .knowledge-owned-page .ko-btn.primary {
-  background: color-mix(in srgb, var(--accent) 18%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 14%, transparent) !important;
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border-primary)) !important;
   color: var(--accent) !important;
   box-shadow: none !important;
@@ -2934,7 +2934,7 @@ html[data-translucent-ui='1'] .knowledge-owned-page :is(
   .ko-catalog__tabs button.is-active,
   .ko-top-nav button.is-active
 ) {
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
   color: var(--accent) !important;
 }
 
@@ -3004,7 +3004,7 @@ html[data-translucent-ui='1'] .cron-page :is(
 
 html[data-theme='dark'] .cron-page .cron-btn.primary,
 html[data-translucent-ui='1'] .cron-page .cron-btn.primary {
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
   border-color: color-mix(in srgb, var(--accent) 40%, var(--border-primary)) !important;
   color: var(--accent) !important;
 }
@@ -3030,14 +3030,14 @@ html[data-theme='dark'] .cron-page .sched-once-quick-btn.on,
 html[data-translucent-ui='1'] .cron-page .sched-once-quick-btn.on,
 html[data-theme='dark'] .cron-page .day-chip.on,
 html[data-translucent-ui='1'] .cron-page .day-chip.on {
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
   color: var(--accent) !important;
   border-color: color-mix(in srgb, var(--accent) 38%, var(--border-primary)) !important;
 }
 
 html[data-theme='dark'] .cron-page .cron-more-item:hover,
 html[data-translucent-ui='1'] .cron-page .cron-more-item:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
 }
 
 html[data-theme='dark'] .cron-page .sched-clock-area,
@@ -3176,7 +3176,7 @@ html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .knowledge-owned-page
   .ko-rail-related button:hover,
   .ko-activity-list__btn:hover
 ) {
-  background: color-mix(in srgb, var(--accent) 10%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
 }
 
 html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] #content :is(
@@ -3244,7 +3244,7 @@ html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .cron-page .cron-btn.
 html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .cron-page .cron-exec-kind__btn.is-active,
 html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .cron-page .min-quick-btn.on,
 html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] .cron-page .day-chip.on {
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
 }
 
 html[data-translucent-ui='1'][data-liquid-glass-webgl='1'] :is(
@@ -3316,7 +3316,7 @@ html[data-theme='dark'] .extensions-page .ext-search-input:focus,
 html[data-translucent-ui='1'] .extensions-page .ext-search-input:focus {
   background: transparent !important;
   border-color: var(--accent) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
 }
 
 html[data-theme='dark'] .extensions-page .ext-search-input::placeholder,
@@ -3346,7 +3346,7 @@ html[data-theme='dark'] .extensions-page .uiext-app-more:hover,
 html[data-theme='dark'] .extensions-page .uiext-app-more.is-open,
 html[data-translucent-ui='1'] .extensions-page .uiext-app-more:hover,
 html[data-translucent-ui='1'] .extensions-page .uiext-app-more.is-open {
-  background: color-mix(in srgb, var(--accent) 10%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
   color: var(--text-primary) !important;
 }
 
@@ -3384,7 +3384,7 @@ html[data-theme='dark'] .apps-page .app-card-menu {
 
 html[data-theme='dark'] .extensions-page .uiext-app-menu-item:hover,
 html[data-translucent-ui='1'] .extensions-page .uiext-app-menu-item:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
 }
 
 html[data-translucent-ui='1'] .extensions-page .page-actions :is(
@@ -3405,7 +3405,7 @@ html[data-translucent-ui='1'] .extensions-page .ext-page-actions :is(
 
 html[data-translucent-ui='1'] .extensions-page .page-actions .btn-primary,
 html[data-translucent-ui='1'] .extensions-page .ext-page-actions .btn-primary {
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
   border-color: color-mix(in srgb, var(--accent) 40%, var(--border-primary)) !important;
   color: var(--accent) !important;
   box-shadow: none !important;

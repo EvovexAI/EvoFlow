@@ -73,30 +73,43 @@ interface ResolveConversationTurnNavigatorVisualFocusItemIndexOptions {
 export const CONVERSATION_TURN_NAVIGATOR_MIN_WIDTH_PX = 864;
 
 export type ConversationTurnNavigatorHydrationResult =
-  | { status: "hydrated"; logEpoch: string }
-  | { status: "not-enough-queries"; logEpoch: string }
-  | { status: "retryable-failure"; logEpoch: string }
-  | { status: "stale"; logEpoch: string };
+  | { status: "hydrated"; logEpoch: string; directoryRevision?: number }
+  | { status: "not-enough-queries"; logEpoch: string; directoryRevision?: number }
+  | { status: "retryable-failure"; logEpoch: string; directoryRevision?: number }
+  | { status: "stale"; logEpoch: string; directoryRevision?: number };
 
 export function shouldHydrateConversationTurnNavigatorDirectory(params: {
   canLoadOlder: boolean;
   containerWidthPx: number;
   hasLoadHandler: boolean;
   loadingOlder: boolean;
+  /**
+   * EvoFlow：主栏常 <864，rail 仍靠 CSS 藏；但投影窗必须补齐，否则永远尾窗、
+   * 上滚才撑高滚动条。忽略宽度门闸只影响「是否 loadAllOlder」，不影响 rail 显隐。
+   */
+  ignoreMinWidth?: boolean;
 }): boolean {
   return (
     params.canLoadOlder &&
     !params.loadingOlder &&
     params.hasLoadHandler &&
-    params.containerWidthPx >= CONVERSATION_TURN_NAVIGATOR_MIN_WIDTH_PX
+    (params.ignoreMinWidth === true ||
+      params.containerWidthPx >= CONVERSATION_TURN_NAVIGATOR_MIN_WIDTH_PX)
   );
 }
 
+/**
+ * TN07 有界重试。ZCode 上游 2 次（250/1000）；EvoFlow 尾窗易被 online snapshot
+ * 打断成 stale，多给几档长退避，避免「重试耗尽 + ready」后永久停在 20/226。
+ */
 export function resolveConversationTurnNavigatorHydrationRetryDelayMs(
   failedAttemptCount: number,
 ): number | null {
   if (failedAttemptCount === 1) return 250;
   if (failedAttemptCount === 2) return 1_000;
+  if (failedAttemptCount === 3) return 2_000;
+  if (failedAttemptCount === 4) return 5_000;
+  if (failedAttemptCount <= 8) return 8_000;
   return null;
 }
 

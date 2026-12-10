@@ -86,8 +86,8 @@ html[data-scifi-ui='1'] {
   --shell-hover: rgba(255, 255, 255, 0.04) !important;
   --shell-active-bg: rgba(255, 255, 255, 0.08) !important;
   --shell-active-fg: #fff !important;
-  --shell-brand-soft: color-mix(in srgb, var(--accent) 18%, transparent) !important;
-  --shell-brand-softer: color-mix(in srgb, var(--accent) 9%, transparent) !important;
+  --shell-brand-soft: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
+  --shell-brand-softer: color-mix(in srgb, var(--text-primary) 7%, transparent) !important;
   --shell-font-size: 13px;
   --shell-font-size-sm: 12px;
   --shell-item-fw: 400;
@@ -730,9 +730,9 @@ html[data-scifi-ui='1'] .react-chat-aside-history-icon-btn.is-active {
 /* 工作空间 / 文件夹名 —— 对齐侧栏导航字体体系（漏网之鱼） */
 html[data-scifi-ui='1'] .react-chat-aside-ws-trigger {
   height: var(--shell-item-h, 30px) !important;
-  border: 1px solid color-mix(in srgb, var(--accent) 16%, rgba(255, 255, 255, 0.08)) !important;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 14%, rgba(255, 255, 255, 0.08)) !important;
   border-radius: 8px !important;
-  background: color-mix(in srgb, var(--accent) 6%, rgba(255, 255, 255, 0.02)) !important;
+  background: color-mix(in srgb, var(--text-primary) 5%, rgba(255, 255, 255, 0.02)) !important;
   color: var(--shell-text-body) !important;
   font-family: inherit !important;
   font-size: var(--shell-font-size, 13px) !important;
@@ -756,8 +756,8 @@ html[data-scifi-ui='1'] .react-chat-aside-ws-trigger-ic {
 html[data-scifi-ui='1'] .react-chat-aside-ws-trigger:hover,
 html[data-scifi-ui='1'] .react-chat-aside-ws-trigger.is-open,
 html[data-scifi-ui='1'] .react-chat-aside-ws-trigger.has-filter {
-  background: color-mix(in srgb, var(--accent) 12%, transparent) !important;
-  border-color: color-mix(in srgb, var(--accent) 32%, transparent) !important;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent) !important;
+  border-color: color-mix(in srgb, var(--text-primary) 22%, transparent) !important;
   color: var(--text-primary) !important;
 }
 
@@ -770,9 +770,9 @@ html[data-scifi-ui='1'] .react-chat-aside-ws-menu-item {
 
 /* 菜单项激活 */
 html[data-scifi-ui='1'] .react-chat-aside-ws-menu-item.is-active {
-  background: color-mix(in srgb, var(--accent) 22%, transparent) !important;
-  color: var(--accent) !important;
-  box-shadow: inset 2px 0 0 var(--accent) !important;
+  background: var(--shell-active-bg, color-mix(in srgb, var(--text-primary) 12%, transparent)) !important;
+  color: var(--shell-active-fg, var(--text-primary)) !important;
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--shell-brand, var(--text-primary)) 55%, transparent) !important;
 }
 
 /* 会话区文件夹组头 —— 走 shell 字号，不再靠 Tailwind 临时色 */
@@ -1984,30 +1984,23 @@ html[data-scifi-ui='1'] .react-chat-agent-cap-overview-item:hover {
 }
 
 html[data-scifi-ui='1'] .react-chat-agent-cap-overview-item.is-active {
-  background: linear-gradient(145deg,
-    color-mix(in srgb, var(--accent) 35%, transparent),
-    color-mix(in srgb, var(--accent) 18%, transparent)) !important;
-  border-color: color-mix(in srgb, var(--accent) 70%, transparent) !important;
-  color: #fff !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.40),
-    0 0 36px 4px color-mix(in srgb, var(--accent) 40%, transparent),
-    0 0 80px 16px color-mix(in srgb, var(--accent) 18%, transparent),
-    0 0 160px 40px color-mix(in srgb, var(--accent) 7%, transparent) !important;
+  background: var(--shell-active-bg, color-mix(in srgb, var(--text-primary) 14%, transparent)) !important;
+  border-color: color-mix(in srgb, var(--shell-brand, var(--text-primary)) 35%, transparent) !important;
+  color: var(--shell-active-fg, var(--text-primary)) !important;
+  box-shadow: none !important;
 }
 
 html[data-scifi-ui='1'] .react-chat-agent-cap-overview-value {
   font-size: 18px !important;
   font-weight: 700 !important;
-  color: var(--accent) !important;
+  color: var(--text-primary) !important;
   letter-spacing: -0.5px !important;
-  text-shadow: 0 0 12px color-mix(in srgb, var(--accent) 50%, transparent);
+  text-shadow: none !important;
 }
 
 html[data-scifi-ui='1'] .react-chat-agent-cap-overview-item.is-active .react-chat-agent-cap-overview-value {
-  color: #fff !important;
-  text-shadow: 0 0 16px color-mix(in srgb, var(--accent) 80%, transparent);
+  color: var(--text-primary) !important;
+  text-shadow: none !important;
 }
 
 html[data-scifi-ui='1'] .react-chat-agent-cap-overview-label {
@@ -2018,7 +2011,7 @@ html[data-scifi-ui='1'] .react-chat-agent-cap-overview-label {
 }
 
 html[data-scifi-ui='1'] .react-chat-agent-cap-overview-item.is-active .react-chat-agent-cap-overview-label {
-  color: color-mix(in srgb, var(--accent) 60%, white) !important;
+  color: var(--text-secondary) !important;
 }
 
 /* 详情 tab 列表(Skills/Tools/Knowledge/MCP 切到具体页) */
@@ -2035,19 +2028,16 @@ html[data-scifi-ui='1'] .react-chat-agent-cap-tab {
 
 html[data-scifi-ui='1'] .react-chat-agent-cap-tab:hover {
   color: var(--text-primary) !important;
-  background: color-mix(in srgb, var(--accent) 8%, transparent) !important;
-  box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 18%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
+  box-shadow: none;
 }
 
 html[data-scifi-ui='1'] .react-chat-agent-cap-tab.is-active {
-  color: var(--accent) !important;
-  background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
-  border-color: color-mix(in srgb, var(--accent) 60%, transparent) !important;
-  box-shadow:
-    inset 0 0 16px color-mix(in srgb, var(--accent) 16%, transparent),
-    0 0 20px color-mix(in srgb, var(--accent) 30%, transparent),
-    0 0 48px 8px color-mix(in srgb, var(--accent) 14%, transparent) !important;
-  text-shadow: 0 0 12px color-mix(in srgb, var(--accent) 60%, transparent);
+  color: var(--shell-active-fg, var(--text-primary)) !important;
+  background: var(--shell-active-bg, color-mix(in srgb, var(--text-primary) 12%, transparent)) !important;
+  border-color: color-mix(in srgb, var(--shell-brand, var(--text-primary)) 35%, transparent) !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
 }
 
 /* 列表项(Skill/Tool/Knowledge/MCP 行) */
@@ -2306,26 +2296,26 @@ html[data-scifi-ui='1'] .react-chat-agent-cap-overview {
   border-bottom: 1px solid color-mix(in srgb, var(--accent) 18%, transparent) !important;
 }
 html[data-scifi-ui='1'] .react-chat-agent-cap-overview-value {
-  color: var(--accent) !important;
-  text-shadow: 0 0 12px color-mix(in srgb, var(--accent) 50%, transparent) !important;
+  color: var(--text-primary) !important;
+  text-shadow: none !important;
 }
 html[data-scifi-ui='1'] .react-chat-agent-cap-overview-label {
-  color: color-mix(in srgb, var(--accent) 50%, rgba(255, 255, 255, 0.45)) !important;
+  color: var(--text-secondary) !important;
 }
 html[data-scifi-ui='1'] .react-chat-agent-cap-overview-item.is-active {
-  background: color-mix(in srgb, var(--accent) 15%, transparent) !important;
-  border-bottom: 2px solid var(--accent) !important;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent) !important;
+  border-bottom: 2px solid color-mix(in srgb, var(--text-primary) 40%, transparent) !important;
 }
 
 /* Tab 详情区 */
 html[data-scifi-ui='1'] .react-chat-agent-cap-tab {
-  color: color-mix(in srgb, var(--accent) 50%, rgba(255, 255, 255, 0.5)) !important;
+  color: var(--text-secondary) !important;
 }
 html[data-scifi-ui='1'] .react-chat-agent-cap-tab:hover {
-  color: color-mix(in srgb, var(--accent) 80%, rgba(255, 255, 255, 0.75)) !important;
+  color: var(--text-primary) !important;
 }
 html[data-scifi-ui='1'] .react-chat-agent-cap-tab.is-active {
-  color: var(--accent) !important;
+  color: var(--text-primary) !important;
 }
 
 /* 工具条 */

@@ -60,6 +60,9 @@ export function renderChatSummaryPanel(
     sessions,
     setChatPanelDisplayMode,
     setRoleUiNonce,
+    roleUiNonce,
+    refreshAgentsList,
+    loadProactiveRoles,
     sharedCollabSubtasks,
     sidebarActiveView,
     threadPanelState,
@@ -73,6 +76,25 @@ export function renderChatSummaryPanel(
       : isDeptChatSessionKey(sessionKey)
   const refreshRolePrefs = () => {
     if (typeof setRoleUiNonce === 'function') setRoleUiNonce((n) => n + 1)
+  }
+  const handleRefreshEntityInfo = async () => {
+    try {
+      const jobs: Array<Promise<unknown>> = []
+      if (typeof refreshAgentsList === 'function') jobs.push(Promise.resolve(refreshAgentsList()))
+      if (typeof loadProactiveRoles === 'function') jobs.push(Promise.resolve(loadProactiveRoles()))
+      await Promise.all(jobs)
+      // refreshAgentsList 内也会 bump；再 bump 一次确保岗位详情 / SOUL 一定重拉
+      if (typeof setRoleUiNonce === 'function') setRoleUiNonce((n: number) => n + 1)
+      const { toast } = await import('../../../components/toast.js')
+      toast(
+        isProactiveEmployeeSession || deptChat ? '已刷新 BOT 信息' : '已刷新智能体信息',
+        'success',
+      )
+    } catch (e) {
+      const { toast } = await import('../../../components/toast.js')
+      const { toUserFacingError } = await import('../../../lib/user-facing-error.js')
+      toast(toUserFacingError((e as Error)?.message || e), 'error')
+    }
   }
   return (
     <ChatSummaryPanel
@@ -128,6 +150,8 @@ export function renderChatSummaryPanel(
       onMemoryEnabledChange={setMemoryEnabled}
       onAssetQuickAction={deptChat ? undefined : handleAssetQuickAction}
       assetQuickBusy={assetQuickBusy}
+      onRefreshEntityInfo={handleRefreshEntityInfo}
+      roleReloadToken={Number(roleUiNonce || 0)}
       artifacts={sessionArtifacts}
       recentArtifacts={turnArtifacts}
       artifactFocusId={artifactFocusId}
@@ -173,6 +197,7 @@ export function renderChatSummaryPanel(
             onRolePrefsSaved={refreshRolePrefs}
             onMemoryEnabledChange={setMemoryEnabled}
             sessionKey={sessionKey}
+            roleReloadToken={Number(roleUiNonce || 0)}
           />
         ) : null
       }

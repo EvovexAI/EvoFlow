@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.76] - 2026-12-10
+
+相对 **1.3.75**：主题可读性；聊天摘要/信息轨；V4 轮次导航；CLI doctor。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.76.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **主题可读性**：对比与表面色更稳
+- **V4 轮次导航**：投影与水合衔接更准
+
+### Changed
+
+- **摘要栏 / 信息轨 / accent**：摘要面板与主题样式
+- **CLI doctor / 资产快捷实体**：诊断与实体解析
+
 ## [1.3.75] - 2026-12-09
 
 相对 **1.3.74**：OpenTrace；V4 滚动锚点/视口诊断；用户文档校对。

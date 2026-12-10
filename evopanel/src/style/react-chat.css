@@ -102,12 +102,10 @@
 }
 
 .react-chat-session-aside {
-  /* Enterprise shell: calm neutrals; brand only for CTA / active indicator */
+  /* Enterprise shell: calm neutrals; brand only for CTA / active indicator.
+   * 勿在此锁定 --shell-active-* / brand-soft：默认走 :root 中性，色卡由 accent-theme 写到 :root 后才能透进来。 */
   --shell-brand: var(--accent, #635bff);
   --shell-brand-hover: var(--accent-hover, #534bef);
-  /* brand-soft: 直接用实色浅紫底,在白底侧栏上更清晰 */
-  --shell-brand-soft: #ece9ff;
-  --shell-brand-softer: #f5f3ff;
   --shell-bg: var(--chrome-bg, #f6f7f9);
   --shell-bg-elevated: var(--surface-raised-bg, var(--bg-card, #fff));
   /* 轨道跟侧栏 tint（色卡 chrome-bg），别用脱节的中性灰 sunken */
@@ -407,8 +405,6 @@ html.dark .react-chat-session-aside {
   --shell-text-body: var(--text-secondary, #a8b0bf);
   --shell-text-muted: var(--text-tertiary, #7d8aa0);
   --shell-text-weak: var(--text-tertiary, #7d8aa0);
-  --shell-brand-soft: color-mix(in srgb, var(--accent, #635bff) 22%, transparent);
-  --shell-brand-softer: color-mix(in srgb, var(--accent, #635bff) 14%, transparent);
   --shell-hover: color-mix(in srgb, var(--text-primary, #e8eef8) 8%, transparent);
   --shell-border: var(--border-primary, #1b2432);
   --shell-bg-elevated: var(--surface-raised-bg, var(--bg-card, #0b101a));
@@ -783,7 +779,10 @@ html[data-theme='dark'] .react-chat-aside-brand-logo {
 /* 激活态：ZCode 用 bg-selected 底色 + 保持 400，不靠加粗区分。
    EvoFlow 原来 active 提到 500 并加左侧 3px 竖条，和底色并存时显得又重又挤。 */
 .react-chat-aside-nav-item.active {
-  background: var(--shell-active-bg, color-mix(in srgb, var(--accent, #635bff) 10%, transparent));
+  background: var(
+    --shell-active-bg,
+    color-mix(in srgb, var(--text-primary) 8%, transparent)
+  );
   color: var(--text-primary, #1a1c24);
   font-weight: 400;
   border-color: transparent;
@@ -1040,24 +1039,17 @@ html[data-theme='dark'] .react-chat-aside-brand-logo {
   background: var(--shell-hover, color-mix(in srgb, var(--shell-text, var(--text-primary)) 6%, transparent));
 }
 
+/* 选中态：中性抬起 pill（分段控件），勿掺 --accent 紫底 */
 .shell-view-tab.is-active {
   color: var(--shell-text, var(--text-primary));
-  background: color-mix(
-    in srgb,
-    var(--accent, var(--shell-brand, #635bff)) 12%,
-    var(--shell-bg-elevated, var(--surface-raised-bg, #fff))
-  );
+  background: var(--shell-bg-elevated, var(--surface-raised-bg, #fff));
   box-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary, #000) 8%, transparent);
 }
 
 html[data-theme='dark'] .shell-view-tab.is-active,
 html.dark .shell-view-tab.is-active {
   color: var(--shell-text, var(--text-primary));
-  background: color-mix(
-    in srgb,
-    var(--accent, var(--shell-brand, #635bff)) 18%,
-    var(--shell-bg-elevated, var(--surface-raised-bg, #0b101a))
-  );
+  background: var(--shell-bg-elevated, var(--surface-raised-bg, #0b101a));
   box-shadow: 0 1px 2px color-mix(in srgb, #000 35%, transparent);
 }
 
@@ -3013,12 +3005,12 @@ html[data-translucent-ui='1'] .shell-view-tab:not(.is-active) {
 
 html[data-translucent-ui='1'] .shell-view-tab:hover {
   color: var(--text-primary);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
 }
 
 html[data-translucent-ui='1'] .shell-view-tab.is-active {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent);
   box-shadow: none;
   font-weight: 500;
 }
@@ -3228,14 +3220,14 @@ html.dark .react-chat-aside-history-head {
 
 .react-chat-aside-segment-btn.is-active {
   color: var(--shell-text, #171a2b);
-  background: color-mix(in srgb, var(--accent) 12%, var(--shell-bg, #f8f9fc));
-  box-shadow: none;
+  background: var(--shell-bg-elevated, var(--surface-raised-bg, #fff));
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary, #000) 8%, transparent);
 }
 
 html[data-theme='dark'] .react-chat-aside-segment-btn.is-active,
 html.dark .react-chat-aside-segment-btn.is-active {
-  background: color-mix(in srgb, var(--accent) 18%, var(--shell-bg, #0a0e15));
-  box-shadow: none;
+  background: var(--shell-bg-elevated, var(--surface-raised-bg, #0b101a));
+  box-shadow: 0 1px 2px color-mix(in srgb, #000 35%, transparent);
 }
 
 .react-chat-aside-segment-btn:focus-visible {
@@ -3277,8 +3269,15 @@ html.dark .react-chat-aside-segment-btn.is-active {
 }
 
 .react-chat-aside-ws-trigger.has-filter {
-  border-color: color-mix(in srgb, var(--shell-brand) 28%, var(--shell-border, #e8eaf1));
-  background: color-mix(in srgb, var(--shell-brand) 8%, transparent);
+  border-color: color-mix(
+    in srgb,
+    var(--shell-brand, var(--text-primary)) 28%,
+    var(--shell-border, #e8eaf1)
+  );
+  background: var(
+    --shell-brand-soft,
+    color-mix(in srgb, var(--text-primary) 6%, transparent)
+  );
 }
 
 .react-chat-aside-ws-trigger-ic {
@@ -3350,8 +3349,8 @@ html.dark .react-chat-aside-ws-menu-search {
 }
 
 .react-chat-aside-ws-menu-search-input:focus {
-  border-color: color-mix(in srgb, var(--shell-brand) 45%, var(--shell-border, #e8eaf1));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--shell-brand) 18%, transparent);
+  border-color: color-mix(in srgb, var(--text-primary) 28%, var(--shell-border, #e8eaf1));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--text-primary) 10%, transparent);
 }
 
 .react-chat-aside-ws-menu-search-input::placeholder {
@@ -3396,8 +3395,11 @@ html.dark .react-chat-aside-ws-menu {
 }
 
 .react-chat-aside-ws-menu-item.is-active {
-  background: color-mix(in srgb, var(--shell-brand) 10%, transparent);
-  color: var(--shell-text, #171a2b);
+  background: var(
+    --shell-active-bg,
+    color-mix(in srgb, var(--text-primary) 8%, transparent)
+  );
+  color: var(--shell-active-fg, var(--shell-text, #171a2b));
 }
 
 .react-chat-aside-ws-menu-item-label {
@@ -3693,8 +3695,11 @@ html.dark .react-chat-aside-ws-menu {
 }
 
 .react-chat-session-workspace-focus:hover {
-  background: color-mix(in srgb, var(--shell-brand) 10%, transparent);
-  color: var(--shell-brand);
+  background: var(
+    --shell-brand-soft,
+    color-mix(in srgb, var(--text-primary) 8%, transparent)
+  );
+  color: var(--shell-brand, var(--text-primary));
 }
 
 .react-chat-session-workspace-star {
@@ -12328,9 +12333,8 @@ html.dark .react-chat-current-task-expand,
 }
 
 .react-chat-agent-cap-tab.is-active {
-  background: color-mix(
-    in srgb,
-    var(--accent, #635bff) 12%,
+  background: var(
+    --shell-active-bg,
     var(--surface-raised-bg, var(--bg-card, #fff))
   );
   color: var(--agent-ink, var(--text-primary, #111827));
@@ -12631,7 +12635,7 @@ html.dark .react-chat-current-task-expand,
 .react-chat-agent-cap-overview-item.is-inherit .react-chat-agent-cap-overview-value {
   font-size: var(--ef-text-sm);
   font-weight: 600;
-  color: var(--accent, #635bff);
+  color: var(--text-secondary, var(--text-primary));
 }
 
 .react-chat-agent-cap-more {
