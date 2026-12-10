@@ -1390,13 +1390,20 @@ class V4Mirror:
     def _clear_empty_run_notices(self, tid: str, st: _MirrorState) -> None:
         """真实正文/工具开始后，撤掉空跑占位，避免和真回复叠两条。
 
-        重启后过早 FINISHED 常先落 empty-run，续跑挂到新 turn——只清当前 turn
-        会让上一轮空跑提示永远挂着。凡 entityId 以 empty-run- 开头的占位一并清。
+        只撤两类：
+        1) **当前 turn**——本轮迟到 TEXT 替换占位（test_text_after_early_finished…）；
+        2) **已无可见用户气泡的孤儿 turn**——空流重试把 user 挂走后，旧头上的
+           empty-run 别永远挂着。
+
+        禁止撤「仍有 realUser、且不是当前 turn」的占位。否则用户再发下一条时，
+        上一轮会从「本轮未产出…」变成纯空壳 !EMPTY_ASSISTANT（视口 #15：
+        用户气泡还在、助手行被下一轮 TEXT_START 清光）。
         """
         self._cancel_pending_empty_run(st)
         sess = self._hub.get_session(tid)
         if sess is None or not sess.rows:
             return
+        current_turn = str(st.turn_id or "").strip()
         drop: list[tuple[int, str]] = []
         drop_mids: list[str] = []
         for rid, row in list(sess.rows.items()):
@@ -1405,7 +1412,12 @@ class V4Mirror:
             eid = str(row.get("entityId") or "")
             if not eid.startswith("empty-run-") or eid.startswith("empty-run-cleared-"):
                 continue
-            drop.append((int(rid), str(row.get("turnId") or "").strip()))
+            row_turn = str(row.get("turnId") or "").strip()
+            if row_turn and row_turn != current_turn:
+                # 上一轮仍挂着用户气泡：占位是那一轮的可见收尾，不能被新轮正文误清。
+                if self._turn_has_visible_user_input(tid, row_turn):
+                    continue
+            drop.append((int(rid), row_turn))
             # 【self-evolution-bot · 2026-11-22 · 第118轮 · 模型:deepseek-v4.1-flash-1017】
             # 占位现在会真的落库，撤占位必须同时删 DB 那条 —— 否则刷新后同一轮里
             # 既有真回复、又有「本轮未产出可见回复」。
@@ -1453,6 +1465,14 @@ class V4Mirror:
         for mid, rid in list(st.text_row_ids.items()):
             sess = self._hub.get_session(tid)
             existing = sess.rows.get(int(rid)) if sess is not None else None
+            cur_state = (
+                str(existing.get("state") or "").strip()
+                if isinstance(existing, dict)
+                else ""
+            )
+            # 已收口的正文不要降成 interrupted，更不要用空 acc 盖掉原文。
+            if cur_state and cur_state != "streaming":
+                continue
             # 保留 TEXT_MESSAGE_START 写入的 createdAt——勿盖成 turn_started，
             # 否则同轮多段正文共用一个时间戳，前端 created_at_regression。
             created_at = (
@@ -1460,11 +1480,16 @@ class V4Mirror:
                 if isinstance(existing, dict)
                 else 0
             ) or now_ms
+            existing_turn = (
+                str(existing.get("turnId") or "").strip()
+                if isinstance(existing, dict)
+                else ""
+            )
             self._hub.author_upsert_row(
                 tid,
                 {
                     "rowId": rid,
-                    "turnId": st.turn_id,
+                    "turnId": existing_turn or str(st.turn_id or "").strip(),
                     "kind": "assistantText",
                     "text": str(st.text_acc.get(mid) or ""),
                     "state": "interrupted",
@@ -1882,11 +1907,17 @@ class V4Mirror:
                 if isinstance(existing, dict)
                 else 0
             ) or now_ms
+            existing_turn = (
+                str(existing.get("turnId") or "").strip()
+                if isinstance(existing, dict)
+                else ""
+            )
             self._hub.author_upsert_row(
                 tid,
                 {
                     "rowId": rid,
-                    "turnId": st.turn_id,
+                    # 钉在 START 时的 turn：勿随 st.turn_id 漂移把正文挪到新轮。
+                    "turnId": existing_turn or str(st.turn_id or "").strip(),
                     "kind": "assistantText",
                     "text": str(st.text_acc.get(mid) or ""),
                     "state": state,
@@ -2841,11 +2872,20 @@ class V4Mirror:
                 if isinstance(existing, dict)
                 else 0
             ) or now_ms
+            # 钉死 START 写入的 turnId：若 END 前 st.turn_id 已切到新轮
+            # （漏 FINISHED / 续跑），用当前 st.turn_id 会把正文从用户轮挪走，
+            # 留下 !EMPTY_ASSISTANT 空壳（发下一条后更明显）。
+            existing_turn = (
+                str(existing.get("turnId") or "").strip()
+                if isinstance(existing, dict)
+                else ""
+            )
             self._hub.author_upsert_row(
                 tid,
                 {
                     "rowId": rid,
-                    "turnId": str(st.turn_id or st.last_turn_id or "").strip(),
+                    "turnId": existing_turn
+                    or str(st.turn_id or st.last_turn_id or "").strip(),
                     "kind": "assistantText",
                     "state": "complete",
                     "text": st.text_acc.get(mid, ""),

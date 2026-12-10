@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.77] - 2026-12-10
+
+相对 **1.3.76**：V4 多轮空跑占位误清与助手正文 turn 漂移。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.77.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **空跑占位**：新轮正文不误撤仍有用户气泡的上一轮占位
+- **助手正文 turn**：钉在 START 时的 turnId，避免跨轮空壳
+
 ## [1.3.76] - 2026-12-10
 
 相对 **1.3.75**：主题可读性；聊天摘要/信息轨；V4 轮次导航；CLI doctor。

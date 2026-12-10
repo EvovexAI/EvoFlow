@@ -437,6 +437,160 @@ def test_deferred_empty_run_cancelled_by_late_text(
     assert len(texts) == 1
 
 
+def test_next_turn_keeps_prior_assistant_text(mirror_session: str) -> None:
+    """上一轮已有真回复：再发下一条不得把旧助手行弄丢（用户体感「发消息后变空」）。"""
+    tid = mirror_session + "-keep-prior-asst"
+    if tid in getattr(HUB, "_sessions", {}):
+        del HUB._sessions[tid]  # noqa: SLF001
+    mirror = V4Mirror(HUB)
+
+    mirror.note_user_input(tid, "其余的可以改吗", message_id="u-prior-1")
+    mirror.feed_events(
+        tid,
+        [
+            {"type": "RUN_STARTED", "threadId": tid, "runId": "run-prior"},
+            {"type": "TEXT_MESSAGE_START", "messageId": "m-prior"},
+            {
+                "type": "TEXT_MESSAGE_CONTENT",
+                "messageId": "m-prior",
+                "delta": "可以，其余也改。",
+            },
+            {"type": "TEXT_MESSAGE_END", "messageId": "m-prior"},
+            {"type": "RUN_FINISHED", "threadId": tid, "runId": "run-prior"},
+        ],
+    )
+    prior_texts = [
+        r
+        for r in _rows(tid)
+        if r.get("kind") == "assistantText" and r.get("turnId") == "run-prior"
+    ]
+    assert len(prior_texts) == 1
+    assert prior_texts[0]["text"] == "可以，其余也改。"
+
+    mirror.note_user_input(tid, "怎么改成啥", message_id="u-next-1")
+    mirror.feed_events(
+        tid,
+        [
+            {"type": "RUN_STARTED", "threadId": tid, "runId": "run-next"},
+            {"type": "TEXT_MESSAGE_START", "messageId": "m-next"},
+            {"type": "TEXT_MESSAGE_CONTENT", "messageId": "m-next", "delta": "先看方案"},
+        ],
+    )
+
+    prior_after = [
+        r
+        for r in _rows(tid)
+        if r.get("kind") == "assistantText" and r.get("turnId") == "run-prior"
+    ]
+    assert len(prior_after) == 1, prior_after
+    assert prior_after[0]["text"] == "可以，其余也改。"
+    assert prior_after[0]["state"] == "complete"
+    users = {r["turnId"]: r["text"] for r in _rows(tid) if r.get("kind") == "userInput"}
+    assert users.get("run-prior") == "其余的可以改吗"
+    assert users.get("run-next") == "怎么改成啥"
+
+
+def test_next_turn_text_does_not_strip_prior_empty_run(mirror_session: str) -> None:
+    """上一轮空跑占位仍挂着用户气泡时：下一轮正文不得清掉它 → 禁止 !EMPTY_ASSISTANT。"""
+    tid = mirror_session + "-keep-prior-empty"
+    if tid in getattr(HUB, "_sessions", {}):
+        del HUB._sessions[tid]  # noqa: SLF001
+    mirror = V4Mirror(HUB)
+
+    mirror.note_user_input(tid, "太慢了", message_id="u-empty-prior")
+    mirror.feed_events(
+        tid,
+        [
+            {"type": "RUN_STARTED", "threadId": tid, "runId": "run-empty-prior"},
+            {"type": "RUN_FINISHED", "threadId": tid, "runId": "run-empty-prior"},
+        ],
+    )
+    prior_notice = [
+        r
+        for r in _rows(tid)
+        if r.get("kind") == "assistantText"
+        and str(r.get("entityId") or "").startswith("empty-run-")
+        and r.get("turnId") == "run-empty-prior"
+    ]
+    assert len(prior_notice) == 1
+
+    mirror.note_user_input(tid, "再试一次", message_id="u-empty-next")
+    mirror.feed_events(
+        tid,
+        [
+            {"type": "RUN_STARTED", "threadId": tid, "runId": "run-empty-next"},
+            {"type": "TEXT_MESSAGE_START", "messageId": "m-empty-next"},
+            {
+                "type": "TEXT_MESSAGE_CONTENT",
+                "messageId": "m-empty-next",
+                "delta": "这次有了",
+            },
+            {"type": "TEXT_MESSAGE_END", "messageId": "m-empty-next"},
+        ],
+    )
+
+    still = [
+        r
+        for r in _rows(tid)
+        if r.get("kind") == "assistantText"
+        and str(r.get("entityId") or "").startswith("empty-run-")
+        and not str(r.get("entityId") or "").startswith("empty-run-cleared-")
+        and r.get("turnId") == "run-empty-prior"
+    ]
+    assert len(still) == 1, still
+    assert "未产出可见回复" in str(still[0].get("text") or "")
+    # 用户气泡仍在旧轮 → 不能变成无助手行的 completed 空壳
+    assert any(
+        r.get("kind") == "userInput" and r.get("turnId") == "run-empty-prior"
+        for r in _rows(tid)
+    )
+
+
+def test_empty_retry_steal_still_clears_orphan_empty_run(mirror_session: str) -> None:
+    """空流重试把用户气泡挂走后：旧轮 orphan empty-run 仍应被新轮正文清掉。"""
+    tid = mirror_session + "-steal-clear-empty"
+    if tid in getattr(HUB, "_sessions", {}):
+        del HUB._sessions[tid]  # noqa: SLF001
+    mirror = V4Mirror(HUB)
+
+    mirror.note_user_input(tid, "你好", message_id="user-msg-steal")
+    mirror.feed_events(
+        tid,
+        [
+            {"type": "RUN_STARTED", "threadId": tid, "runId": "run-steal-1"},
+            {"type": "RUN_FINISHED", "threadId": tid, "runId": "run-steal-1"},
+        ],
+    )
+    assert any(
+        str(r.get("entityId") or "").startswith("empty-run-")
+        for r in _rows(tid)
+        if r.get("kind") == "assistantText"
+    )
+
+    # 同 message_id 再 note + 新 RUN：用户气泡挂到新轮，旧头降 goalContinuation
+    mirror.note_user_input(tid, "你好", message_id="user-msg-steal")
+    mirror.feed_events(
+        tid,
+        [
+            {"type": "RUN_STARTED", "threadId": tid, "runId": "run-steal-2"},
+            {"type": "TEXT_MESSAGE_START", "messageId": "m-steal-2"},
+            {"type": "TEXT_MESSAGE_CONTENT", "messageId": "m-steal-2", "delta": "在的"},
+            {"type": "TEXT_MESSAGE_END", "messageId": "m-steal-2"},
+        ],
+    )
+
+    orphan_notices = [
+        r
+        for r in _rows(tid)
+        if r.get("kind") == "assistantText"
+        and str(r.get("entityId") or "").startswith("empty-run-")
+        and not str(r.get("entityId") or "").startswith("empty-run-cleared-")
+        and r.get("turnId") == "run-steal-1"
+    ]
+    assert orphan_notices == [], orphan_notices
+    assert [r for r in _rows(tid) if r.get("kind") == "userInput"][0]["turnId"] == "run-steal-2"
+
+
 def test_second_run_gets_fresh_running_turn_header(mirror_session: str) -> None:
     tid = mirror_session
     mirror = V4Mirror(HUB)
