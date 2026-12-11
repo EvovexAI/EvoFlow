@@ -47,8 +47,8 @@
   min-width: 0;
   height: 100%;
   /* 防内容把 chain 顶出 viewport (100dvh 兜底)。
-     注意：48px 的 .react-chat-header 在 main-col 内部（无边框窗口标题栏嵌在聊天顶栏），
-     工作区链本身从视口顶部开始，这里不能再 -48，否则底部多出 48px 灰条。 */
+     注意：--shell-top-band（40px）的 .react-chat-header 在 main-col 内部（无边框窗口标题栏嵌在聊天顶栏），
+     工作区链本身从视口顶部开始，这里不能再减顶栏高，否则底部多出一条灰条。 */
   max-height: min(100dvh, 100%);
   overflow: hidden;
 }
@@ -7014,9 +7014,9 @@ html.dark .browser-panel-debug-pane {
   align-items: center;
   justify-content: space-between;
   padding: 0 12px;
-  height: 48px;
-  min-height: 48px;
-  max-height: 48px;
+  height: var(--shell-top-band, 40px);
+  min-height: var(--shell-top-band, 40px);
+  max-height: var(--shell-top-band, 40px);
   border-bottom: 1px solid var(--region-chrome-border, var(--border-primary, var(--color-border)));
   gap: 10px;
   flex-shrink: 0;
@@ -7027,7 +7027,7 @@ html.dark .browser-panel-debug-pane {
   color: var(--region-chrome-fg, var(--text-primary));
 }
 
-/* macOS 原生标题栏：顶栏加高、内容下移为交通灯让位（其它平台维持 48px） */
+/* macOS 原生标题栏：顶栏加高、内容下移为交通灯让位（其它平台维持 --shell-top-band） */
 html.evopanel-macos-titlebar .react-chat-header {
   padding: 26px 12px 0;
   height: 74px;
@@ -7612,9 +7612,9 @@ html.evopanel-macos-titlebar .react-chat-header {
 .react-chat-header--mobile {
   display: flex !important;
   grid-template-columns: none !important;
-  height: 48px;
-  min-height: 48px;
-  max-height: 48px;
+  height: var(--shell-top-band, 40px);
+  min-height: var(--shell-top-band, 40px);
+  max-height: var(--shell-top-band, 40px);
   padding: 0 8px 0 4px;
   gap: 4px;
 }
@@ -7785,9 +7785,9 @@ html.evopanel-macos-titlebar .react-chat-header {
   align-items: stretch;
   gap: 6px;
   justify-content: stretch;
-  height: 48px;
-  min-height: 48px;
-  max-height: 48px;
+  height: var(--shell-top-band, 40px);
+  min-height: var(--shell-top-band, 40px);
+  max-height: var(--shell-top-band, 40px);
   box-sizing: border-box;
   padding: 0 0 0 8px;
   /* 与 .react-chat-header 同走 chrome region，避免盖掉色卡 --chrome-bg */
@@ -28035,7 +28035,7 @@ html.evo-home-overview-cinema #tauri-main-chrome:not(.tauri-main-chrome--hidden)
 
 html.evo-home-overview-cinema.evo-cinema-peek .react-chat-header {
   max-height: 64px !important;
-  min-height: var(--shell-top-band, 48px) !important;
+  min-height: var(--shell-top-band, 40px) !important;
   height: auto !important;
   opacity: 1;
   overflow: visible !important;
@@ -28050,8 +28050,8 @@ html.evo-home-overview-cinema.evo-cinema-peek .react-chat-header {
 html.evo-home-overview-cinema.evo-cinema-peek
   #tauri-main-chrome:not(.tauri-main-chrome--hidden) {
   max-height: 74px !important;
-  min-height: var(--shell-top-band, 48px) !important;
-  height: var(--shell-top-band, 48px) !important;
+  min-height: var(--shell-top-band, 40px) !important;
+  height: var(--shell-top-band, 40px) !important;
   opacity: 1;
   overflow: visible !important;
   pointer-events: auto;
@@ -30588,8 +30588,8 @@ html.dark .kvft-row.is-focused {
   min-height: 0;
 }
 
-/* min-height 不能给 100%：main-body 在 48px header 之下，
-   100% = 父级全高，会把它顶出 main-col 48px，composer 底部被裁。
+/* min-height 不能给 100%：main-body 在顶栏之下，
+   100% = 父级全高，会把它顶出 main-col 顶栏高度，composer 底部被裁。
    flex:1 + max-height 兜底已足够撑满。 */
 .react-chat-main-body          { min-height: 0; }
 .react-chat-collab-exec-panel-body,
@@ -38404,9 +38404,9 @@ html.dark .meeting-view {
    ═══════════════════════════════════════════════════════════ */
 
 .react-chat-header {
-  height: 48px;
-  min-height: 48px;
-  max-height: 48px;
+  height: var(--shell-top-band, 40px);
+  min-height: var(--shell-top-band, 40px);
+  max-height: var(--shell-top-band, 40px);
   box-sizing: border-box;
   padding: 0 10px 0 8px;
   gap: 6px;
@@ -38415,7 +38415,7 @@ html.dark .meeting-view {
   background: var(--bg-primary, #f6f7fb);
 }
 
-/* macOS 原生标题栏：本文件后段第二次定义 .react-chat-header，需同步让位（其它平台维持 48px） */
+/* macOS 原生标题栏：本文件后段第二次定义 .react-chat-header，需同步让位（其它平台维持 --shell-top-band） */
 html.evopanel-macos-titlebar .react-chat-header {
   height: 74px;
   min-height: 74px;
@@ -38589,11 +38589,11 @@ html.dark .react-chat-main-col--home .react-chat-header-toolbar > .react-chat-to
   color: #fff;
 }
 
-/* Tauri：产品区沿用成组样式，去掉与窗口钮抢高的 100% 拉伸 */
+/* Tauri：产品区沿用成组样式，去掉与窗口钮抢高的 100% 拉伸；随 40px 顶栏略收 */
 .react-chat-header--tauri-chrome .react-chat-header-product-actions {
-  height: 36px;
+  height: 28px;
   align-self: center;
-  padding: 2px;
+  padding: 0;
 }
 
 .react-chat-header--tauri-chrome > .react-chat-header-right {

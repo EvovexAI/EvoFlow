@@ -402,7 +402,9 @@
 
   --sidebar-width:      232px;
   --sidebar-collapsed:    60px;
-  --header-height:       52px;
+  /* 合成顶栏（拖窗 + 会话标题 + 窗控）：40px 对齐常见桌面客户端，勿再抬到 48 */
+  --header-height:       40px;
+  --shell-top-band:      40px;
   --content-max-width: 1320px;
   --agent-panel-width:   340px;
 

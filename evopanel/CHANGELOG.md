@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.78] - 2026-12-11
+
+相对 **1.3.77**：小V 语音台 v17 神经粒子总控；主题与标题栏微调。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.78.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Changed
+
+- **小V 语音台**：右栏舞台与 nn-v17 总控页
+- **主题 / 标题栏**：聊天区与图片预览对比微调
+
 ## [1.3.77] - 2026-12-10
 
 相对 **1.3.76**：V4 多轮空跑占位误清与助手正文 turn 漂移。

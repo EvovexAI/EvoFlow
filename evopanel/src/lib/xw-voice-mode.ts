@@ -120,8 +120,8 @@ function apply(on: boolean) {
 
 export type EnterXwVoiceModeOpts = {
   /**
-   * 是否展开右侧 right-stage（默认 true）。
-   * 唤醒后以左侧语音域对话为主时传 false，避免右侧文字流面板干扰。
+   * 是否展开右侧 right-stage（默认 false = 全屏左栏）。
+   * 显式 true 才半屏；有对话后再开右栏由 XiaomiVoiceStage 触发。
    */
   expandRightStage?: boolean
 }
@@ -181,9 +181,10 @@ function afterXiaomiSessionAdopted(
   }
 }
 
-/** 进入语音全屏模式：左栏小V语音域；可选展开右栏（若停在小V标签则切到别的标签，避免右侧重复显示小V）。 */
+/** 进入语音全屏模式：默认左栏铺满（全屏）；显式 expandRightStage:true 才半屏开右栏。 */
 export function enterXwVoiceMode(opts: EnterXwVoiceModeOpts = {}): void {
-  const expandRight = opts.expandRightStage !== false
+  // 默认全屏：空「打开标签」半屏又丑又挤对话区。有对话 / 平台开签后再半屏。
+  const expandRight = opts.expandRightStage === true
   // ① 先锁右栏开合，再开 clip-path —— 避免 adopt 异步回来时改宽度把动画掐一下
   lockRightStageForEnter(expandRight)
   // ② 后台换小V 右栏会话表；布局已锁，adopt 后只切 tab、不再 expand/collapse 抖动

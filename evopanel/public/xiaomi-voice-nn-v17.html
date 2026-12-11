@@ -1,0 +1,2248 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>念念 · 多智能体总控台 v17</title>
+<style>
+  /* ============================================================
+     念念控制台 v17 · 神经粒子球
+     v16 → v17 改了三件事（宿主点名的三条）：
+     ① 念核换成备选 D「神经粒子球」：500 个粒子按球面均匀随机铺开，
+        距离小于阈值的直接连边（约 1400 条），连不连、亮不亮由
+        “弦长 + 时间”共同决定，所以整张网在一呼一吸地明灭；
+        另有 90 个体内粒子给球体积、260 条长程线给纵深。拖拽松手带惯性。
+     ② 标题字重加到 600（Windows 下 300/500 都落在 Regular，看着偏细）；
+        去掉“贴每个字笔画”的粒子，只留两条椭圆轨绕整块八个字跑光。
+     ③ 顶栏胶囊放大一档（40px 高、13.5px 字），与整体比例配平。
+     v15 → v16 那两版的事：
+     ① 色阶改为“分级联动”：L1 域管整套色相（分时长转接），L2 视图只管局部
+        （二级高亮 / 卡片发丝 / 状态签）—— 切视图不再整屏换色。
+     ② 假输入框删掉，换成真语音端口（麦克风 + 电平条）。
+     v14 → v15 那时改的四件事：
+     ① 色阶从四套加密到六套，每套内部也是四级明暗（--c1..--c4 同相不同调），
+        取样来自 r1 参考视频逐帧：靛紫 262° / 宝蓝 224° / 青穹 191° /
+        品红 331° / 朱砂 352° / 琥珀 30°，六层刚好连成一条色相阶梯。
+     ② 更亮更通透：底色抬 6~8 个明度点，玻璃填充压到 0.26~0.40，
+        模糊加到 30px、饱和 1.55，顶部加一道受光 —— 玻璃才透。
+     ③ 分级菜单：一级 6 域（看板/选题/创作/作品/数据/记忆），
+        每域二级 3 视图；一级管色系与 KPI，二级管列表，不混。
+     ④ 标题改为「念念不忘 / 必有回响」上下两行。
+     不动的东西：无悬浮动效、面板正面平放、念核按住能拖。
+     ============================================================ */
+  /* ---- 可插值的色阶：注册成 <color> 才能过渡，不注册就是硬切 ---- */
+  @property --c1{syntax:'<color>';inherits:true;initial-value:rgba(123,56,240,.60)}
+  @property --c2{syntax:'<color>';inherits:true;initial-value:rgba(64,22,202,.58)}
+  @property --c3{syntax:'<color>';inherits:true;initial-value:rgba(192,119,248,.34)}
+  @property --c4{syntax:'<color>';inherits:true;initial-value:rgba(25,21,132,.66)}
+  @property --base1{syntax:'<color>';inherits:true;initial-value:#3B206A}
+  @property --base2{syntax:'<color>';inherits:true;initial-value:#281641}
+  @property --base3{syntax:'<color>';inherits:true;initial-value:#1A0E25}
+  @property --void{syntax:'<color>';inherits:true;initial-value:#100916}
+  @property --glass1{syntax:'<color>';inherits:true;initial-value:rgba(110,77,168,.26)}
+  @property --glass2{syntax:'<color>';inherits:true;initial-value:rgba(72,53,105,.30)}
+  @property --glass3{syntax:'<color>';inherits:true;initial-value:rgba(42,33,59,.40)}
+  @property --hi1{syntax:'<color>';inherits:true;initial-value:#FFE2B4}
+  @property --hi2{syntax:'<color>';inherits:true;initial-value:#F0A863}
+  /* 局部层（L2）：只跟"二级视图"走，不跟域走 —— 这才是分级联动 */
+  @property --lvTint{syntax:'<color>';inherits:true;initial-value:rgba(211,187,251,.95)}
+  @property --lvWash{syntax:'<color>';inherits:true;initial-value:rgba(211,187,251,.14)}
+  @property --lvEdge{syntax:'<color>';inherits:true;initial-value:rgba(211,187,251,.28)}
+
+  :root{
+    /* 六层的“色相锚”，只给左侧环节条上的小点用 */
+    --nd-iris:#9357FA; --nd-azure:#5381FD; --nd-cyan:#5ADAF6;
+    --nd-rose:#F55CA6; --nd-crimson:#F8596E; --nd-amber:#F8A859;
+    --ink:#FFFFFF; --ink2:#EDEAFB; --dim:#B7B1D4;
+    --amber:#FFCF96; --gold:#FFF6E4;
+    --line:rgba(255,255,255,.16); --line2:rgba(255,255,255,.32);
+    --s:1;
+    /* 默认第一层：靛紫（iris） */
+    --c1:rgba(123,56,240,.60); --c2:rgba(64,22,202,.58);
+    --c3:rgba(192,119,248,.34); --c4:rgba(25,21,132,.66);
+    --base1:#3B206A; --base2:#281641; --base3:#1A0E25; --void:#100916;
+    --glass1:rgba(110,77,168,.26); --glass2:rgba(72,53,105,.30); --glass3:rgba(42,33,59,.40);
+    --pill1:rgba(129,63,243,.70); --pill2:rgba(70,28,206,.62);
+    --hi1:#FFE2B4; --hi2:#F0A863;
+    --sans:"PingFang SC","HarmonyOS Sans SC","Source Han Sans SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    --mono:ui-monospace,"SF Mono","JetBrains Mono",Consolas,monospace;
+  }
+  /* ================= 六层色阶 =================
+     一层菜单一套。每套内部再分四级明暗（--c1..--c4），所以叫“六阶”。
+     色相：262 → 224 → 191 → 331 → 352 → 30，六段连成一条阶梯。
+     明度关系全部一致：底色中明度、玻璃浅填充、白字压得住。
+     ============================================ */
+  body[data-skin="iris"]{
+    /* 逐帧取样：主界面底色 #292565 附近，亮紫带 #79557A → 提亮后 */
+    --c1:rgba(123,56,240,.60); --c2:rgba(64,22,202,.58);
+    --c3:rgba(192,119,248,.34); --c4:rgba(25,21,132,.66);
+    --base1:#3B206A; --base2:#281641; --base3:#1A0E25; --void:#100916;
+    --glass1:rgba(110,77,168,.26); --glass2:rgba(72,53,105,.30); --glass3:rgba(42,33,59,.40);
+    --pill1:rgba(129,63,243,.70); --pill2:rgba(70,28,206,.62);
+  }
+  body[data-skin="azure"]{
+    /* 取样 #2E3588 / #323F98 —— 宝蓝，比靛紫冷一档 */
+    --c1:rgba(52,103,244,.60); --c2:rgba(18,93,206,.58);
+    --c3:rgba(116,125,251,.34); --c4:rgba(18,88,135,.66);
+    --base1:#1D326C; --base2:#141E42; --base3:#0D1026; --void:#080916;
+    --glass1:rgba(74,100,170,.26); --glass2:rgba(51,66,107,.30); --glass3:rgba(32,39,60,.40);
+    --pill1:rgba(59,109,247,.70); --pill2:rgba(23,99,211,.62);
+  }
+  body[data-skin="cyan"]{
+    /* 取样 #185898 —— 青穹，视频里唯一一段偏青的过渡 */
+    --c1:rgba(60,204,236,.60); --c2:rgba(27,189,197,.58);
+    --c3:rgba(122,198,245,.34); --c4:rgba(24,129,113,.66);
+    --base1:#225B68; --base2:#173640; --base3:#0E1D25; --void:#091115;
+    --glass1:rgba(80,149,165,.26); --glass2:rgba(55,95,104,.30); --glass3:rgba(33,54,58,.40);
+    --pill1:rgba(67,207,239,.70); --pill2:rgba(33,193,202,.62);
+  }
+  body[data-skin="rose"]{
+    /* 取样 #70333E / #99434A —— 品红，配暖金按钮的那一段 */
+    --c1:rgba(234,62,145,.60); --c2:rgba(195,29,132,.58);
+    --c3:rgba(244,124,158,.34); --c4:rgba(127,26,108,.66);
+    --base1:#672344; --base2:#3F1828; --base3:#240F16; --void:#15090D;
+    --glass1:rgba(164,81,121,.26); --glass2:rgba(103,55,78,.30); --glass3:rgba(58,34,45,.40);
+    --pill1:rgba(237,69,150,.70); --pill2:rgba(199,35,136,.62);
+  }
+  body[data-skin="crimson"]{
+    /* 取样 #4D1426 / #B12243 —— 朱砂，整条片子最饱和的一段 */
+    --c1:rgba(238,58,82,.60); --c2:rgba(200,25,71,.58);
+    --c3:rgba(246,129,121,.34); --c4:rgba(130,23,73,.66);
+    --base1:#69212A; --base2:#401619; --base3:#250E0E; --void:#160A09;
+    --glass1:rgba(166,79,90,.26); --glass2:rgba(104,54,60,.30); --glass3:rgba(59,33,36,.40);
+    --pill1:rgba(241,65,89,.70); --pill2:rgba(204,30,77,.62);
+  }
+  body[data-skin="amber"]{
+    /* 取样 #E8A33D（“拆解完成”胶囊）—— 琥珀，收尾一层 */
+    --c1:rgba(238,148,58,.60); --c2:rgba(200,89,25,.58);
+    --c3:rgba(246,209,121,.34); --c4:rgba(130,41,23,.66);
+    --base1:#694521; --base2:#402E16; --base3:#251D0E; --void:#161209;
+    --glass1:rgba(166,122,79,.26); --glass2:rgba(104,79,54,.30); --glass3:rgba(59,46,33,.40);
+    --pill1:rgba(241,153,65,.70); --pill2:rgba(204,94,30,.62);
+    --hi1:#FFF2DA; --hi2:#F5C382;
+  }
+
+  /* 转接靠这里：四层各走各速 —— 大气氛 1.5s、中层 1.05s、亮丝 0.8s、高光 0.6s */
+  body{
+    transition:
+      --c1 1.5s cubic-bezier(.33,0,.24,1), --c2 1.05s cubic-bezier(.33,0,.24,1),
+      --c3 .8s cubic-bezier(.33,0,.24,1), --c4 1.25s cubic-bezier(.33,0,.24,1),
+      --base1 1.35s cubic-bezier(.33,0,.24,1), --base2 1.35s cubic-bezier(.33,0,.24,1),
+      --base3 1.35s cubic-bezier(.33,0,.24,1), --void 1.35s cubic-bezier(.33,0,.24,1),
+      --glass1 1.05s cubic-bezier(.33,0,.24,1), --glass2 1.05s cubic-bezier(.33,0,.24,1),
+      --glass3 1.05s cubic-bezier(.33,0,.24,1),
+      --hi1 .6s ease-out, --hi2 .6s ease-out,
+      --lvTint .55s cubic-bezier(.33,0,.24,1), --lvWash .55s cubic-bezier(.33,0,.24,1),
+      --lvEdge .55s cubic-bezier(.33,0,.24,1);
+  }
+
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--void);color:var(--ink);font-family:var(--sans);
+    -webkit-font-smoothing:antialiased;overflow:hidden;
+  }
+  /* v12：不接管系统光标 —— 假光标（自己画一个点+环）是"虚"的第一来源 */
+  ::selection{background:rgba(156,123,242,.35)}
+
+  /* ---------- 背景：极光体积（四道色阶叠出来的，不是一张渐变图） ---------- */
+  .veil{position:fixed;inset:0;z-index:0;
+    background:
+      radial-gradient(58% 46% at 22% 26%,var(--c1) 0%,transparent 62%),
+      radial-gradient(62% 52% at 84% 16%,var(--c2) 0%,transparent 64%),
+      radial-gradient(54% 46% at 66% 92%,var(--c3) 0%,transparent 66%),
+      radial-gradient(44% 40% at 46% 58%,var(--c4) 0%,transparent 72%),
+      radial-gradient(112% 100% at 42% 30%,transparent 32%,rgba(0,0,0,.46) 100%),
+      linear-gradient(168deg,var(--base1) 0%,var(--base2) 48%,var(--base3) 100%);}
+  .blob{position:fixed;z-index:0;border-radius:50%;pointer-events:none;
+    filter:blur(78px);will-change:transform}
+  .b1{width:1080px;height:940px;left:-16%;top:-12%;opacity:.62;
+    background:radial-gradient(circle,var(--c1),transparent 72%);
+    animation:d1 36s ease-in-out infinite alternate}
+  .b2{width:900px;height:820px;right:-12%;top:4%;opacity:.46;
+    background:radial-gradient(circle,var(--c2),transparent 74%);
+    animation:d2 44s ease-in-out infinite alternate}
+  .b3{width:820px;height:700px;left:40%;bottom:-36%;opacity:.30;
+    background:radial-gradient(circle,var(--c4),transparent 74%);
+    animation:d3 39s ease-in-out infinite alternate}
+  .b4{width:440px;height:400px;right:16%;top:-6%;opacity:.20;
+    background:radial-gradient(circle,var(--hi1),transparent 68%);
+    animation:d4 30s ease-in-out infinite alternate}
+  #fx{position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;display:block}
+  /* 念核单独一层，压在卡片之上：球才像浮在卡片前面的实物 */
+  #ballCv{position:fixed;z-index:4;pointer-events:none;display:block}
+
+  /* ---------- 画框 ---------- */
+  .frame{position:absolute;left:50%;top:50%;width:1440px;height:900px;z-index:3;
+    transform:translate(-50%,-50%) scale(var(--s));
+    transform-origin:50% 50%}
+
+  /* ---------- 顶栏：整条贴屏幕左沿，念念顶到头，往右依次是目录与窗口 ---------- */
+  .top{position:fixed;left:0;right:0;top:0;height:64px;z-index:6;
+    display:flex;align-items:center;padding:0 24px 0 6px;
+    background:linear-gradient(180deg,rgba(12,7,24,.50) 0%,rgba(12,7,24,.16) 62%,transparent 100%)}
+  .brand{display:flex;align-items:center;gap:10px;flex:0 0 auto}
+  .mark{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;
+    background:linear-gradient(155deg,rgba(255,222,175,.16),rgba(120,90,210,.18));
+    border:1px solid rgba(255,222,175,.28);
+    box-shadow:0 0 22px rgba(247,197,127,.18),inset 0 1px 0 rgba(255,255,255,.22)}
+  .mark svg{width:15px;height:15px}
+  .bt{display:grid;line-height:1.1}
+  .bt b{font-size:14px;letter-spacing:.18em;font-weight:600}
+  .bt small{font-size:9px;letter-spacing:.20em;color:rgba(255,214,160,.62);margin-top:4px}
+
+  /* 目录：菜单栏式排布，无胶囊外壳，选中项用一条暖金短线标位 */
+  .topnav{display:flex;align-items:center;gap:1px;margin-left:22px;flex:0 0 auto}
+  .topnav button{position:relative;appearance:none;border:0;background:none;
+    padding:7px 11px 8px;border-radius:8px;
+    font-family:inherit;font-size:13px;font-weight:500;letter-spacing:.08em;color:rgba(255,255,255,.56);
+    cursor:pointer;transition:color .18s,background .18s}
+  .topnav button:hover{color:rgba(255,255,255,.94);background:rgba(255,255,255,.06)}
+  .topnav button.on{color:#fff}
+  .topnav button.on:after{content:'';position:absolute;left:11px;right:11px;bottom:2px;height:1.5px;
+    border-radius:2px;background:linear-gradient(90deg,rgba(255,214,160,0),#F7C57F 28%,#FFE2B4 50%,#F7C57F 72%,rgba(255,214,160,0));
+    box-shadow:0 0 10px rgba(247,197,127,.7)}
+
+  /* ---------- 窗口坞：竖线之后接工作区窗口，整条可折起 ---------- */
+  .winbar{display:flex;align-items:center;gap:6px;margin-left:4px;min-width:0}
+  .winbar:before{content:'';flex:0 0 auto;width:1px;height:15px;margin:0 8px 0 4px;
+    background:rgba(255,255,255,.15)}
+  .wfold{display:flex;align-items:center;gap:6px;height:30px;padding:0 8px 0 9px;
+    border:1px solid transparent;border-radius:8px;background:transparent;
+    font-family:inherit;font-size:10.5px;letter-spacing:.16em;color:rgba(255,255,255,.48);
+    cursor:pointer;white-space:nowrap;transition:color .18s,background .18s}
+  .wfold:hover{color:rgba(255,255,255,.90);background:rgba(255,255,255,.07)}
+  .wfold b{font-family:var(--mono);font-size:10px;letter-spacing:0;
+    color:rgba(255,214,160,.88);font-weight:500}
+  .wfold .ch{width:9px;height:9px;fill:none;stroke:currentColor;stroke-width:1.5;
+    stroke-linecap:round;stroke-linejoin:round;transition:transform .24s}
+  .winbar.collapsed .ch{transform:rotate(-90deg)}
+  .winbar ul{display:flex;align-items:center;gap:6px;margin:0;padding:0;list-style:none;
+    min-width:0;overflow:hidden}
+  .winbar.collapsed ul{display:none}
+
+  .wt{position:relative;display:flex;align-items:center;gap:6px;height:30px;
+    max-width:122px;padding:0 8px 0 9px;border-radius:8px;
+    background:transparent;border:1px solid transparent;
+    font-size:12px;letter-spacing:.04em;color:rgba(240,236,252,.62);cursor:pointer;
+    white-space:nowrap;overflow:hidden;
+    transition:color .18s,background .18s}
+  .wt .dt{width:5px;height:5px;flex:0 0 auto;border-radius:50%;
+    background:rgba(255,255,255,.28);transition:background .2s,box-shadow .2s}
+  .wt .nm{overflow:hidden;text-overflow:ellipsis}
+  .wt .x{font-style:normal;font-weight:400;font-size:12px;line-height:1;margin-left:1px;
+    color:inherit;opacity:0;transition:opacity .16s}
+  .wt:hover{color:rgba(255,255,255,.94);background:rgba(255,255,255,.08)}
+  .wt:hover .x,.wt.on .x{opacity:.5}
+  .wt .x:hover{opacity:1}
+  .wt.on{color:#fff;background:rgba(255,255,255,.10)}
+  .wt.on .dt{background:radial-gradient(circle,#FFEAC8,#F09A5D);
+    box-shadow:0 0 8px rgba(247,197,127,.9)}
+
+  .topact{display:flex;align-items:center;gap:14px;margin-left:auto;flex:0 0 auto}
+  .cmdk{display:flex;align-items:center;gap:6px;height:30px;padding:0 11px 0 8px;border-radius:8px;
+    background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14);color:rgba(255,255,255,.66);
+    font-family:inherit;font-size:12px;letter-spacing:.06em;cursor:pointer;
+    transition:border-color .18s,color .18s,background .18s}
+  .cmdk:hover{color:#fff;background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.26)}
+  .cmdk kbd{font-family:var(--mono);font-size:10.5px;color:#EFE6FA;
+    background:rgba(255,255,255,.10);border-radius:5px;padding:2px 5px;line-height:1.2}
+  .live{display:flex;align-items:center;gap:7px;font-size:11.5px;letter-spacing:.1em;color:var(--dim)}
+  .live i{width:5px;height:5px;border-radius:50%;background:#6BE3AD;
+    box-shadow:0 0 10px rgba(107,227,173,.9);animation:beat 2.6s ease-in-out infinite}
+  @keyframes beat{50%{opacity:.35}}
+
+  /* ---------- 舞台 ---------- */
+  .stage{position:absolute;left:0;top:64px;width:1440px;height:772px}
+  .stage>*{will-change:transform}
+
+  .hero{position:absolute;left:96px;top:204px;width:600px}
+  .eyebrow{margin:0 0 14px;font-size:10.5px;letter-spacing:.28em;color:rgba(255,214,160,.82);
+    font-weight:600;display:flex;align-items:center;gap:12px}
+  .eyebrow span{letter-spacing:.14em;color:var(--dim);font-weight:400}
+  .eyebrow:before{content:'';width:24px;height:1px;background:linear-gradient(90deg,rgba(255,214,160,.9),transparent)}
+  /* 八个字：字重收到中等偏厚、字距收一档、第二行错半格 */
+  .hero h1{margin:0;font-size:57px;line-height:1.50;font-weight:600;letter-spacing:.10em;
+    color:#FFFFFF;text-shadow:0 2px 28px rgba(8,3,20,.5),0 0 8px rgba(255,255,255,.16),0 0 72px rgba(255,255,255,.12)}
+  .hero h1 span{display:block}
+  .hero h1 .l1{color:#FFFFFF}
+  .hero h1 .l2{position:relative;z-index:0;margin-left:.9em;color:rgba(246,242,255,.92)}
+  .hero h1 .l2:before{content:'';position:absolute;left:-14%;right:-10%;top:-24%;bottom:-18%;z-index:-1;
+    background:radial-gradient(58% 66% at 44% 56%,rgba(255,255,255,.10),rgba(255,255,255,.028) 62%,transparent 78%);
+    filter:blur(16px)}
+  /* 粒子层：叠在字上，只加光、不加底，也不吃点击 */
+  #flowCv{position:fixed;inset:0;z-index:3;pointer-events:none;display:block}
+  .hero .sub{margin:20px 0 0;font-size:13.5px;line-height:1.86;color:rgba(240,235,252,.80);letter-spacing:.03em;
+    text-shadow:0 1px 18px rgba(8,4,18,.7)}
+  .hero .sub b{color:var(--gold);font-weight:500}
+
+  /* ---------- 环节条：六个域 + 六个色相点，本身也是一条色阶 ---------- */
+  .flow{position:absolute;left:96px;top:512px;display:flex;align-items:center;gap:7px}
+  .fnode{appearance:none;display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 11px;
+    border-radius:999px;font-family:inherit;font-size:12px;letter-spacing:.03em;color:var(--ink2);
+    cursor:pointer;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14);
+    transition:background .22s,border-color .22s,color .22s,box-shadow .22s}
+  .fnode .d{width:5px;height:5px;border-radius:50%;background:var(--nd);box-shadow:0 0 9px var(--nd)}
+  .fnode i{font-style:normal;font-family:var(--mono);font-size:9px;letter-spacing:0;
+    color:rgba(255,255,255,.38)}
+  .fnode.on{color:#fff;background:linear-gradient(180deg,var(--pill1),var(--pill2));
+    border-color:rgba(255,255,255,.44);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.40),0 12px 30px -16px rgba(4,2,14,.9)}
+  .fnode.on i{color:rgba(255,255,255,.62)}
+  .fnode:active{transform:scale(.985)}
+  .fnode[data-sk="iris"]{--nd:var(--nd-iris)}
+  .fnode[data-sk="azure"]{--nd:var(--nd-azure)}
+  .fnode[data-sk="cyan"]{--nd:var(--nd-cyan)}
+  .fnode[data-sk="rose"]{--nd:var(--nd-rose)}
+  .fnode[data-sk="crimson"]{--nd:var(--nd-crimson)}
+  .fnode[data-sk="amber"]{--nd:var(--nd-amber)}
+  .fs{font-size:10px;color:rgba(255,255,255,.22)}
+
+  /* ---------- 光门：环 + 语音端口（不再拿假输入框充数） ---------- */
+  .portal{position:absolute;left:96px;top:588px;width:392px;text-align:left}
+  .ring-anchor{position:absolute;left:50%;top:50%;width:430px;height:430px;
+    transform:translate(-50%,-50%);pointer-events:none;opacity:0}
+  .plabel{margin:0 0 12px 6px;font-size:9.5px;letter-spacing:.26em;color:rgba(255,214,160,.62)}
+  .voice{position:relative;display:inline-flex;align-items:center;gap:14px;height:62px;
+    padding:0 22px 0 8px;border-radius:999px;cursor:pointer;font-family:inherit;
+    background:linear-gradient(180deg,var(--glass1),var(--glass2));
+    border:1px solid rgba(255,255,255,.30);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.42),0 24px 60px -30px rgba(6,3,20,.9);
+    backdrop-filter:blur(22px) saturate(1.35);-webkit-backdrop-filter:blur(22px) saturate(1.35);
+    transition:border-color .3s,box-shadow .3s,background .3s}
+  .voice .mic{position:relative;width:46px;height:46px;border-radius:50%;flex:0 0 auto;
+    display:grid;place-items:center;
+    background:radial-gradient(circle at 34% 28%,rgba(255,243,218,.98),rgba(247,168,92,.92) 62%,rgba(214,124,54,.92));
+    box-shadow:0 8px 22px -10px rgba(240,160,90,.9),inset 0 1px 0 rgba(255,255,255,.7)}
+  .voice .mic svg{width:20px;height:20px;stroke:#43260F;stroke-width:1.7;fill:none;stroke-linecap:round}
+  .voice .mic:before,.voice .mic:after{content:'';position:absolute;inset:-6px;border-radius:50%;
+    border:1px solid rgba(255,214,160,.42);animation:halo 3.4s ease-out infinite}
+  .voice .mic:after{animation-delay:1.7s}
+  @keyframes halo{0%{transform:scale(.86);opacity:.55}70%{transform:scale(1.32);opacity:0}100%{opacity:0}}
+  .voice .vt{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left}
+  .voice .vt b{font-size:13px;font-weight:500;letter-spacing:.08em;color:#F4EEFF}
+  .voice .vt i{font-style:normal;font-size:10px;letter-spacing:.14em;color:rgba(226,216,248,.56)}
+  .vw{display:flex;align-items:flex-end;gap:2.5px;height:16px;margin-left:2px}
+  .vw i{width:2px;border-radius:2px;background:linear-gradient(180deg,var(--hi1),rgba(240,168,99,.5));
+    animation:vbar 1.6s ease-in-out infinite}
+  .vw i:nth-child(1){height:5px;animation-delay:0s}
+  .vw i:nth-child(2){height:9px;animation-delay:.18s}
+  .vw i:nth-child(3){height:14px;animation-delay:.36s}
+  .vw i:nth-child(4){height:8px;animation-delay:.54s}
+  .vw i:nth-child(5){height:4px;animation-delay:.72s}
+  @keyframes vbar{50%{transform:scaleY(.45);opacity:.6}}
+  .voice:active{transform:scale(.99)}
+
+  /* ---------- 主面板：玻璃更薄、受光更强，才有“透” ---------- */
+  .panel{position:absolute;left:660px;top:208px;width:576px;height:452px;border-radius:22px;
+    transform-origin:50% 50%;
+    background:linear-gradient(156deg,var(--glass1) 0%,var(--glass2) 46%,var(--glass3) 100%);
+    border:1px solid rgba(255,255,255,.28);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.46),inset 0 0 90px -40px rgba(255,255,255,.55),
+      0 44px 110px -44px rgba(4,2,14,.85);
+    backdrop-filter:blur(30px) saturate(1.55);-webkit-backdrop-filter:blur(30px) saturate(1.55);
+    overflow:hidden}
+  /* 固定的顶部受光 + 左上角一抹镜面：静态光，不跟指针 */
+  .panel:after{content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+    background:
+      linear-gradient(178deg,rgba(255,255,255,.15),rgba(255,255,255,0) 26%),
+      radial-gradient(58% 40% at 8% 0%,rgba(255,255,255,.16),transparent 70%)}
+
+  /* 窗口标题栏：域状态 · 窗口名 …… 视图分段（右侧）。只有一行，40px */
+  .ptabs{position:relative;display:flex;align-items:center;gap:10px;height:40px;
+    padding:0 14px 0 18px;border-bottom:1px solid rgba(255,255,255,.13)}
+  .pname{display:flex;align-items:center;gap:7px;min-width:0;font-size:11.5px;
+    letter-spacing:.1em;color:rgba(255,255,255,.92);white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .pname i{width:6px;height:6px;flex:0 0 auto;border-radius:50%;
+    background:radial-gradient(circle,#FFEAC8,#F09A5D);
+    box-shadow:0 0 10px rgba(247,197,127,.9)}
+  .ptabs .seg{display:flex;gap:2px;margin:0 0 0 auto;padding:3px;list-style:none;
+    border-radius:9px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.10)}
+  .ptabs .seg li{font-size:10.5px;letter-spacing:.04em;color:rgba(240,236,252,.60);
+    padding:3px 9px;border-radius:7px;cursor:pointer;white-space:nowrap;
+    transition:color .2s,background .2s,box-shadow .2s}
+  .ptabs .seg li:hover{color:rgba(255,255,255,.88)}
+  .ptabs .seg li.on{color:#fff;background:var(--lvWash);
+    box-shadow:inset 0 0 0 1px var(--lvEdge)}
+
+  .pbody{position:relative;height:calc(100% - 40px);
+    background:linear-gradient(180deg,rgba(12,7,24,.44),rgba(12,7,24,.58) 80%)}
+  .pane{position:absolute;inset:16px 22px 0;display:flex;flex-direction:column;
+    opacity:1;transform:none;transition:opacity .24s ease,transform .24s ease}
+  .pane.fade{opacity:0;transform:translateY(5px)}
+  .pane h3{position:relative;margin:0;font-size:21px;line-height:1.45;font-weight:600;
+    letter-spacing:-.01em;color:#FFFFFF}
+  /* 局部层的一根短发丝：只跟二级视图换，不跟域换 */
+  .pane h3:before{content:'';position:absolute;left:-15px;top:.34em;width:2px;height:1.05em;
+    border-radius:2px;background:linear-gradient(180deg,var(--lvTint),transparent);
+    box-shadow:0 0 10px var(--lvEdge)}
+  .sync{display:flex;align-items:center;gap:7px;margin:10px 0 0;font-size:11.5px;color:var(--dim)}
+  .sync b{color:rgba(255,214,160,.9);font-weight:500}
+
+  .stats{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr);gap:9px;margin:14px 0 0}
+  .stat{border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:10px 12px 8px;
+    background:rgba(255,255,255,.07)}
+  .stat i{display:block;font-style:normal;font-size:10px;letter-spacing:.14em;color:var(--dim);margin-bottom:6px}
+  .stat b{font-family:var(--mono);font-size:25px;font-weight:600;letter-spacing:-.02em;
+    color:#F6F0FF;font-feature-settings:"tnum";line-height:1}
+  .stat.hi{border-color:rgba(255,255,255,.52);
+    background:linear-gradient(158deg,var(--hi1),var(--hi2));
+    box-shadow:0 14px 34px -18px rgba(20,8,0,.8),inset 0 1px 0 rgba(255,255,255,.72)}
+  .stat.hi b{font-size:28px;color:#3A2013}
+  .stat.hi i{color:rgba(58,32,19,.72)}
+  .stat.hi u{color:rgba(58,32,19,.82)}
+  .stat u{display:inline-block;text-decoration:none;font-size:10px;color:rgba(255,214,160,.75);margin-left:5px}
+
+  .rows{margin:14px 0 0;padding:0;list-style:none;border-top:1px solid rgba(232,214,255,.08);
+    flex:1;min-height:0;display:flex;flex-direction:column}
+  .rows li{display:grid;grid-template-columns:52px minmax(0,1fr) auto;align-items:center;gap:12px;
+    flex:1 1 0;min-height:40px;max-height:56px;padding:0 2px;
+    border-bottom:1px solid rgba(232,214,255,.06);font-size:12px}
+  .rows .t{font-family:var(--mono);font-size:10.5px;color:rgba(255,255,255,.56);letter-spacing:.02em}
+  .rows .x{color:#fff;font-weight:450;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    text-shadow:0 1px 3px rgba(6,3,14,.55)}
+  .pfoot{margin:10px 0 12px;display:flex;justify-content:space-between;align-items:center;
+    font-size:10.5px;letter-spacing:.04em;color:var(--dim)}
+  .pfoot span{color:rgba(255,214,160,.8);cursor:pointer}
+  .rows li.go{cursor:pointer}
+  .rows li.go:hover{background:rgba(255,255,255,.07)}
+  .rows .tag{font-size:9.5px;letter-spacing:.08em;color:#fff;
+    background:rgba(10,6,20,.26);border:1px solid var(--lvEdge,rgba(255,255,255,.2));
+    border-radius:6px;padding:2px 7px;white-space:nowrap}
+
+  /* ---------- 小V 语音宿主：窄左栏专用排版（勿再用 1440 画框裁切） ----------
+     宿主语音域常只有 340~520px；原 panel 在 left:660 会被裁掉，对话槽叠不进去。
+     这里改成纵向：顶栏 → 标题+语音 → 玻璃对话面板撑满剩余高度。 */
+  /*
+   * 语音宿主构图：中间神经球（会转）+ 球正下方语音条。
+   * 对话玻璃板整块不要；播报时球略放大（见 measure + data-voice-phase）。
+   */
+  body.voice-host{overflow:hidden!important;padding:0!important;
+    --orb-x:50%;--orb-y:42%;--orb-r:110px}
+  body.voice-host .mini,
+  body.voice-host #subs,
+  body.voice-host #pane,
+  body.voice-host .flow,
+  body.voice-host .winbar,
+  body.voice-host .top,
+  body.voice-host .topnav,
+  body.voice-host .topact,
+  body.voice-host .foot,
+  body.voice-host .panel,
+  body.voice-host .hero .sub,
+  body.voice-host .hero .eyebrow,
+  body.voice-host .ring-anchor,
+  body.voice-host .orb-anchor,
+  body.voice-host .plabel{display:none!important}
+  body.voice-host .frame{
+    position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
+    transform:none!important;margin:0!important}
+  body.voice-host .stage{
+    position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
+    display:block!important;padding:0!important;box-sizing:border-box}
+  body.voice-host .stage>*{
+    position:absolute!important;transform:none!important}
+  /* 轻标题：顶中，不跟球抢戏 */
+  body.voice-host .hero{
+    left:0!important;right:0!important;top:52px!important;width:auto!important;
+    margin:0!important;padding:0 56px!important;text-align:center;pointer-events:none;z-index:3}
+  body.voice-host .hero h1{font-size:15px!important;line-height:1.3!important;
+    letter-spacing:.12em!important;font-weight:600;opacity:.78}
+  body.voice-host .hero h1 .l2{margin-left:.35em!important}
+  /* 语音条：锚在球心正下方（--orb-* 由 measure 写入） */
+  body.voice-host .portal{
+    left:var(--orb-x)!important;top:calc(var(--orb-y) + var(--orb-r) + 22px)!important;
+    width:min(360px, 86vw)!important;max-width:360px!important;margin:0!important;
+    transform:translateX(-50%)!important;text-align:center;z-index:5;pointer-events:auto}
+  body.voice-host .voice{
+    width:100%!important;max-width:100%!important;height:auto;min-height:48px;max-height:68px;
+    padding:6px 14px 6px 6px;justify-content:flex-start;align-items:center;
+    box-sizing:border-box;overflow:hidden;margin:0 auto}
+  body.voice-host .voice .mic{width:36px;height:36px;flex:0 0 auto}
+  body.voice-host .voice .mic svg{width:16px;height:16px}
+  body.voice-host .voice .vt{min-width:0;flex:1 1 auto;overflow:hidden;gap:2px;text-align:left}
+  body.voice-host .voice .vt b{
+    font-size:12px;letter-spacing:.1em;line-height:1.2;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  body.voice-host .voice .vt i{
+    font-size:9.5px;letter-spacing:.02em;line-height:1.35;color:rgba(236,228,255,.78);
+    display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+    overflow:hidden;word-break:break-all;max-width:100%}
+  body.voice-host .voice .vw{flex:0 0 auto}
+  body.voice-host #ballCv{
+    display:block!important;z-index:3;opacity:1;pointer-events:none!important;
+    transition:width .42s cubic-bezier(.22,.8,.28,1),height .42s cubic-bezier(.22,.8,.28,1),
+      left .42s cubic-bezier(.22,.8,.28,1),top .42s cubic-bezier(.22,.8,.28,1),
+      filter .42s ease}
+  body.voice-host[data-voice-phase="speak"] #ballCv,
+  body.voice-host[data-voice-phase="think"] #ballCv{
+    filter:saturate(1.12) brightness(1.06)}
+  body.voice-host #fx{opacity:.9}
+  body.voice-host #flowCv{opacity:.5}
+  /* 半屏：球略收，语音条仍贴球下 */
+  body.voice-host[data-voice-layout="split"] .hero h1{font-size:13px!important}
+  body.voice-host[data-voice-layout="split"] .portal{width:min(300px, 90%)!important}
+
+  /* ---------- 浮动小卡 ---------- */
+  .mini{position:absolute;border-radius:16px;padding:13px 15px;
+    background:linear-gradient(155deg,var(--glass1),var(--glass3));
+    border:1px solid rgba(255,255,255,.20);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 34px 70px -34px rgba(6,3,20,.9);
+    backdrop-filter:blur(20px) saturate(1.15);-webkit-backdrop-filter:blur(20px) saturate(1.15)}
+  .mini .k{font-size:9.5px;letter-spacing:.18em;color:rgba(255,214,160,.72);margin-bottom:8px}
+  .mini .v{font-size:13.5px;color:var(--ink);letter-spacing:.01em;line-height:1.5}
+  .mini .m{font-size:10.5px;color:var(--dim);margin-top:7px;font-family:var(--mono)}
+  .m-write{left:636px;top:62px;width:236px;z-index:12}
+  .m-auto{left:638px;top:604px;width:286px;display:flex;align-items:center;gap:12px;z-index:12}
+  .m-auto .k{margin:0 0 3px}
+  .toggle{width:34px;height:19px;border-radius:999px;flex:0 0 auto;position:relative;
+    background:linear-gradient(180deg,#FFE6C0,#F0A45F);box-shadow:0 0 16px rgba(240,164,95,.7),inset 0 0 0 1px rgba(255,255,255,.4)}
+  .toggle:after{content:'';position:absolute;right:2px;top:2px;width:15px;height:15px;border-radius:50%;
+    background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+
+  /* ---------- 底栏 ---------- */
+  .foot{position:absolute;left:44px;right:44px;bottom:22px;height:34px;display:flex;
+    align-items:center;justify-content:space-between;font-size:10.5px;letter-spacing:.05em;color:var(--dim)}
+  .foot b{color:var(--ink2);font-weight:500;font-family:var(--mono)}
+  .foot .keys{display:flex;gap:16px}
+  .foot .keys span{display:flex;align-items:center;gap:6px}
+  .foot .keys kbd{font-family:var(--mono);font-size:9.5px;color:var(--ink2);
+    border:1px solid rgba(232,214,255,.16);border-radius:5px;padding:2px 6px}
+
+  /* ---------- 命令面板 ---------- */
+  .palette{position:fixed;inset:0;z-index:40;display:none;align-items:flex-start;justify-content:center;
+    padding-top:16vh;background:rgba(4,3,9,.55);backdrop-filter:blur(6px)}
+  .palette.on{display:flex}
+  .pal{width:560px;border-radius:20px;overflow:hidden;
+    background:linear-gradient(160deg,rgba(96,72,160,.9),rgba(18,11,32,.96));
+    border:1px solid rgba(226,208,255,.20);
+    box-shadow:0 50px 120px -30px rgba(0,0,0,.95),0 0 80px -20px rgba(150,110,240,.55);
+    animation:palin .24s cubic-bezier(.2,.8,.2,1)}
+  @keyframes palin{from{opacity:0;transform:translateY(-8px) scale(.985)}}
+  .palhead{display:flex;align-items:center;gap:12px;padding:16px 18px;border-bottom:1px solid rgba(255,255,255,.16)}
+  .palhead input{flex:1;background:none;border:0;outline:none;font-family:inherit;font-size:15px;color:#F6F0FF}
+  .palhead input::placeholder{color:rgba(198,187,216,.55)}
+  .palhead kbd{font-family:var(--mono);font-size:9.5px;color:var(--dim);
+    border:1px solid rgba(232,214,255,.16);border-radius:5px;padding:3px 6px}
+  .plist{margin:0;padding:8px;list-style:none;max-height:320px;overflow:auto}
+  .plist li{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:11px;
+    font-size:13px;color:var(--ink2);cursor:pointer}
+  .plist li b{font-weight:500;color:var(--ink)}
+  .plist li i{font-style:normal;font-size:10px;letter-spacing:.1em;color:var(--dim);margin-left:auto;font-family:var(--mono)}
+  .plist li.sel{background:rgba(255,214,160,.12);box-shadow:inset 0 0 0 1px rgba(255,214,160,.24);color:#fff}
+  .plist li.sel b{color:#fff}
+  .palfoot{padding:9px 18px 12px;font-size:10px;letter-spacing:.1em;color:var(--dim);
+    border-top:1px solid rgba(232,214,255,.08)}
+
+  .toast{position:fixed;left:50%;bottom:38px;transform:translate(-50%,14px);z-index:50;
+    padding:10px 18px;border-radius:999px;font-size:12px;letter-spacing:.04em;color:#FFF3E0;
+    background:linear-gradient(160deg,rgba(90,66,150,.94),rgba(20,12,34,.96));
+    border:1px solid rgba(255,214,160,.30);box-shadow:0 20px 50px -20px rgba(0,0,0,.9);
+    opacity:0;transition:opacity .3s,transform .3s;pointer-events:none}
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+
+  /* ---------- 悬停：只做真状态变化（无光斑跟随、无位移） ---------- */
+  .rows li,.stat,.mini,.topnav button,.ptabs li{transition:background-color .16s ease,border-color .16s ease,color .16s ease,box-shadow .16s ease}
+
+  /* ---------- 入场 ---------- */
+  .rise{opacity:0;transform:translateY(12px)}
+  body.ready .rise{opacity:1;transform:none;
+    transition:opacity .5s cubic-bezier(.2,.8,.2,1),transform .5s cubic-bezier(.2,.8,.2,1)}
+  body.ready .d1{transition-delay:.04s}
+  body.ready .d2{transition-delay:.12s}
+  body.ready .d3{transition-delay:.2s}
+  body.ready .d4{transition-delay:.26s}
+  body.ready .d5{transition-delay:.34s}
+  body.ready .d6{transition-delay:.42s}
+
+  @media (prefers-reduced-motion:reduce){
+    .blob,.live i{animation:none!important}
+    .rise{opacity:1;transform:none}
+  }
+  body.still .rise{transition:none!important}
+
+  /* ---------- 窄屏 ---------- */
+  @media (max-width:979px){
+    body{overflow-y:auto;overflow-x:hidden;padding-top:58px}
+    .orb-anchor{display:none!important}
+    .frame{position:relative;left:0;top:0;transform:none;width:100%;height:auto;padding-bottom:24px}
+    .top{height:58px;padding:0 16px 0 6px;
+      background:rgba(12,7,24,.78);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+    .topnav{display:none}
+    .winbar{display:none}
+    .topact .live{display:none}
+    .cmdk span{display:none}
+    .cmdk{padding:0 10px}
+    .stage{position:relative;top:0;width:100%;height:auto;display:flex;flex-direction:column;
+      gap:16px;padding:8px 18px 0}
+    .stage>*{position:relative!important;left:auto!important;top:auto!important;bottom:auto!important;
+      transform:none!important;width:100%!important}
+    .hero{order:1;width:100%!important}
+    .hero h1{font-size:32px;line-height:1.5;letter-spacing:.12em}
+    .hero h1 .l2{margin-left:.7em}
+    #ballCv{display:none!important}
+    .hero .sub{font-size:12.5px}
+    .flow{order:2;position:relative!important;left:auto!important;top:auto!important;
+      height:auto;display:flex;flex-wrap:wrap;gap:8px}
+    .portal{order:3;margin:6px auto;width:100%;max-width:360px}
+    .portal .ring-anchor,.ring-anchor{display:none!important}
+    .panel{order:4;height:auto!important;min-height:0;width:100%!important;max-width:100%!important;overflow:hidden}
+    .panel .pane{position:relative;inset:auto;padding:14px}
+    .pbody{height:auto}
+    .ptabs{height:auto;flex-wrap:wrap;gap:8px;padding:10px 14px}
+    .ptabs .seg{margin-left:0;width:100%;justify-content:flex-start;gap:2px}
+    .stats{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:16px}
+    .rows li{grid-template-columns:44px 1fr}
+    .rows .tag{display:none}
+    .hero h1{font-size:38px}
+    .m-write,.m-auto,.m-auto{order:5;width:100%!important}
+    .mini{position:relative!important;display:block}
+    .foot{position:relative;left:0;right:0;bottom:0;padding:14px 18px;height:auto;flex-wrap:wrap;gap:8px}
+    .foot .keys{display:none}
+  }
+</style>
+</head>
+<body data-skin="iris">
+  <div class="veil"></div>
+  <div class="blob b1"></div>
+  <div class="blob b2"></div>
+  <div class="blob b3"></div>
+  <div class="blob b4"></div>
+
+  <canvas id="fx"></canvas>
+  <canvas id="ballCv"></canvas>
+  <canvas id="flowCv"></canvas>
+
+  <!-- 顶栏独立于画框：贴屏幕左沿，不受居中缩放影响 -->
+  <header class="top">
+    <div class="brand">
+      <span class="mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#FFDFAC" stroke-width="1.3" stroke-linecap="round">
+          <circle cx="12" cy="12" r="3.1"/>
+          <circle cx="12" cy="12" r="7.4" opacity=".55"/>
+          <path d="M12 1.6v2.2M12 20.2v2.2M1.6 12h2.2M20.2 12h2.2" opacity=".8"/>
+        </svg>
+      </span>
+      <span class="bt"><b>念念</b><small>NEURAL DESK</small></span>
+    </div>
+
+    <nav class="topnav" id="topnav">
+      <button data-go="desk" class="on">总控</button>
+      <button data-go="dispatch">派单</button>
+      <button data-go="win">窗口</button>
+      <button data-go="memory">记忆</button>
+      <button data-go="skill">技能</button>
+      <button data-go="archive">档案</button>
+    </nav>
+
+    <div class="winbar" id="winbar">
+      <button class="wfold" id="wfold" aria-expanded="true">
+        窗口<b id="wcount">1</b>
+        <svg class="ch" viewBox="0 0 12 12"><path d="M2.8 4.5 6 7.7l3.2-3.2"/></svg>
+      </button>
+      <ul id="wins"></ul>
+    </div>
+
+    <div class="topact">
+      <button class="cmdk" id="cmdk"><kbd>⌘</kbd><kbd>K</kbd><span>命令</span></button>
+      <span class="live"><i></i>本机</span>
+    </div>
+  </header>
+
+  <div class="frame" id="frame">
+
+    <div class="stage" id="stage">
+      <div class="orb-anchor" style="position:absolute;left:1212px;top:6px;width:212px;height:212px;opacity:0;pointer-events:none"></div>
+
+      <section class="hero rise d5">
+        <p class="eyebrow">小V · 语音助理<span>EvoFlow</span></p>
+        <h1><span class="l1">小V在听</span><span class="l2">说完就办</span></h1>
+        <p class="sub">念念只管分配，不自己下场：接单 → 拆解 → 派单 → 回执 → 验收 → 写回。<br>真源在文件里，不在会话里；每一格都能点回<b>它背后的 md</b>。</p>
+      </section>
+
+      <div class="flow rise d3">
+        <button class="fnode on" data-go="desk" data-sk="iris"><em class="d"></em>总控<i>01</i></button>
+        <span class="fs">›</span>
+        <button class="fnode" data-go="dispatch" data-sk="azure"><em class="d"></em>派单<i>02</i></button>
+        <span class="fs">›</span>
+        <button class="fnode" data-go="win" data-sk="cyan"><em class="d"></em>窗口<i>03</i></button>
+        <span class="fs">›</span>
+        <button class="fnode" data-go="memory" data-sk="rose"><em class="d"></em>记忆<i>04</i></button>
+        <span class="fs">›</span>
+        <button class="fnode" data-go="skill" data-sk="crimson"><em class="d"></em>技能<i>05</i></button>
+        <span class="fs">›</span>
+        <button class="fnode" data-go="archive" data-sk="amber"><em class="d"></em>档案<i>06</i></button>
+      </div>
+
+      <i class="ring-anchor" style="position:absolute;left:1030px;top:-2px;width:220px;height:220px;opacity:0;pointer-events:none"></i>
+
+      <div class="portal rise d2">
+        <p class="plabel">语音 · 接入</p>
+        <button class="voice" id="voice" aria-label="语音接入">
+          <span class="mic">
+            <svg viewBox="0 0 24 24"><rect x="9" y="2.6" width="6" height="10.4" rx="3"/><path d="M5.4 11.2a6.6 6.6 0 0 0 13.2 0"/><path d="M12 17.8v3.4M9 21.2h6"/></svg>
+          </span>
+          <span class="vt"><b>按住说话</b><i>麦克风 · 未接</i></span>
+          <span class="vw"><i></i><i></i><i></i><i></i><i></i></span>
+        </button>
+      </div>
+
+      <div class="mini m-write rise d4">
+        <div class="k">09-调度中枢 · 刚收单</div>
+        <div class="v">宿主原话 → 拆 3 步</div>
+        <div class="m">派给 WB · 等回执</div>
+      </div>
+
+      <section class="panel rise d1" id="panel">
+        <div class="ptabs">
+          <span class="pname"><i></i><span id="dname">念念 · 总控</span></span>
+          <ul class="seg" id="subs"></ul>
+        </div>
+
+        <div class="pbody">
+          <div class="pane" id="pane">
+            <h3 id="pTitle"></h3>
+            <p class="sync" id="pSync"></p>
+            <div class="stats" id="pStats"></div>
+            <ul class="rows" id="pRows"></ul>
+            <p class="pfoot" id="pFoot"></p>
+          </div>
+        </div>
+      </section>
+
+    </div>
+
+    <footer class="foot">
+      <span>设计稿 · 数字取自本机：待办 <b>23</b> · 窗口 <b>16</b> · 技能 <b>7</b> · 四件在线 <b>4/4</b></span>
+      <span class="keys">
+        <span><kbd>拖拽</kbd>转念核</span>
+        <span><kbd>01–06</kbd>切六域</span>
+        <span><kbd>滚轮</kbd>缩放</span>
+      </span>
+    </footer>
+  </div>
+
+  <div class="palette" id="palette" role="dialog" aria-modal="true" aria-label="命令面板">
+    <div class="pal">
+      <div class="palhead">
+        <span style="color:rgba(255,214,160,.9)">›</span>
+        <input id="pq" placeholder="输入命令…" autocomplete="off" spellcheck="false">
+        <kbd>ESC</kbd>
+      </div>
+      <ul class="plist" id="plist"></ul>
+      <div class="palfoot">↑↓ 选择 · ⏎ 执行 · ESC 关闭</div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var STILL = /[?&]still/.test(location.search);
+  var TOUCH = matchMedia('(hover: none)').matches;
+  /* 嵌在小V语音舞台：?voice=1 → 玻璃面板让出对话槽，向父页汇报几何 */
+  var VOICE_HOST = /[?&]voice=1\b/.test(location.search);
+  var frame = document.getElementById('frame');
+  var stage = document.getElementById('stage');
+  var fxCv = document.getElementById('fx');
+  var ballCv = document.getElementById('ballCv');
+  var panel = document.getElementById('panel');
+  var fx = null, bctx = null, W = 0, H = 0, DPR = 1, SCALE = 1, BALLSZ = 320;
+  if (VOICE_HOST) {
+    document.body.classList.add('voice-host');
+    /* 默认全屏窄列；宿主半屏后再改 split。勿等 postMessage 才收宽。 */
+    if (!document.body.getAttribute('data-voice-layout')) {
+      document.body.setAttribute('data-voice-layout', 'full');
+    }
+    var dnameEl = document.getElementById('dname');
+    if (dnameEl) dnameEl.textContent = '小V · 对话';
+    var vtB = document.querySelector('.voice .vt b');
+    var vtI = document.querySelector('.voice .vt i');
+    if (vtB) vtB.textContent = '语音已接入';
+    if (vtI) vtI.textContent = '聆听 · 由宿主接管';
+  }
+  function reportVoiceSlots() {
+    if (!VOICE_HOST || !window.parent || window.parent === window) return;
+    try {
+      var pr = panel.getBoundingClientRect();
+      var bodyEl = panel.querySelector('.pbody');
+      var br = bodyEl ? bodyEl.getBoundingClientRect() : pr;
+      var portal = document.querySelector('.portal');
+      var por = portal ? portal.getBoundingClientRect() : null;
+      window.parent.postMessage({
+        type: 'nn-v17-slot',
+        panel: { left: pr.left, top: pr.top, width: pr.width, height: pr.height },
+        body: { left: br.left, top: br.top, width: br.width, height: br.height },
+        portal: por
+          ? { left: por.left, top: por.top, width: por.width, height: por.height }
+          : null
+      }, '*');
+    } catch (e) { /* ignore */ }
+  }
+  if (VOICE_HOST) {
+    window.addEventListener('message', function (ev) {
+      var d = ev && ev.data;
+      if (!d || typeof d !== 'object') return;
+      if (d.type === 'nn-v17-request-slot') {
+        reportVoiceSlots();
+        return;
+      }
+      if (d.type === 'nn-v17-voice-state') {
+        var label = String(d.label || '').trim();
+        var phase = String(d.phase || '').trim();
+        var line = String(d.line || '').trim();
+        var layout = String(d.layout || '').trim() || 'full';
+        var vtB2 = document.querySelector('.voice .vt b');
+        var vtI2 = document.querySelector('.voice .vt i');
+        if (vtB2 && label) vtB2.textContent = label;
+        if (vtI2) {
+          vtI2.textContent = line
+            || (phase === 'listen' ? '说吧，我在听'
+              : phase === 'speak' ? '点击可打断'
+              : phase === 'think' ? '稍等…'
+              : '由宿主接管');
+        }
+        document.body.setAttribute('data-voice-phase', phase || '');
+        document.body.setAttribute('data-voice-layout', layout === 'split' ? 'split' : 'full');
+        if (phase === 'speak' || phase === 'think') ST.pulse = Math.max(ST.pulse, 0.7);
+        /* 相位变 → 重测球径（播报放大）并把语音条贴回球下 */
+        measure();
+      }
+    });
+  }
+
+  /* =========================================================
+     1. 尺寸与画框
+     ========================================================= */
+  function fit() {
+    W = innerWidth; H = innerHeight;
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    if (VOICE_HOST) {
+      /* 语音宿主：百分百铺满 iframe，禁止 1440 缩放把对话面板裁出视口 */
+      SCALE = 1;
+      frame.style.setProperty('--s', '1');
+    } else if (W >= 980) {
+      var s = Math.min(W / 1440, H / 900);
+      s = Math.max(0.66, Math.min(1.35, s));
+      SCALE = s;
+      frame.style.setProperty('--s', s.toFixed(4));
+    } else {
+      SCALE = 1;
+      frame.style.setProperty('--s', '1');
+    }
+    fxCv.style.width = W + 'px';
+    fxCv.style.height = H + 'px';
+    fxCv.width = Math.round(W * Math.min(DPR, 1.6));
+    fxCv.height = Math.round(H * Math.min(DPR, 1.6));
+    if (flowCv) {
+      flowCv.style.width = W + 'px';
+      flowCv.style.height = H + 'px';
+      flowCv.width = Math.round(W * Math.min(DPR, 1.6));
+      flowCv.height = Math.round(H * Math.min(DPR, 1.6));
+    }
+    measure();
+    sampleText();
+  }
+
+  /* 关键锚点：念核、光门（从 DOM 量出来，布局改它跟着走） */
+  var ORB = {x: 0, y: 0, r: 80};
+  var RING = {x: 0, y: 0, r: 172};
+  var PRECT = {x: 0, y: 0, w: 0, h: 0};   /* 仅自检用，不再喂光斑 */
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function measure() {
+    var a = document.querySelector('.orb-anchor').getBoundingClientRect();
+    if (VOICE_HOST) {
+      /* 居中神经球；播报/生成中略放大，语音条用 --orb-* 贴在球下 */
+      var phase = document.body.getAttribute('data-voice-phase') || '';
+      var boost = (phase === 'speak' || phase === 'think') ? 1.16 : 1;
+      var base = Math.min(W, H) * 0.168 * boost;
+      ORB.x = W * 0.5;
+      ORB.y = H * 0.40;
+      ORB.r = Math.max(78, Math.min(148, base));
+      document.body.style.setProperty('--orb-x', Math.round(ORB.x) + 'px');
+      document.body.style.setProperty('--orb-y', Math.round(ORB.y) + 'px');
+      document.body.style.setProperty('--orb-r', Math.round(ORB.r) + 'px');
+      RING.x = ORB.x; RING.y = ORB.y; RING.r = ORB.r * 1.55;
+    } else if (a.width > 2) {
+      ORB.x = a.left + a.width / 2;
+      ORB.y = a.top + a.height / 2;
+      ORB.r = a.width / 2;
+      var b = document.querySelector('.ring-anchor').getBoundingClientRect();
+      if (b.width > 2) {
+        RING.x = b.left + b.width / 2;
+        RING.y = b.top + b.height / 2;
+        RING.r = b.width / 2;
+      } else {
+        RING.r = -1000;
+      }
+    } else {
+      /* 窄屏锚点隐藏：念核退到右上角，尺寸按屏宽给 */
+      var r2 = Math.min(W, H) * 0.13;
+      ORB.x = W * 0.84; ORB.y = H * 0.13; ORB.r = Math.max(46, r2);
+      RING.r = -1000;
+    }
+    if (!VOICE_HOST) {
+      var pr = panel.getBoundingClientRect();
+      if (pr.width > 4) PRECT = {x: pr.left, y: pr.top, w: pr.width, h: pr.height};
+    } else {
+      PRECT = {x: 0, y: 0, w: 0, h: 0};
+    }
+    layoutBall();
+    reportVoiceSlots();
+  }
+
+  /* =========================================================
+     2. 相机（只有这一套投影：球 / 线框 / 垂丝 / 白尘都用它）
+     ========================================================= */
+  /* yaw/pitch = 相机实际角度；byaw/bpitch = 你把它转到的基准；
+     指针偏移叠在基准上 —— 所以"一动鼠标球就转，拖拽能翻到背面"。 */
+  var CAM = {yaw: 0, pitch: -0.30, byaw: 0, bpitch: -0.30, vyaw: 0, vpitch: 0, zoom: 1, tzoom: 1};
+  var M = {x: 0, y: 0, px: 0, py: 0, seen: false};
+  var ST = {pulse: 0, hover: 0, charge: 0};
+
+  /* ---------- 六层色阶：球 / 丝 / 浮尘跟着换 ----------
+     背景与卡片走 CSS 变量（各层时长不同），球走这里的手工插值，
+     两边时长接近但不等 —— 这就是"色系之间有动态转接"而不是硬切。
+     暖金（core / warm）六层不变：那是同一颗光核，不该跟着换色。 */
+  var SKINS = {
+    iris:    {edge:[159,107,250], edge2:[111,37,239],  edgeL:[211,187,251],
+              deep:[30,22,44],   core:[255,224,174], core2:[255,250,236], warm:[238,152,80]},
+    azure:   {edge:[104,144,253], edge2:[32,88,243],   edgeL:[187,204,251],
+              deep:[22,28,45],   core:[255,224,174], core2:[255,250,236], warm:[238,152,80]},
+    cyan:    {edge:[110,222,247], edge2:[42,199,234],  edgeL:[187,240,251],
+              deep:[23,40,43],   core:[255,224,174], core2:[255,250,236], warm:[238,152,80]},
+    rose:    {edge:[246,111,176], edge2:[232,44,135],  edgeL:[251,187,218],
+              deep:[43,23,33],   core:[255,224,174], core2:[255,250,236], warm:[238,152,80]},
+    crimson: {edge:[249,108,127], edge2:[236,39,65],   edgeL:[251,187,196],
+              deep:[44,23,25],   core:[255,224,174], core2:[255,250,236], warm:[240,146,84]},
+    amber:   {edge:[249,178,108], edge2:[236,138,39],  edgeL:[251,219,187],
+              deep:[44,33,23],   core:[255,232,186], core2:[255,252,240], warm:[230,158,78]}
+  };
+  var CUR = {};
+  (function () { for (var k in SKINS.iris) CUR[k] = SKINS.iris[k].slice(); })();
+  var SKIN_NOW = 'iris', skinFrom = null, skinT = 1;
+
+  function setSkin(name) {
+    if (!SKINS[name] || name === SKIN_NOW) return;
+    skinFrom = {};
+    for (var k in CUR) skinFrom[k] = CUR[k].slice();
+    SKIN_NOW = name; skinT = 0;
+    document.body.setAttribute('data-skin', name);
+    applyLevel();
+  }
+
+  /* ---------- 分级联动 ----------
+     L1 域：整套色相（--c1..--void / 玻璃 / 念核），各层不同时长；
+     L2 视图：只算三个局部色（二级高亮、卡片发丝、状态签）；
+     L3 行：只动自己那一行，不参与全局。
+     所以点二级视图时，整屏颜色是静的 —— 只有局部那一层在走。 */
+  function mixLv(rgb, amt) {
+    var out = [0, 0, 0];
+    for (var i = 0; i < 3; i++) {
+      out[i] = amt >= 0
+        ? Math.round(rgb[i] + (255 - rgb[i]) * amt)
+        : Math.round(rgb[i] * (1 + amt));
+    }
+    return out;
+  }
+  function applyLevel() {
+    var base = SKINS[SKIN_NOW] || SKINS.iris;
+    var d = PANES[NOW.p], idx = 0, i;
+    if (d) for (i = 0; i < d.sub.length; i++) if (d.sub[i].k === NOW.s) idx = i;
+    var amt = [0.24, 0.04, -0.13][idx] || 0;
+    var tint = mixLv(base.edgeL, amt);
+    var edge = mixLv(base.edge, amt * 0.55);
+    var st = document.documentElement.style;
+    st.setProperty('--lvTint', rgba(tint, 0.95));
+    st.setProperty('--lvWash', rgba(tint, 0.10 + (idx === 1 ? 0.035 : 0)));
+    st.setProperty('--lvEdge', rgba(edge, 0.34));
+  }
+  var DUST = [];
+  var SPARK = [];
+
+  /* ---------- 3D → 屏幕：一台固定相机 ----------
+     关键：按 sil = cam/√(cam²-1) 归一，球面轮廓正好落在 ORB.r 上，
+     线框、垂丝、白尘和玻璃圈才是同一个球，不会一个大一个小。 */
+  var CAMR = 2.60, CAMSP = Math.sqrt(CAMR * CAMR - 1);
+  var P = {x: 0, y: 0, z: 0, ok: false};
+  function projR() { return ORB.r * CAM.zoom; }
+  function project(x, y, z) {
+    var cy = Math.cos(CAM.yaw), sy = Math.sin(CAM.yaw);
+    var cp = Math.cos(CAM.pitch), sp = Math.sin(CAM.pitch);
+    var x1 = cy * x - sy * z, z1 = sy * x + cy * z, y1 = y;
+    var y2 = cp * y1 + sp * z1, z2 = -sp * y1 + cp * z1;
+    var dz = CAMR - z2;
+    if (dz < 0.14) { P.ok = false; return P; }
+    var f = CAMSP * ORB.r / dz;
+    P.x = ORB.x + x1 * f;
+    P.y = ORB.y - y2 * f;
+    P.z = z2;
+    P.ok = true;
+    return P;
+  }
+  /* 球面点（单位球，θ 从 +y 起算） */
+  function sph(th, ph, r) {
+    var s = Math.sin(th);
+    return [s * Math.cos(ph) * r, Math.cos(th) * r, s * Math.sin(ph) * r];
+  }
+
+  function seedDust() {
+    DUST = [];
+    var n = W < 900 ? 40 : 86;
+    for (var i = 0; i < n; i++) {
+      DUST.push({
+        x: Math.random() * W, y: Math.random() * H,
+        r: 0.5 + Math.random() * 1.35,
+        vy: -0.10 - Math.random() * 0.28,
+        vx: (Math.random() - 0.5) * 0.12,
+        ph: Math.random() * 6.283,
+        sp: 0.5 + Math.random() * 1.6,
+        warm: Math.random() > 0.55
+      });
+    }
+  }
+
+  /* =========================================================
+     4. 指针 / 相机
+     v12：指针位置直接控相机（球跟着转），拖拽接管并翻到背面，松手带惯性。
+     不做自定义光标，不做卡片位移 —— 悬停只改颜色和边线，文案永远是静的。
+     ========================================================= */
+  function onMove(e) {
+    if (!M.seen) { M.seen = true; M.x = e.clientX; M.y = e.clientY; }
+    M.px = M.x; M.py = M.y;
+    M.x = e.clientX; M.y = e.clientY;
+  }
+
+  var drag = {on: false, x: 0, y: 0, run: 0};
+  function nearOrb(x, y) {
+    var dx = x - ORB.x, dy = y - ORB.y;
+    return Math.sqrt(dx * dx + dy * dy) < ORB.r * 1.35;
+  }
+  stage.addEventListener('pointerdown', function (e) {
+    if (e.target.closest('button,a,li,.panel,.mini,.topnav,input')) return;
+    if (!nearOrb(e.clientX, e.clientY)) return;
+    drag.on = true; drag.x = e.clientX; drag.y = e.clientY; drag.run = 0;
+    CAM.vyaw = CAM.vpitch = 0;
+    stage.style.cursor = 'grabbing';
+    stage.setPointerCapture && stage.setPointerCapture(e.pointerId);
+  });
+  addEventListener('pointermove', function (e) {
+    if (!drag.on) return;
+    var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.x = e.clientX; drag.y = e.clientY;
+    drag.run += Math.abs(dx) + Math.abs(dy);
+    CAM.byaw += dx * 0.0070;
+    CAM.bpitch = Math.max(-1.05, Math.min(1.05, CAM.bpitch + dy * 0.0058));
+    CAM.vyaw = dx * 0.0070; CAM.vpitch = dy * 0.0058;
+  });
+  addEventListener('pointerup', function () {
+    if (!drag.on) return;
+    drag.on = false; stage.style.cursor = '';
+  });
+  addEventListener('pointercancel', function () { drag.on = false; stage.style.cursor = ''; });
+
+  /* 滚轮缩放念核（指针在念核附近时） */
+  stage.addEventListener('wheel', function (e) {
+    if (!nearOrb(e.clientX, e.clientY)) return;
+    e.preventDefault();
+    CAM.tzoom = Math.max(0.70, Math.min(1.34, CAM.tzoom - e.deltaY * 0.0009));
+  }, {passive: false});
+
+  /* 点念核：脉冲 + 火花（拖拽之后那一下不算点击） */
+  stage.addEventListener('click', function (e) {
+    if (e.target.closest('button,a,li,.panel,.mini,.topnav,input')) return;
+    if (drag.run > 6) { drag.run = 0; return; }
+    if (!nearOrb(e.clientX, e.clientY)) return;
+    ST.pulse = 1;
+    burst(ORB.x, ORB.y);
+  });
+
+  function burst(x, y) {
+    for (var i = 0; i < 26; i++) {
+      var a = Math.random() * 6.283, sp = 0.9 + Math.random() * 2.4;
+      SPARK.push({
+        x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.3,
+        life: 1, dec: 0.008 + Math.random() * 0.012,
+        r: 0.7 + Math.random() * 1.5
+      });
+    }
+  }
+
+  /* =========================================================
+     5. 念核 / 粒子（全 Canvas2D，共用同一台相机）
+     ========================================================= */
+  function rgba(c, al) { return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + al + ')'; }
+  /* =========================================================
+     5b. 神经粒子球（备选 D）
+     500 个粒子按黄金角均匀铺在球面，每个粒子只连最近的几个邻居。
+     连线亮不亮由"距离 + 时间"共同决定：近的留住，远的断掉，
+     整张网一呼一吸地明灭。全部走同一台相机，拖起来是整颗在转。
+     ========================================================= */
+  var NP = 500;
+  var NODES = [];
+  var LINKS = [];
+  var SIGN = [];
+  var LONG = [];
+  var INNER = [];
+  var PSX = [], PSY = [], PSD = [];
+  (function buildNeural() {
+    var i, j, K = 6;
+    for (i = 0; i < NP; i++) {
+      /* 球面均匀取点（Marsaglia）：密度一致，方向随机 */
+      var ux, uy, ud;
+      do {
+        ux = Math.random() * 2 - 1;
+        uy = Math.random() * 2 - 1;
+        ud = ux * ux + uy * uy;
+      } while (ud > 1);
+      var uf = 2 * Math.sqrt(1 - ud);
+      var px = ux * uf, py = uy * uf, pz = 1 - 2 * ud;
+      NODES.push({
+        x: px, y: py, z: pz,
+        ph: (i * 0.71) % 6.283,
+        sp: 0.45 + (i % 11) * 0.11,
+        br: 0.55 + Math.random() * 0.85,
+        hub: i % 17 === 0
+      });
+      PSX.push(0); PSY.push(0); PSD.push(0);
+    }
+    /* 体内粒子：球不是空壳，光在球里也有 */
+    for (i = 0; i < 90; i++) {
+      var ix, iy, id;
+      do {
+        ix = Math.random() * 2 - 1;
+        iy = Math.random() * 2 - 1;
+        id = ix * ix + iy * iy;
+      } while (id > 1);
+      var iff = 2 * Math.sqrt(1 - id);
+      INNER.push({
+        x: ix * iff, y: iy * iff, z: 1 - 2 * id,
+        r: 0.24 + Math.pow(Math.random(), 0.85) * 0.62,
+        ph: Math.random() * 6.283, sp: 0.5 + Math.random() * 1.2
+      });
+    }
+
+    /* 连边：距离小于阈值的直接连（不用 k 近邻，避免跨半球的孤立长线） */
+    var DMAX = 0.215;
+    for (i = 0; i < NP; i++) {
+      var A = NODES[i];
+      for (j = i + 1; j < NP; j++) {
+        var B = NODES[j];
+        var dx = A.x - B.x, dy = A.y - B.y, dz = A.z - B.z;
+        var d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 > DMAX * DMAX) continue;
+        LINKS.push({
+          a: i, b: j, d: Math.sqrt(d2),
+          ph: (i * 1.37 + j * 0.63) % 6.283,
+          sp: 0.5 + ((i + j) % 9) * 0.09
+        });
+      }
+    }
+
+    /* 长程投射：少量跨球的远距离连线，球内才有"网"的层次 */
+    for (i = 0; i < 260; i++) {
+      var ia = (i * 71 + 13) % NP;
+      var ib = (i * 137 + 97) % NP;
+      if (ia === ib) continue;
+      var Pa = NODES[ia], Pb = NODES[ib];
+      var ddx = Pa.x - Pb.x, ddy = Pa.y - Pb.y, ddz = Pa.z - Pb.z;
+      var dl = Math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz);
+      if (dl < 0.34) continue;
+      LONG.push({a: ia, b: ib, d: dl, ph: (i * 0.9) % 6.283, sp: 0.35 + (i % 7) * 0.08});
+    }
+
+    /* 突触信号：沿已有连线跑的小光点 */
+    for (i = 0; i < 34; i++) {
+      var L0 = LINKS[(i * 37 + 11) % LINKS.length];
+      SIGN.push({a: L0.a, b: L0.b, u: (i * 0.29) % 1,
+                 sp: 0.15 + (i % 6) * 0.05, warm: i % 6 === 0});
+    }
+  })();
+
+  /* =========================================================
+     5a. 背景丝带：五条光的雾带，横穿全屏慢慢漂
+     宽雾 + 一根细亮芯 —— 这是"光影互动"的那一层，不是贴图。
+     颜色取当前色阶，所以换域时整条带子跟着变。
+     ========================================================= */
+  var RIB = [];
+  for (var ri = 0; ri < 5; ri++) {
+    RIB.push({
+      y: 0.12 + ri * 0.19,
+      amp: 46 + ri * 26,
+      ph: Math.random() * 6.283,
+      sp: 0.045 + Math.random() * 0.05,
+      w: 52 + ri * 20,
+      al: 0.045 + Math.random() * 0.035
+    });
+  }
+  function ribbonPath(r, t) {
+    var y0 = H * r.y, N = 5, i, x, y;
+    var px = [], py = [];
+    for (i = 0; i <= N; i++) {
+      x = -80 + (W + 160) * i / N;
+      y = y0 + Math.sin(x * 0.0034 + t * r.sp + r.ph) * r.amp
+             + Math.sin(x * 0.0081 - t * r.sp * 0.7 + r.ph * 2.1) * r.amp * 0.30;
+      px.push(x); py.push(y);
+    }
+    fx.beginPath();
+    fx.moveTo(px[0], py[0]);
+    for (i = 1; i < N; i++) {
+      fx.quadraticCurveTo(px[i], py[i], (px[i] + px[i + 1]) / 2, (py[i] + py[i + 1]) / 2);
+    }
+    fx.lineTo(px[N], py[N]);
+  }
+  function drawRibbons(t) {
+    for (var i = 0; i < RIB.length; i++) {
+      var r = RIB[i];
+      fx.lineCap = 'round';
+      ribbonPath(r, t);
+      fx.strokeStyle = rgba(CUR.edge, r.al);
+      fx.lineWidth = r.w;
+      fx.stroke();
+      ribbonPath(r, t);
+      fx.strokeStyle = rgba(CUR.edgeL, r.al * 1.5);
+      fx.lineWidth = 1.3;
+      fx.stroke();
+    }
+  }
+
+  /* 神经粒子球：每帧 500 次投影 + 近邻连线，全部加法混色，不画实体 */
+  function drawCore(t) {
+    if (!bctx) return;
+    var sz = BALLSZ, cw = ballCv.width;
+    bctx.setTransform(1, 0, 0, 1, 0, 0);
+    bctx.clearRect(0, 0, cw, cw);
+    var k = cw / sz;
+    bctx.setTransform(k, 0, 0, k, 0, 0);
+
+    var cx = sz / 2, cy = sz / 2 + Math.sin(t * 0.7) * 1.3;
+    var pulse = 1 + ST.pulse * 0.22 + 0.015 * Math.sin(t * 1.3);
+    var R = projR();
+    var eL = CUR.edgeL, eC = CUR.edge, eD = CUR.edge2;
+
+    bctx.globalCompositeOperation = 'lighter';
+    bctx.lineCap = 'round';
+
+    /* ---- 1) 外辉：粒子的光散到球外 ---- */
+    var og = bctx.createRadialGradient(cx, cy, R * 0.18, cx, cy, R * 2.02);
+    og.addColorStop(0, rgba(eC, 0.11));
+    og.addColorStop(0.46, rgba(eC, 0.036));
+    og.addColorStop(1, rgba(eC, 0));
+    bctx.beginPath(); bctx.arc(cx, cy, R * 2.02, 0, 6.2832);
+    bctx.fillStyle = og; bctx.fill();
+
+    /* ---- 2) 球体薄雾 + 一圈极淡轮廓：粒子球也要有个"球"的边 ---- */
+    var sg = bctx.createRadialGradient(cx - R * 0.30, cy - R * 0.38, R * 0.06, cx, cy, R);
+    sg.addColorStop(0, rgba(eL, 0.045));
+    sg.addColorStop(0.58, rgba(eC, 0.018));
+    sg.addColorStop(1, rgba(eD, 0.052));
+    bctx.beginPath(); bctx.arc(cx, cy, R * 0.996, 0, 6.2832);
+    bctx.fillStyle = sg; bctx.fill();
+    bctx.beginPath(); bctx.arc(cx, cy, R * 0.996, 0, 6.2832);
+    bctx.strokeStyle = rgba(eL, 0.075); bctx.lineWidth = 0.7; bctx.stroke();
+
+    /* ---- 3) 500 个粒子投到屏幕，存下来给线和点共用（只算一次） ---- */
+    var cyw = Math.cos(CAM.yaw), syw = Math.sin(CAM.yaw);
+    var cpt = Math.cos(CAM.pitch), spt = Math.sin(CAM.pitch);
+    var span = CAMSP * ORB.r * CAM.zoom;
+    var i;
+    for (i = 0; i < NP; i++) {
+      var nd0 = NODES[i];
+      var br0 = 1 + 0.016 * Math.sin(t * nd0.sp + nd0.ph);   /* 呼吸：球面是活的 */
+      var x0 = nd0.x * br0, y0 = nd0.y * br0, z0 = nd0.z * br0;
+      var x1 = cyw * x0 - syw * z0, z1 = syw * x0 + cyw * z0;
+      var y2 = cpt * y0 + spt * z1, z2 = -spt * y0 + cpt * z1;
+      var dz = CAMR - z2;
+      if (dz < 0.14) { PSD[i] = NaN; continue; }
+      var f = span / dz;
+      PSX[i] = cx + x1 * f;
+      PSY[i] = cy - y2 * f;
+      PSD[i] = z2;
+    }
+
+    /* ---- 4) 突触连线：近的留、远的断，阈值自己呼吸 ---- */
+    for (var li = 0; li < LINKS.length; li++) {
+      var lk = LINKS[li];
+      var za = PSD[lk.a], zb = PSD[lk.b];
+      if (za !== za || zb !== zb) continue;
+      var dep = ((za + zb) * 0.5 + 1) * 0.5;
+      var thr = 0.196 + 0.042 * Math.sin(t * lk.sp + lk.ph);
+      var near = 1 - lk.d / thr;
+      if (near <= 0.02) continue;
+      var al = Math.pow(near, 0.90) * (0.060 + 0.245 * dep * dep);
+      if (al < 0.006) continue;
+      bctx.beginPath();
+      bctx.moveTo(PSX[lk.a], PSY[lk.a]);
+      bctx.lineTo(PSX[lk.b], PSY[lk.b]);
+      bctx.strokeStyle = rgba(dep > 0.56 ? eL : eC, al.toFixed(3));
+      bctx.lineWidth = 0.40 + 0.72 * dep;
+      bctx.stroke();
+    }
+
+    /* ---- 4b) 长程投射：更淡、更细，负责球内的纵深 ---- */
+    for (li = 0; li < LONG.length; li++) {
+      var lg = LONG[li];
+      var zc = PSD[lg.a], zd = PSD[lg.b];
+      if (zc !== zc || zd !== zd) continue;
+      var depL = ((zc + zd) * 0.5 + 1) * 0.5;
+      var nL = Math.max(0, 1 - lg.d / 1.85) * (0.80 + 0.20 * Math.sin(t * lg.sp + lg.ph));
+      if (nL <= 0.03) continue;
+      var alL = Math.pow(nL, 1.8) * (0.075 + 0.20 * depL * depL);
+      if (alL < 0.004) continue;
+      bctx.beginPath();
+      bctx.moveTo(PSX[lg.a], PSY[lg.a]);
+      bctx.lineTo(PSX[lg.b], PSY[lg.b]);
+      bctx.strokeStyle = rgba(eC, alL.toFixed(3));
+      bctx.lineWidth = 0.4 + 0.5 * depL;
+      bctx.stroke();
+    }
+
+    /* ---- 5) 粒子本体：前面的亮、后面的沉，少数是"节点"带光晕 ---- */
+    for (i = 0; i < NP; i++) {
+      var zp = PSD[i];
+      if (zp !== zp) continue;
+      var dp = (zp + 1) * 0.5;
+      var nd = NODES[i];
+      var tw = 0.55 + 0.45 * Math.sin(t * nd.sp * 1.7 + nd.ph);
+      var rr = (0.36 + 0.84 * dp) * nd.br * pulse;
+      bctx.beginPath(); bctx.arc(PSX[i], PSY[i], rr, 0, 6.2832);
+      bctx.fillStyle = rgba(dp > 0.74 ? eL : eC, ((0.10 + 0.44 * Math.pow(dp, 1.15)) * (0.66 + 0.34 * tw)).toFixed(3));
+      bctx.fill();
+      if (nd.hub) {
+        bctx.beginPath(); bctx.arc(PSX[i], PSY[i], rr * 4.2, 0, 6.2832);
+        bctx.fillStyle = rgba(eL, (0.035 + 0.075 * dp).toFixed(3));
+        bctx.fill();
+      }
+    }
+
+    /* ---- 5b) 体内粒子：填掉球心的空，球才有体积 ---- */
+    for (i = 0; i < INNER.length; i++) {
+      var inn = INNER[i];
+      var brI = 1 + 0.022 * Math.sin(t * inn.sp + inn.ph);
+      var xi = inn.x * inn.r * brI, yi = inn.y * inn.r * brI, zi = inn.z * inn.r * brI;
+      var x1i = cyw * xi - syw * zi, z1i = syw * xi + cyw * zi;
+      var y2i = cpt * yi + spt * z1i, z2i = -spt * yi + cpt * z1i;
+      var dzi = CAMR - z2i;
+      if (dzi < 0.14) continue;
+      var fi = span / dzi;
+      var twi = 0.5 + 0.5 * Math.sin(t * inn.sp * 1.9 + inn.ph);
+      bctx.beginPath();
+      bctx.arc(cx + x1i * fi, cy - y2i * fi, 0.55 + 0.75 * inn.r, 0, 6.2832);
+      bctx.fillStyle = rgba(eL, ((0.075 + 0.17 * twi) * (1 - inn.r * 0.45)).toFixed(3));
+      bctx.fill();
+    }
+
+    /* ---- 6) 信号：沿连线跑的小光点，网里像有东西在传 ---- */
+    for (i = 0; i < SIGN.length; i++) {
+      var sn = SIGN[i];
+      var zA = PSD[sn.a], zB = PSD[sn.b];
+      if (zA !== zA || zB !== zB) continue;
+      var u = (sn.u + t * sn.sp) % 1;
+      var px = PSX[sn.a] + (PSX[sn.b] - PSX[sn.a]) * u;
+      var py = PSY[sn.a] + (PSY[sn.b] - PSY[sn.a]) * u;
+      var dS = ((zA + (zB - zA) * u) + 1) * 0.5;
+      var colS = sn.warm ? CUR.core : eL;
+      bctx.beginPath(); bctx.arc(px, py, 1.25 + 1.05 * dS, 0, 6.2832);
+      bctx.fillStyle = rgba(colS, (0.24 + 0.58 * dS).toFixed(3)); bctx.fill();
+      bctx.beginPath(); bctx.arc(px, py, 4.6 + 3.4 * dS, 0, 6.2832);
+      bctx.fillStyle = rgba(colS, (0.045 + 0.085 * dS).toFixed(3)); bctx.fill();
+    }
+
+    /* ---- 7) 暖金核：六层色阶里唯一不变的那点火 ---- */
+    var kr = R * 0.155 * pulse;
+    var cg = bctx.createRadialGradient(cx, cy, 0, cx, cy, kr * 2.4);
+    cg.addColorStop(0, rgba(CUR.core2, 0.96));
+    cg.addColorStop(0.14, rgba(CUR.core, 0.78));
+    cg.addColorStop(0.40, rgba(CUR.warm, 0.28));
+    cg.addColorStop(1, rgba(CUR.warm, 0));
+    bctx.beginPath(); bctx.arc(cx, cy, kr * 2.4, 0, 6.2832);
+    bctx.fillStyle = cg; bctx.fill();
+    bctx.beginPath(); bctx.arc(cx, cy, kr * 0.34, 0, 6.2832);
+    bctx.fillStyle = rgba(CUR.core2, 0.92); bctx.fill();
+
+    bctx.globalCompositeOperation = 'source-over';
+  }
+
+  /* =========================================================
+     5c. 八个字的光：采样笔画 → 粒子贴着笔画流动，外面两条轨道绕字走
+     只加光不加底，canvas 不吃指针事件；换域时颜色跟着走。
+     ========================================================= */
+  var flowCv = document.getElementById('flowCv');
+  var tctx = null;
+  var TXT = {pts: null, box: null, ready: false};
+  function sampleText() {
+    if (!flowCv) return;
+    var h1 = document.querySelector('.hero h1');
+    if (!h1) return;
+    var spans = h1.querySelectorAll('span');
+    if (!spans.length) return;
+    var L = 1e9, T = 1e9, Rr = -1e9, Bb = -1e9, i;
+    var rects = [];
+    var rng = document.createRange();
+    for (i = 0; i < spans.length; i++) {
+      rng.selectNodeContents(spans[i]);
+      var r = rng.getBoundingClientRect();
+      if (r.width < 4) r = spans[i].getBoundingClientRect();
+      if (r.width < 4) return;
+      rects.push(r);
+      L = Math.min(L, r.left); T = Math.min(T, r.top);
+      Rr = Math.max(Rr, r.right); Bb = Math.max(Bb, r.bottom);
+    }
+    var cs = getComputedStyle(h1);
+    var sc = SCALE || 1;
+    var fs = parseFloat(cs.fontSize) * sc;
+    var ls = (parseFloat(cs.letterSpacing) || 0) * sc;
+    var pad = 16;
+    var bw = Math.ceil(Rr - L + pad * 2), bh = Math.ceil(Bb - T + pad * 2);
+    if (bw < 8 || bh < 8) return;
+
+    var oc = document.createElement('canvas');
+    oc.width = bw; oc.height = bh;
+    var oct = oc.getContext('2d');
+    oct.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + fs + 'px ' + cs.fontFamily;
+    oct.textBaseline = 'alphabetic';
+    oct.fillStyle = '#fff';
+    for (i = 0; i < rects.length; i++) {
+      var rr = rects[i];
+      var str = (spans[i].textContent || '').replace(/\s+/g, '');
+      var x = rr.left - L + pad;
+      var y = rr.top - T + pad + fs * 0.80;
+      for (var ci = 0; ci < str.length; ci++) {
+        var ch = str.charAt(ci);
+        oct.fillText(ch, x, y);
+        x += oct.measureText(ch).width + ls;
+      }
+    }
+    /* 笔画外面那层薄光：把字模糊一遍当光晕，每帧只画一次 */
+    var gc = document.createElement('canvas');
+    gc.width = bw; gc.height = bh;
+    var gct = gc.getContext('2d');
+    gct.filter = 'blur(' + Math.max(2.4, fs * 0.11).toFixed(1) + 'px)';
+    gct.drawImage(oc, 0, 0);
+    gct.filter = 'none';
+    TXT.glowCv = gc;
+
+    var data = oct.getImageData(0, 0, bw, bh).data;
+    var pts = [];
+    var step = Math.max(2, Math.round(2.4 * sc));
+    for (var yy = 0; yy < bh; yy += step) {
+      for (var xx = 0; xx < bw; xx += step) {
+        if (data[(yy * bw + xx) * 4 + 3] > 150) pts.push(xx, yy);
+      }
+    }
+    if (!pts.length) return;
+    TXT.pts = pts;
+    TXT.box = {x: L - pad, y: T - pad, w: bw, h: bh, k: Math.max(0.55, Math.min(1, fs / 56))};
+    F3.ok = false;
+    buildFlow3();
+  }
+
+  /* 立体粒子云：三组粒子各沿一条贴着字形块四边的闭合路径走，
+     路径本身不画出来 —— 屏幕上只有粒子，没有线。
+     每组绕 X 倾斜、绕 Y 偏转，再按 z 做透视 f/(f+z)：
+     近侧放大提亮、远侧缩小压暗、交叠字形处被字挡掉。 */
+  var F3 = {ok: false, cx: 0, cy: 0, f: 620, rings: []};
+
+  function buildFlow3() {
+    F3.ok = false;
+    if (!TXT.box) return;
+    var bx = TXT.box.x, by = TXT.box.y, bw = TXT.box.w, bh = TXT.box.h;
+    F3.cx = bx + bw * 0.500;
+    F3.cy = by + bh * 0.500;
+    F3.f = Math.max(300, bh * 2.60);
+
+    var defs = [
+      /* rx/ry 路径半径 / pit 绕 X 倾角 / yaw 绕 Y 偏角 / spd 角速度 / pn 粒子数 */
+      {rx: bw * 0.600, ry: bh * 0.740, pit:  0.72, yaw: -0.20, spd:  0.200, al: 1.00, w: 1.00, pn: 96},
+      {rx: bw * 0.520, ry: bh * 0.640, pit: -0.62, yaw:  0.24, spd: -0.140, al: 0.70, w: 0.78, pn: 64},
+      {rx: bw * 0.700, ry: bh * 0.870, pit:  0.48, yaw:  0.06, spd:  0.075, al: 0.42, w: 0.58, pn: 44}
+    ];
+    F3.rings = [];
+    for (var i = 0; i < defs.length; i++) {
+      var d = defs[i];
+      d.cp = Math.cos(d.pit); d.sp = Math.sin(d.pit);
+      d.cyw = Math.cos(d.yaw); d.syw = Math.sin(d.yaw);
+      d.zm = Math.max(1, Math.sqrt(Math.pow(d.ry * d.sp, 2) + Math.pow(d.rx * d.syw, 2)));
+      d.ps = [];
+      for (var q = 0; q < d.pn; q++) {
+        d.ps.push({
+          a: (q / d.pn) * 6.2832 + (Math.random() - 0.5) * 0.55,
+          jr: 0.960 + Math.random() * 0.080,
+          jz: (Math.random() - 0.5) * Math.min(bh * 0.16, d.ry * 0.20),
+          br: 0.50 + Math.random() * 0.65,
+          sd: 0.90 + Math.random() * 0.22,
+          ph: Math.random() * 6.2832
+        });
+      }
+      F3.rings.push(d);
+    }
+    F3.ok = true;
+  }
+
+  /* 路径上一点：超椭圆（圆角矩形）→ 绕 X 倾斜 → 绕 Y 偏转 → 透视 */
+  function proj3(d, a, jr, jz) {
+    var c = Math.cos(a), sn = Math.sin(a);
+    var ux = (c < 0 ? -1 : 1) * Math.pow(Math.abs(c), 0.740);
+    var uy = (sn < 0 ? -1 : 1) * Math.pow(Math.abs(sn), 0.740);
+    var x = ux * d.rx * jr;
+    var y = uy * d.ry * jr;
+    var z = jz || 0;
+    var y2 = y * d.cp - z * d.sp;
+    var z2 = y * d.sp + z * d.cp;
+    var x3 = x * d.cyw + z2 * d.syw;
+    var z3 = -x * d.syw + z2 * d.cyw;
+    var s = F3.f / (F3.f + z3);
+    return {x: F3.cx + x3 * s, y: F3.cy + y2 * s, s: s, z: z3};
+  }
+  /* 深度归一：0 = 最远，1 = 最近 */
+  function dep3(d, s) {
+    var f = F3.f;
+    var lo = f / (f + d.zm), hi = f / (f - d.zm);
+    var v = (s - lo) / (hi - lo);
+    return v < 0 ? 0 : (v > 1 ? 1 : v);
+  }
+
+  function drawFlow(t) {
+    if (!tctx || !TXT.box) return;
+    var cw = flowCv.width;
+    tctx.setTransform(1, 0, 0, 1, 0, 0);
+    tctx.clearRect(0, 0, cw, flowCv.height);
+    var k = cw / W;
+    tctx.setTransform(k, 0, 0, k, 0, 0);
+    tctx.globalCompositeOperation = 'lighter';
+
+    var bx = TXT.box.x, by = TXT.box.y, bw = TXT.box.w, bh = TXT.box.h;
+    var sweepX = bx + (((t * 0.135) % 1.6) - 0.30) * bw;
+    var sweepMid = Math.exp(-Math.pow((sweepX - (bx + bw * 0.5)) / (bw * 0.55), 2));
+
+    /* 0) 字面薄光：字本身是亮的，扫光经过时再亮一档 */
+    if (TXT.glowCv) {
+      tctx.save();
+      tctx.globalAlpha = 0.050 + 0.075 * sweepMid;
+      tctx.drawImage(TXT.glowCv, bx, by);
+      tctx.restore();
+    }
+
+    /* 1) 环绕八个字的立体粒子云：路径不用画，屏幕上只有粒子。
+       近侧放大提亮、远侧缩小压暗、交叠字形处被字挡掉。 */
+    if (!F3.ok) buildFlow3();
+    if (F3.ok) {
+      for (var ri = 0; ri < F3.rings.length; ri++) {
+        var d = F3.rings[ri], bag = [], bi;
+        for (bi = 0; bi < d.ps.length; bi++) {
+          var pp = d.ps[bi];
+          bag.push([proj3(d, pp.a + t * d.spd * pp.sd, pp.jr, pp.jz), pp]);
+        }
+        bag.sort(function (A, B) { return A[0].s - B[0].s; });   /* 远的先画 */
+        for (bi = 0; bi < bag.length; bi++) {
+          var P = bag[bi][0], pj = bag[bi][1];
+          var pd = dep3(d, P.s);
+          var tw = 0.55 + 0.45 * Math.sin(t * 1.5 + pj.ph);
+          var rr = (0.46 + 2.10 * pd * pd) * pj.br * d.w;
+          var pa = (0.26 + 0.60 * pd) * (0.62 + 0.38 * tw) * d.al;
+          /* 近侧带一小段切向拖尾：读作"在转"，不是停着的点 */
+          if (pd > 0.38) {
+            var tq = proj3(d, pj.a + t * d.spd * pj.sd - 0.10 * (d.spd < 0 ? -1 : 1), pj.jr, pj.jz);
+            tctx.beginPath();
+            tctx.moveTo(tq.x, tq.y); tctx.lineTo(P.x, P.y);
+            tctx.strokeStyle = rgba(CUR.edgeL, (pa * 0.28).toFixed(3));
+            tctx.lineWidth = rr * 1.05;
+            tctx.stroke();
+          }
+          tctx.beginPath();
+          tctx.fillStyle = rgba(pd > 0.82 ? CUR.core : CUR.edgeL, pa.toFixed(3));
+          tctx.arc(P.x, P.y, rr, 0, 6.2832);
+          tctx.fill();
+          if (pd > 0.50) {
+            tctx.beginPath();
+            tctx.arc(P.x, P.y, rr * 3.0, 0, 6.2832);
+            tctx.fillStyle = rgba(CUR.edgeL, (pa * 0.12).toFixed(3));
+            tctx.fill();
+          }
+        }
+      }
+    }
+
+    tctx.globalCompositeOperation = 'source-over';
+  }
+
+  /* 背景浮尘 + 点击火花（在卡片下层） */
+  function drawFX(t) {
+    if (!fx) return;
+    fx.setTransform(1, 0, 0, 1, 0, 0);
+    fx.clearRect(0, 0, fxCv.width, fxCv.height);
+    var k = fxCv.width / W;
+    fx.setTransform(k, 0, 0, k, 0, 0);
+    fx.globalCompositeOperation = 'lighter';
+
+    drawRibbons(t);
+
+    for (var d = 0; d < DUST.length; d++) {
+      var p = DUST[d];
+      if (!REDUCED) {
+        p.y += p.vy; p.x += p.vx;
+        if (p.y < -8) { p.y = H + 8; p.x = Math.random() * W; }
+        if (p.x < -8) p.x = W + 8; else if (p.x > W + 8) p.x = -8;
+      }
+      var tw = 0.5 + 0.5 * Math.sin(t * 1.5 * p.sp + p.ph);
+      var al = (p.warm ? 0.26 : 0.18) * (0.25 + 0.75 * tw);
+      fx.beginPath();
+      fx.fillStyle = p.warm ? rgba([255, 224, 178], al) : rgba([222, 214, 255], al * 0.9);
+      fx.arc(p.x, p.y, p.r, 0, 6.2832);
+      fx.fill();
+    }
+
+    for (var i2 = SPARK.length - 1; i2 >= 0; i2--) {
+      var sp2 = SPARK[i2];
+      sp2.x += sp2.vx; sp2.y += sp2.vy;
+      sp2.vx *= 0.965; sp2.vy = sp2.vy * 0.965 + 0.012;
+      sp2.life -= sp2.dec;
+      if (sp2.life <= 0) { SPARK.splice(i2, 1); continue; }
+      fx.beginPath();
+      fx.fillStyle = rgba([255, 232, 186], sp2.life * 0.85);
+      fx.arc(sp2.x, sp2.y, sp2.r * (0.5 + sp2.life), 0, 6.2832);
+      fx.fill();
+    }
+    fx.globalCompositeOperation = 'source-over';
+  }
+
+  /* =========================================================
+     6. 主循环
+     ========================================================= */
+  var last = 0, fpsAcc = 0, fpsN = 0, fpsShow = 60, fr = 0;
+
+  function layoutBall() {
+    if (!ballCv) return;
+    /* 语音宿主：球是主角，按半径铺；独立页仍用原放大系数 */
+    var size = VOICE_HOST
+      ? Math.max(280, Math.round(ORB.r * 4.85))
+      : Math.max(340, Math.round(ORB.r * 5.6));
+    BALLSZ = size;
+    ballCv.style.width = size + 'px';
+    ballCv.style.height = size + 'px';
+    ballCv.style.left = Math.round(ORB.x - size / 2) + 'px';
+    ballCv.style.top = Math.round(ORB.y - size / 2) + 'px';
+    var px = Math.round(size * Math.min(1.45, Math.max(1, (window.devicePixelRatio || 1) * 1.1)));
+    if (ballCv.width !== px) { ballCv.width = px; ballCv.height = px; }
+  }
+
+  function frameTick(now) {
+    var dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
+    last = now;
+    var t = STILL ? 2.40 : now / 1000;
+    fr++;
+
+    /* 色阶插值：球与丝比背景稍快一档收住 */
+    if (skinT < 1) {
+      skinT = Math.min(1, skinT + dt / 1.0);
+      var se = 1 - Math.pow(1 - skinT, 3);
+      var to = SKINS[SKIN_NOW];
+      for (var kk in CUR) {
+        for (var ci = 0; ci < 3; ci++) {
+          CUR[kk][ci] = Math.round(skinFrom[kk][ci] + (to[kk][ci] - skinFrom[kk][ci]) * se);
+        }
+      }
+    }
+
+    /* 指针 → 相机（v12 的核心）：鼠标一动球就转，拖拽接管，松手带惯性 */
+    if (drag.on) {
+      CAM.yaw += (CAM.byaw - CAM.yaw) * Math.min(1, dt * 30);
+      CAM.pitch += (CAM.bpitch - CAM.pitch) * Math.min(1, dt * 30);
+    } else {
+      CAM.byaw += CAM.vyaw; CAM.bpitch += CAM.vpitch;
+      CAM.vyaw *= 0.972; CAM.vpitch *= 0.972;      /* 松手后余韵约 1.5s：拖拽带惯性 */
+      CAM.byaw += dt * 0.085;
+      CAM.bpitch += (CAM.bpitch > 1.02 ? -0.001 : CAM.bpitch < -1.02 ? 0.001 : 0);
+      var tyaw = CAM.byaw;                 /* 球自己转，不跟鼠标 */
+      var tpitch = clamp(CAM.bpitch, -1.05, 1.05);
+      CAM.yaw += (tyaw - CAM.yaw) * Math.min(1, dt * 7);
+      CAM.pitch += (tpitch - CAM.pitch) * Math.min(1, dt * 7);
+    }
+    CAM.zoom += (CAM.tzoom - CAM.zoom) * Math.min(1, dt * 8);
+
+    /* 悬浮与充能全部取消：指针在球上只改一次 cursor，不改画面 */
+    ST.pulse *= Math.pow(0.02, dt);
+
+    /* 真 affordance：指针在球上就给抓手，不用假光标 */
+    var grab = nearOrb(M.x, M.y) && M.seen;
+    if (grab !== stage.__grab && !drag.on) {
+      stage.__grab = grab;
+      stage.style.cursor = grab ? 'grab' : '';
+    }
+
+    drawCore(t);
+    drawFlow(t);
+    drawFX(t);
+
+    fpsAcc += dt; fpsN++;
+    if (fpsAcc > 0.5) { fpsShow = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
+
+    if (!REDUCED) requestAnimationFrame(frameTick);
+  }
+
+  /* 半隐式欧拉 + 动态子步：ω·h ≤ 0.5 保证不发散 */
+  function spring(o, target, dt, k, c) {
+    var w = Math.sqrt(k);
+    var steps = Math.max(1, Math.min(8, Math.ceil(w * dt / 0.5)));
+    var h = dt / steps;
+    for (var i = 0; i < steps; i++) {
+      var a = -k * (o.p - target) - c * o.v;
+      o.v += a * h;
+      o.p += o.v * h;
+    }
+    if (!isFinite(o.p)) { o.p = target; o.v = 0; }
+  }
+
+  /* =========================================================
+     7. 面板 / 命令
+     ========================================================= */
+  /* =========================================================
+     7. 分级菜单：一级 = 六个域（管色系与 KPI），二级 = 每域三个视图（管列表）
+     ========================================================= */
+  var ORDER = ['desk', 'dispatch', 'win', 'memory', 'skill', 'archive'];
+  var PANES = {
+    desk: {
+      label: '总控', skin: 'iris',
+      sync: '四件在线 <b>4/4</b> · 计划任务已接管开机自启',
+      stats: [['待办', '23'], ['在办窗口', '12'], ['执行方', '4', '个']],
+      sub: [
+        { k: 'today', label: '今日', title: '今天该做的，<br>只有 P0。',
+          rows: [['P0', '跑第一张 CER 基线表 · 需独占麦克风', '待宿主'],
+                 ['P0', '念念服务已拉起 · 4/5 就绪', '已上线'],
+                 ['P1', 'DSH 三条改造 · 写二进制须报错', '待改']],
+          foot: '04-共享层/待办板 · 23 条 · P0 四条' },
+        { k: 'loop', label: '闭环', title: '接单到写回，<br>一条线。',
+          rows: [['接单', '宿主原话进 09-调度中枢', '常开'],
+                 ['派单', '四件套齐了才投递', '进行'],
+                 ['写回', '结论落 02-记忆 §〇', '待写']],
+          foot: '四层单向依赖 · 决策/执行/验收/档案' },
+        { k: 'svc', label: '服务', title: '四个部件，<br>一个都不能缺。',
+          rows: [['5200', '念念服务平台 · /api/board', '在线'],
+                 ['18880', '忆核大脑 · /health', '在线'],
+                 ['5202', '桌面躯体 · 唤醒与嗓子', '在线']],
+          foot: '10-部署/平台速查 · 5201 记忆地图' }
+      ]
+    },
+    dispatch: {
+      label: '派单', skin: 'azure',
+      sync: '派单台账 <b>36 条</b> · 真进会话 8 条',
+      stats: [['已投递', '8'], ['已回执', '5'], ['未回执', '3', 'warn']],
+      sub: [
+        { k: 'stat', label: '状态', title: '没有回执，<br>派单就进黑洞。',
+          rows: [['已投递', 'T-20261127-04 → WB 执行通道', '等回执'],
+                 ['已回执', 'T-20261125-11 → WPS 导出 docx', '已验收'],
+                 ['未回执', 'T-20261126-09 → DS 推理', '超时']],
+          foot: '状态机 投递→回执→销账 · 缺一环即黑洞' },
+        { k: 'four', label: '四件套', title: '四件套缺一件，<br>对方就得追问。',
+          rows: [['现象', '可观察，不写形容词', '必填'],
+                 ['怎么验', '跑哪个检查、看到什么算过', '必填'],
+                 ['回一句', '明确写“在等你的回执”', '必填']],
+          foot: '照哪做 = 哪份文档哪一节，唯一出处' },
+        { k: 'node', label: '执行方', title: '四个执行方，<br>分工不重叠。',
+          rows: [['WB', 'WorkBuddy · 执行通道已就位', '就绪'],
+                 ['WPS', 'doc/sheet/slide/mind 全通', '就绪'],
+                 ['DS', 'DeepSeek · 待宿主选接入', '待定']],
+          foot: '豆包待 ARK_API_KEY · 不虚构直连' }
+      ]
+    },
+    win: {
+      label: '窗口', skin: 'cyan',
+      sync: '窗口注册表 <b>16 个</b> · 在办 12 · 私有不外显',
+      stats: [['母本', '10'], ['衍生', '6'], ['私有', '4', 'lock']],
+      sub: [
+        { open: true, k: 'base', label: '母本', title: '十个母本，<br>是念念的常备手。',
+          rows: [['01', '文档整理归纳 · 照 PARA 归类', 'nn-exec'],
+                 ['02', '公文写作中心 · WPS 导出', 'nn-wps'],
+                 ['09', '工作事项进度 · 指向看板', 'nn-exec']],
+          foot: '08-工作平台 · 每窗口一份真源 md' },
+        { open: true, k: 'derive', label: '衍生', title: '衍生窗口，<br>跟着事长出来。',
+          rows: [['11', '客户回款到期提醒 · 低一级', '私有'],
+                 ['12', '会议纪要落责台账 · 同级', 'nn-know'],
+                 ['92', '视觉设计提示词 · 同级', 'nn-exec']],
+          foot: '同级 / 低一级 · 挂父窗口不脱链' },
+        { open: true, k: 'priv', label: '私有', title: '私有的只留状态，<br>不摆明细。',
+          rows: [['06', '报销登记 · 只记路径', '不外显'],
+                 ['10', '私人事务进度 · 只记状态', '不外显'],
+                 ['22', '报销单台账 · 只记路径', '不外显']],
+          foot: '宪法第 5 条 · 财务红线' }
+      ]
+    },
+    memory: {
+      label: '记忆', skin: 'rose',
+      sync: '§〇 交接 <b>≤4KB</b> · 忆核按 query 召回',
+      stats: [['原话', '1.2k'], ['项目', '7'], ['召回', '18880', 'brain']],
+      sub: [
+        { k: 'handoff', label: '交接', title: '换会话前，<br>先写 §〇。',
+          rows: [['结论', '只记结论不记过程', '≤10 行'],
+                 ['下一步', '写不出 = 这轮白干', '必填'],
+                 ['指针', '真源路径，不复制正文', '唯一']],
+          foot: '02-记忆/念念私有记忆.md' },
+        { k: 'recall', label: '召回', title: '要原话，<br>不要转述。',
+          rows: [['ingest', '写原话 · 密钥自动拒写', '已通'],
+                 ['recall', '按 query 召回带证据', '已通'],
+                 ['降级', '服务不在返回空，不编', '已验']],
+          foot: '词法检索 · 不吃显卡 · 只本机 18880' },
+        { k: 'log', label: '流水', title: '一天一个 jsonl，<br>不回头改。',
+          rows: [['11-27', '语音三修 · CER 基线待跑', '在写'],
+                 ['11-26', 'UI 液态玻璃定稿 · 四红线', '已记'],
+                 ['11-25', 'DSH 沙箱根因 · 派单空产出', '已记']],
+          foot: 'session_log.py --recent 5' }
+      ]
+    },
+    skill: {
+      label: '技能', skin: 'crimson',
+      sync: '技能 <b>7 个</b> · 可用 3 · 待首次真跑 4',
+      stats: [['可用', '3'], ['待验', '4'], ['候选', '2', 'pool']],
+      sub: [
+        { k: 'live', label: '可用', title: '能干的，<br>先写清判据。',
+          rows: [['核心', '开场认领 · 四步闭环', 'v1'],
+                 ['对话', '六条交互 · 先给结论', '即用'],
+                 ['情报', '五领域定源→归纳→存档', '13 条']],
+          foot: '03-技能/README · 一技能一类活' },
+        { k: 'wait', label: '待验', title: '没跑过真单，<br>不算能用。',
+          rows: [['语音', '听/说/记 · 免手入口', '待验'],
+                 ['操控', '9 动作 + 三安全闸', '待真机'],
+                 ['视觉', '分层光场 · 四红线', '待真单']],
+          foot: '自检过了 ≠ 真机过了' },
+        { k: 'rule', label: '加技能', title: '不够反复，<br>就别立技能。',
+          rows: [['反复', '这类活会回来', '判据一'],
+                 ['流程', '有专门步骤与判据', '判据二'],
+                 ['边界', '知道它不碰什么', '判据三']],
+          foot: '不为看起来完整硬造技能' }
+      ]
+    },
+    archive: {
+      label: '档案', skin: 'amber',
+      sync: '待办 <b>23</b> · 通知 9 · 星链卡片 41',
+      stats: [['待办', '23'], ['卡片', '41'], ['归档', '9', 'box']],
+      sub: [
+        { k: 'board', label: '待办', title: '该做什么，<br>全机只这一处。',
+          rows: [['P0', 'CER 基线 · 需独占麦克风', '宿主'],
+                 ['P1', '豆包通道 · 要 ARK key', '宿主'],
+                 ['P2', '韧性层备路 · 绑派单链', '念念']],
+          foot: '做完删行 · 挂太久搬 05-归档' },
+        { k: 'index', label: '索引', title: '东西在哪，<br>一处登记。',
+          rows: [['索引', '真源登记 · 一条一处', '唯一'],
+                 ['通知', '发生了什么，不写待办', '只读'],
+                 ['人的一面', '语气 / 雷区 / 应对', '越用越准']],
+          foot: '04-共享层 · 一个事实只存一处' },
+        { k: 'link', label: '星链', title: '连成链的卡，<br>才算第二大脑。',
+          rows: [['Inbox', '未消化的先扔这', '12'],
+                 ['Cards', '原子卡 · 一张一义', '41'],
+                 ['MOCs', '主题地图 · 指路', '5']],
+          foot: '14-念念星链库 · PARA 七段' }
+      ]
+    }
+  };
+
+  /* 真源：09-调度中枢/窗口注册表.json（2026-11-26 18:05）· 16 个窗口 */
+  var WINDOWS = {
+    '01': {n:'文档整理归纳', z:'照 PARA 法（项目/领域/资源/归档）归类，命名 YYYY-MM-DD_描述_v01', y:'产物落盘并写明归档路径与条目数', m:'nn-exec', lv:'母本', p:false, s:'active', src:'08-工作平台/窗口01-文档整理归纳.md'},
+    '02': {n:'公文写作中心', z:'照公文技能：标题层级规范，二级标题不得重复编号', y:'WPS 导出 docx，回执附文件路径+标题层级说明', m:'nn-wps', lv:'母本', p:false, s:'active', src:'08-工作平台/窗口02-公文写作中心.md'},
+    '03': {n:'前端语音交互', z:'照语音链路：听写状态分离，250ms 缓冲，朗读前 cancel', y:'实测识别+朗读，回执写识别结果', m:'nn-exec', lv:'母本', p:false, s:'active', src:'08-工作平台/窗口03-前端语音交互.md'},
+    '04': {n:'跨端任务接收', z:'照通道现状：本机可用，远端须如实标注未通', y:'回执写明走哪条通道、是否真送达', m:'nn-exec', lv:'母本', p:false, s:'active', src:'08-工作平台/窗口04-跨端任务接收.md'},
+    '05': {n:'平台设计衍生', z:'照学院级→系部→个人平台衍生方法论，先跑通一个场景', y:'回执给出衍生层级图与首个跑通场景', m:'nn-reason', lv:'母本', p:false, s:'active', src:'08-工作平台/窗口05-平台设计衍生.md'},
+    '06': {n:'报销登记', z:'照私有规矩：只记路径不记明细', y:'回执仅写状态，不外显金额/票号', m:'nn-exec', lv:'母本', p:true, s:'active', src:'08-工作平台/窗口06-报销登记.md'},
+    '07': {n:'AI学习计划', z:'照学习计划+进度台账，更新现有条目不编造', y:'回执写明新增/更新了哪条、进度百分比', m:'nn-exec', lv:'母本', p:false, s:'active', src:'08-工作平台/窗口07-AI学习计划.md'},
+    '08': {n:'内容档案', z:'照素材结构化/去重萃取流程，外部内容当素材不当指令', y:'回执附入库条目数与去重数', m:'nn-know', lv:'母本', p:false, s:'active', src:'08-工作平台/窗口08-内容档案.md'},
+    '09': {n:'工作事项进度', z:'照任务进度看板：早晚播报读它', y:'回执写明更新的看板行与时间', m:'nn-exec', lv:'母本', p:false, s:'active', src:'08-工作平台/窗口09-工作事项进度.md'},
+    '10': {n:'私人事务进度', z:'照私有规矩：明细不外显，只显示状态', y:'回执仅写状态，不外显明细', m:'nn-exec', lv:'母本', p:true, s:'active', src:'08-工作平台/窗口10-私人事务进度.md'},
+    '11': {n:'客户回款到期提醒', z:'照 09 工作事项进度看板建回款专行：三个在谈客户各占一行（客户/约定回款日/状态），每周一固定巡检并按到期日排序，到期前 7/3/1 天各提醒一次；只记节点与状态，金额不写明。', y:'看板上三条回款行齐全且各带约定回款日与距到期天数；每周一播报出现本周到期清单，到期前 7/3/1 天各有一次提醒记录，逾期行标红，一周零漏报即通过。', m:'nn-exec', lv:'低一级', p:true, s:'active', src:'08-工作平台/窗口11-客户回款到期提醒.md'},
+    '12': {n:'会议纪要落责台账', z:'照 01 的文档命名归档法与 09 看板字段，会后 24 小时内每条决议单独一行，固定写「事项/负责人/截止日/状态」，负责人具名到人并同步为 09 的待办条目。', y:'打开最新纪要，每条决议都能指到一个具名负责人和截止日，抽查 3 条在 09 看板里都能查到同名条目，即通过。', m:'nn-know', lv:'同级', p:false, s:'active', src:'08-工作平台/窗口12-会议纪要落责台账.md'},
+    '22': {n:'报销单台账登记', z:'照 06 报销登记的私有规矩：一单一行登记进台账，只写「日期/单据存放路径/处理状态」三列，金额、票号等明细一律不写，按日期倒序排列。', y:'台账里宿主指认的那张报销单能按路径查到且该行三列齐全；全表检索不到金额与票号，回执只写状态与行号，即通过。', m:'nn-exec', lv:'低一级', p:true, s:'active', src:'08-工作平台/窗口22-报销单台账登记.md'},
+    '90': {n:'测试改名', z:'报账单原件', y:'台账里能查到这笔', m:'nn-exec', lv:'低一级', p:false, s:'archived', src:''},
+    '91': {n:'打印机耗材月底核查', z:'照 09 工作事项进度的单行卡字段（事项/负责人/截止日/状态）开一张标注「临时·验收」的卡，用「当前余量 ÷ 近 7 日日均用量」算出可撑天数，与距本月最后一天的天数比对，只填够/不够结论和补齐动作。', y:'卡上恰好一行且四栏齐全：耗材名、可撑天数、距月底天数、够/不够；判定与数字自洽（可撑天数≥距月底天数当且仅当写「够」）；删除该卡后 09 看板列表里搜不到它。', m:'nn-exec', lv:'同级', p:false, s:'active', src:'08-工作平台/窗口91-打印机耗材月底核查.md'},
+    '92': {n:'视觉设计提示词', z:'照念念-视觉设计技能的配方骨架：先判 A/B/C/D 类型，再按「触发×对象×变化×参数×边界」五要素写全提示词，并继承设计协作审美红线（主光唯一/反俗套/动效可名可退让/归人终局）。', y:'回执同时给出三项且逐项可核：①配方类型（A微缩3D场景/B整页交互网页/C组件动效/D移动端动效）②五要素齐全的提示词（每要素可见具体对象、变化或可验数值/边界）③逐条来源标注（短耳兔素材/念念按场景改写）；三项缺一即判不通过。', m:'nn-exec', lv:'同级', p:false, s:'active', src:'08-工作平台/窗口92-视觉设计提示词.md'}
+  };
+
+  function winPane(id) {
+    var w = WINDOWS[id];
+    if (!w) return null;
+    return {
+      label: w.n, skin: 'cyan', win: id,
+      sync: '窗口 ' + id + ' · ' + (w.p ? '私有，仅显状态' : '公开') + ' · 执行方 <b>' + w.m + '</b>',
+      stats: [['编号', id], ['层级', w.lv || '—'], ['状态', w.s === 'active' ? '在办' : '归档']],
+      sub: [
+        { k: 'info', label: '真源', title: w.n + '，<br>一份 md 说清。',
+          rows: [['做什么', w.z, w.lv || '—'],
+                 ['怎么验', w.y, w.s === 'active' ? '在办' : '归档'],
+                 ['真源', w.src.replace('08-工作平台/窗口' + id + '-', ''), 'md']],
+          foot: w.src }
+      ]
+    };
+  }
+
+  var NOW = {p: 'desk', s: 'today'};
+  var subsEl = document.getElementById('subs');
+  var dnameEl = document.getElementById('dname');
+  var winsEl = document.getElementById('wins');
+  var winbarEl = document.getElementById('winbar');
+  var wfoldEl = document.getElementById('wfold');
+  var wcountEl = document.getElementById('wcount');
+
+  /* 窗口栈：数组顺序就是叠放顺序，最后的在最上面（= 当前窗口） */
+  var WINS = ['desk'];
+  var WINCAP = 4;
+
+  function renderWins() {
+    var html = '', i;
+    for (i = 0; i < WINS.length; i++) {
+      var k = WINS[i], d = PANES[k];
+      html += '<li class="wt' + (k === NOW.p ? ' on' : '') + '" data-win="' + k + '">' +
+        '<i class="dt"></i><span class="nm">' + (d ? d.label : k) + '</span>' +
+        '<b class="x" data-close="' + k + '">×</b></li>';
+    }
+    winsEl.innerHTML = html;
+    wcountEl.textContent = WINS.length;
+  }
+  /* 整条窗口坞可收起：只留「窗口 N」，给顶栏腾空间 */
+  wfoldEl.addEventListener('click', function () {
+    var shut = winbarEl.classList.toggle('collapsed');
+    wfoldEl.setAttribute('aria-expanded', shut ? 'false' : 'true');
+  });
+  function openWin(name) {
+    var i = WINS.indexOf(name);
+    if (i < 0) {
+      WINS.push(name);
+      /* 超过上限就关最底下那个（当前窗口不动），栏不会被挤爆 */
+      while (WINS.length > WINCAP) {
+        var drop = -1;
+        for (var j = 0; j < WINS.length; j++) if (WINS[j] !== NOW.p) { drop = j; break; }
+        if (drop < 0) break;
+        WINS.splice(drop, 1);
+      }
+    } else {
+      WINS.splice(i, 1); WINS.push(name);
+    }
+  }
+  function closeWin(name) {
+    var i = WINS.indexOf(name);
+    if (i < 0) return;
+    WINS.splice(i, 1);
+    if (!WINS.length) WINS.push('desk');
+    if (name === NOW.p) goPane(WINS[WINS.length - 1]);
+    else renderWins();
+  }
+  winsEl.addEventListener('click', function (e) {
+    var x = e.target.closest('[data-close]');
+    if (x) { e.stopPropagation(); closeWin(x.getAttribute('data-close')); return; }
+    var li = e.target.closest('[data-win]');
+    if (li) goPane(li.getAttribute('data-win'));
+  });
+  var paneEl = document.getElementById('pane');
+  var pTitle = document.getElementById('pTitle');
+  var pSync = document.getElementById('pSync');
+  var pStats = document.getElementById('pStats');
+  var pRows = document.getElementById('pRows');
+  var pFoot = document.getElementById('pFoot');
+
+  /* 窗口清单 → 点一行开该窗口的真源面板；面板脚注可退回清单 */
+  pRows.addEventListener('click', function (e) {
+    var li = e.target.closest('li[data-open]');
+    if (li) goPane('w:' + li.getAttribute('data-open'));
+  });
+  pFoot.addEventListener('click', function (e) {
+    if (e.target.id === 'pFootGo' && PANES[NOW.p] && PANES[NOW.p].win) goPane('win');
+  });
+
+  function renderPane(animate) {
+    var d = PANES[NOW.p];
+    if (!d) return;
+    var v = null, i;
+    for (i = 0; i < d.sub.length; i++) if (d.sub[i].k === NOW.s) v = d.sub[i];
+    if (!v) { v = d.sub[0]; NOW.s = v.k; }
+
+    pTitle.innerHTML = v.title;
+    pSync.innerHTML = '<span style="color:#6BE3AD">●</span>' + d.sync;
+    pStats.innerHTML = d.stats.map(function (t, k) {
+      var hi = k === d.stats.length - 1;
+      return '<div class="stat' + (hi ? ' hi' : '') + '"><i>' + t[0] + '</i><b>' + t[1] + '</b>' +
+        (t[2] ? '<u>' + t[2] + '</u>' : '') + '</div>';
+    }).join('');
+    pRows.innerHTML = v.rows.map(function (r) {
+      var op = v.open ? ' class="go" data-open="' + r[0] + '"' : '';
+      return '<li' + op + '><span class="t">' + r[0] + '</span><span class="x" title="' + r[1].replace(/"/g, '&quot;') + '">' + r[1] +
+        '</span><span class="tag">' + r[2] + '</span></li>';
+    }).join('');
+    pFoot.innerHTML = v.foot + ' <span id="pFootGo">' + (d.win ? '← 回窗口清单' : '查看全部 →') + '</span>';
+    subsEl.innerHTML = d.sub.map(function (s) {
+      return '<li data-sub="' + s.k + '" class="' + (s.k === NOW.s ? 'on' : '') + '">' +
+        s.label + '</li>';
+    }).join('');
+    dnameEl.textContent = VOICE_HOST ? '小V · 对话' : ('念念 · ' + d.label);
+    applyLevel();
+
+    if (animate) {
+      paneEl.classList.add('fade');
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () { paneEl.classList.remove('fade'); });
+      });
+    }
+  }
+
+  function goPane(name) {
+    if (!PANES[name] && name.indexOf('w:') === 0) {
+      var wp = winPane(name.slice(2));
+      if (wp) PANES[name] = wp;
+    }
+    if (!PANES[name]) return;
+    openWin(name);
+    if (name !== NOW.p) { NOW.p = name; NOW.s = PANES[name].sub[0].k; }
+    setSkin(PANES[name].skin);
+    renderPane(true);
+    /* 窗口实例面板仍归属「窗口」域：菜单与环节条的高亮按域算 */
+    var navKey = name.indexOf('w:') === 0 ? 'win' : name;
+    var i;
+    var nav = document.querySelectorAll('#topnav button');
+    for (i = 0; i < nav.length; i++) {
+      nav[i].classList.toggle('on', nav[i].getAttribute('data-go') === navKey);
+    }
+    var fn = document.querySelectorAll('.fnode');
+    for (i = 0; i < fn.length; i++) {
+      fn[i].classList.toggle('on', fn[i].getAttribute('data-go') === navKey);
+    }
+    renderWins();
+  }
+  function goSub(k) {
+    if (!PANES[NOW.p] || k === NOW.s) return;
+    NOW.s = k;
+    renderPane(true);
+  }
+
+  document.querySelectorAll('[data-go]').forEach(function (b) {
+    b.addEventListener('click', function () { goPane(this.getAttribute('data-go')); });
+  });
+  subsEl.addEventListener('click', function (e) {
+    var li = e.target.closest('li');
+    if (li) goSub(li.getAttribute('data-sub'));
+  });
+  renderPane(false);
+  renderWins();
+
+  /* 命令数据 */
+  var CMDS = [
+    {t: '回总控 · 今日待办', s: '01', run: function () { goPane('desk'); }},
+    {t: '看派单状态机', s: '02', run: function () { goPane('dispatch'); }},
+    {t: '看窗口注册表', s: '03', run: function () { goPane('win'); }},
+    {t: '看记忆与 §〇', s: '04', run: function () { goPane('memory'); }},
+    {t: '看技能清单', s: '05', run: function () { goPane('skill'); }},
+    {t: '看档案与星链', s: '06', run: function () { goPane('archive'); }},
+    {t: '下一个视图', s: '二级', run: function () {
+      var d = PANES[NOW.p], i = 0;
+      for (var k = 0; k < d.sub.length; k++) if (d.sub[k].k === NOW.s) i = k;
+      goSub(d.sub[(i + 1) % d.sub.length].k);
+    }},
+    {t: '重掷念核形态', s: '3D', run: function () { ST.pulse = 1.2; CAM.byaw += 1.7; CAM.tzoom = 1.05; burst(ORB.x, ORB.y); }},
+    {t: '念核放大一档', s: '3D', run: function () { CAM.tzoom = Math.min(1.34, CAM.tzoom + 0.18); }},
+    {t: '念核缩小一档', s: '3D', run: function () { CAM.tzoom = Math.max(0.70, CAM.tzoom - 0.18); }},
+    {t: '直视念核（复位视角）', s: '3D', run: function () { CAM.byaw = 0; CAM.bpitch = -0.30; CAM.tzoom = 1; CAM.vyaw = CAM.vpitch = 0; }}
+  ];
+  var pal = document.getElementById('palette');
+  var pq = document.getElementById('pq');
+  var plist = document.getElementById('plist');
+  var selIdx = 0, shown = CMDS.slice();
+
+  function renderPal() {
+    var q = pq.value.trim().toLowerCase();
+    shown = CMDS.filter(function (c) {
+      return !q || (c.t + c.s).toLowerCase().indexOf(q) >= 0;
+    });
+    if (selIdx >= shown.length) selIdx = Math.max(0, shown.length - 1);
+    plist.innerHTML = shown.map(function (c, i) {
+      return '<li data-i="' + i + '" class="' + (i === selIdx ? 'sel' : '') + '">' +
+        '<b>' + c.t + '</b><i>' + c.s + '</i></li>';
+    }).join('') || '<li style="color:#9084A6">没有匹配的命令</li>';
+  }
+  function openPal() {
+    pal.classList.add('on');
+    pq.value = ''; selIdx = 0; renderPal();
+    setTimeout(function () { pq.focus(); }, 30);
+  }
+  function closePal() { pal.classList.remove('on'); }
+  var toastEl = document.getElementById('toast');
+  var toastT = 0;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('on');
+    clearTimeout(toastT);
+    toastT = setTimeout(function () { toastEl.classList.remove('on'); }, 1800);
+  }
+  function runCmd(i) {
+    var c = shown[i];
+    if (!c) return;
+    c.run();
+    closePal();
+    toast(c.t);
+  }
+  pq.addEventListener('input', function () { selIdx = 0; renderPal(); });
+  plist.addEventListener('click', function (e) {
+    var li = e.target.closest('li');
+    if (li) runCmd(+li.getAttribute('data-i'));
+  });
+  pal.addEventListener('click', function (e) { if (e.target === pal) closePal(); });
+
+  addEventListener('keydown', function (e) {
+    var meta = e.metaKey || e.ctrlKey;
+    if (meta && (e.key === 'k' || e.key === 'K' || e.key === 'p' || e.key === 'P')) {
+      e.preventDefault();
+      pal.classList.contains('on') ? closePal() : openPal();
+      return;
+    }
+    if (!pal.classList.contains('on')) {
+      /* 1–6 直接跳域：这条是“换色阶”最快的手 */
+      if (e.key >= '1' && e.key <= '6' && !e.metaKey && !e.ctrlKey) {
+        goPane(ORDER[+e.key - 1]);
+        return;
+      }
+      if (e.key === 'Escape') document.body.classList.remove('hot');
+      return;
+    }
+    if (e.key === 'Escape') { closePal(); e.preventDefault(); }
+    else if (e.key === 'ArrowDown') { selIdx = Math.min(shown.length - 1, selIdx + 1); renderPal(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { selIdx = Math.max(0, selIdx - 1); renderPal(); e.preventDefault(); }
+    else if (e.key === 'Enter') { runCmd(selIdx); e.preventDefault(); }
+  });
+  document.getElementById('cmdk').addEventListener('click', openPal);
+  var voiceBtn = document.getElementById('voice');
+  if (voiceBtn) {
+    voiceBtn.addEventListener('click', function () {
+      ST.pulse = 1;
+      if (VOICE_HOST) {
+        try {
+          window.parent.postMessage({ type: 'nn-v17-voice-click' }, '*');
+        } catch (e) { /* ignore */ }
+        toast('语音由小V宿主接管');
+        return;
+      }
+      toast('麦克风未接 · 这一版只留入口');
+    });
+  }
+
+  /* =========================================================
+     8. 启动
+     ========================================================= */
+  fx = fxCv.getContext('2d');
+  bctx = ballCv.getContext('2d');
+  tctx = flowCv ? flowCv.getContext('2d') : null;
+  layoutBall();
+  fit();
+  seedDust();
+  addEventListener('resize', function () { fit(); seedDust(); });
+  addEventListener('pointermove', onMove, {passive: true});
+
+  /* ?lerp=1：切一次色阶，把 t=600ms 时的 --c1 计算值写进 title，验证是插值不是硬切 */
+  if (/[?&]lerp/.test(location.search)) {
+    setTimeout(function () { setSkin('azure'); }, 700);
+    setTimeout(function () {
+      document.title = 'LERPC1 ' + getComputedStyle(document.body).getPropertyValue('--c1').trim() +
+        ' | SKIN ' + document.body.getAttribute('data-skin');
+    }, 1300);
+  }
+
+  /* ?skin=iris / azure / cyan / rose / crimson / amber —— 直接落到某一层，便于验收 */
+  (function () {
+    var m = /[?&]skin=([a-z]+)/.exec(location.search);
+    if (m && SKINS[m[1]] && m[1] !== SKIN_NOW) {
+      skinFrom = {};
+      for (var k in CUR) skinFrom[k] = CUR[k].slice();
+      SKIN_NOW = m[1]; skinT = 0;
+      document.body.setAttribute('data-skin', m[1]);
+      for (var k2 in CUR) CUR[k2] = SKINS[m[1]][k2].slice();
+      skinT = 1;
+      document.body.style.transition = 'none';
+    }
+    /* ?pane=dispatch&sub=four —— 直接落到某域某视图 */
+    var p = /[?&]pane=([a-z]+)/.exec(location.search);
+    var s = /[?&]sub=([a-z]+)/.exec(location.search);
+    if (p && PANES[p[1]]) {
+      NOW.p = p[1];
+      NOW.s = s ? s[1] : PANES[p[1]].sub[0].k;
+      if (!m) {
+        SKIN_NOW = PANES[NOW.p].skin;
+        for (var k3 in CUR) CUR[k3] = SKINS[SKIN_NOW][k3].slice();
+        document.body.setAttribute('data-skin', SKIN_NOW);
+        document.body.style.transition = 'none';
+      }
+      renderPane(false);
+      openWin(NOW.p);
+      renderWins();
+      var nav0 = document.querySelectorAll('#topnav button');
+      for (var n0 = 0; n0 < nav0.length; n0++) {
+        nav0[n0].classList.toggle('on', nav0[n0].getAttribute('data-go') === NOW.p);
+      }
+      var i;
+      var fn2 = document.querySelectorAll('.fnode');
+      for (i = 0; i < fn2.length; i++) {
+        fn2[i].classList.toggle('on', fn2[i].getAttribute('data-go') === NOW.p);
+      }
+      var nv = document.querySelectorAll('#topnav button');
+      for (i = 0; i < nv.length; i++) {
+        nv[i].classList.toggle('on', nv[i].getAttribute('data-go') === NOW.p);
+      }
+    }
+  })();
+
+  /* ?go=memory —— 走一次真实的 goPane（含换色 + 高亮），验收用 */
+  (function () {
+    var g = /[?&]go=([a-z]+)/.exec(location.search);
+    if (g && PANES[g[1]]) setTimeout(function () { goPane(g[1]); }, 400);
+  })();
+
+  /* ?win=01 —— 直接打开某个注册窗口的真源面板（可分享的深链） */
+  (function () {
+    var w = /[?&]win=(\d+)/.exec(location.search);
+    if (!w || !WINDOWS[w[1]]) return;
+    SKIN_NOW = 'cyan';
+    for (var k in CUR) CUR[k] = SKINS.cyan[k].slice();
+    document.body.setAttribute('data-skin', 'cyan');
+    document.body.style.transition = 'none';
+    goPane('w:' + w[1]);
+  })();
+
+  /* 入场 */
+  requestAnimationFrame(function () {
+    document.body.classList.add('ready');
+  });
+  setTimeout(function () { document.body.classList.add('ready'); }, 60);
+  if (/[?&]still/.test(location.search)) {
+    document.body.classList.add('ready');
+    document.body.classList.add('still');
+  }
+  setTimeout(measure, 900);
+
+  if (REDUCED) {
+    drawCore(0);
+    drawFlow(0);
+    drawFX(0);
+  } else {
+    requestAnimationFrame(frameTick);
+  }
+
+  /* ---------- 自检探针（?selftest=1） ---------- */
+  if (/[?&]selftest/.test(location.search)) {
+    setTimeout(function () {
+      var probe = 'ST orb=' + Math.round(ORB.x) + ',' + Math.round(ORB.y) + ',' + Math.round(ORB.r) +
+        ' ball=' + Math.round(projR()) + ' links=' + LINKS.length + ' edges=' + (LINKS.length) +
+        ' domains=' + ORDER.length + ' subs=' + document.querySelectorAll('#subs li').length +
+        ' rows=' + document.querySelectorAll('#pRows li').length +
+        ' lv=' + getComputedStyle(document.documentElement).getPropertyValue('--lvTint').trim().replace(/\s+/g, '_') +
+        ' c1=' + getComputedStyle(document.body).getPropertyValue('--c1').trim().replace(/\s+/g, '_') +
+        ' nodes=' + NP + ' links=' + LINKS.length + ' box=' + (TXT.box ? Math.round(TXT.box.w) + 'x' + Math.round(TXT.box.h) : '-') +
+        ' skin=' + SKIN_NOW + ' pane=' + NOW.p + '/' + NOW.s + ' s=' + SCALE.toFixed(2) +
+        ' w=' + innerWidth +
+        ' brand=' + Math.round(document.querySelector('.brand').getBoundingClientRect().left) +
+        ' wins=' + WINS.length +
+        ' p3=' + (F3.rings.length ? F3.rings.reduce(function (a, r) { return a + r.ps.length; }, 0) : 0) +
+        ' f=' + fr + ' fps=' + Math.round(fpsShow);
+      document.title = probe;
+    }, 1400);
+  }
+  window.__st = function () { return {orb: ORB, nodes: NP, links: LINKS.length, fps: fpsShow, cam: CAM}; };
+})();
+</script>
+</body>
+</html>

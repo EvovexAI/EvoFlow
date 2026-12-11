@@ -53,7 +53,7 @@ html.dark:not([data-translucent-ui='1']) body .react-chat-surface {
 
 /* 无边框 Tauri：侧栏顶行与主列 #tauri-main-chrome 同高，避免顶条「断层」 */
 html.evopanel-tauri-frameless:not(.evopanel-macos-titlebar) .react-chat-aside-toolbar {
-  height: var(--shell-top-band, 48px);
+  height: var(--shell-top-band, 40px);
   padding: 0 2px;
   box-sizing: border-box;
 }

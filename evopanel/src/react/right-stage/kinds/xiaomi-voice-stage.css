@@ -627,6 +627,7 @@ html[data-xw-voice='1'] .react-chat-main-body.is-right-stage-open .xw-voice-host
   width: clamp(340px, 34vw, 480px) !important;
   max-width: 42vw !important;
 }
+
 @media (max-width: 900px) {
   html[data-xw-voice='1'] .xw-voice-host {
     flex: 0 0 400px !important;
@@ -766,6 +767,205 @@ html[data-xw-voice='1'] .react-chat-main-body {
 .xws-root.xws-clean {
   padding: 0;
   background: var(--xws-bg);
+}
+
+/*
+ * 临时：念念 v17 神经粒子球整页壳（iframe）。
+ * 旧点阵 / 底部焦点区隐藏；退出·放大·对话浮层仍叠在 iframe 之上。
+ * 关掉 XiaomiVoiceStage.USE_NN_V17_SHELL 即回退。
+ */
+.xws-root.is-nn-v17 {
+  background: #100916;
+}
+.xws-nn-shell {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  z-index: 2;
+  background: #100916;
+  pointer-events: auto;
+}
+.xws-root.is-nn-v17 .xws-stage,
+.xws-root.is-nn-v17 .xws-focus {
+  visibility: hidden;
+  pointer-events: none;
+}
+.xws-root.is-nn-v17 .xws-drag-strip {
+  z-index: 22;
+}
+.xws-root.is-nn-v17 .xws-chrome-top {
+  z-index: 24;
+}
+.xws-root.is-nn-v17 .xws-recent,
+.xws-root.is-nn-v17 .xws-recent-chip {
+  /* 念念壳：对话进玻璃面板，悬浮层彻底不用 */
+  display: none !important;
+}
+
+/* 玻璃面板对话槽
+ * 全屏：可大一些（下半屏）
+ * 半屏：必须收矮，否则窄左栏只剩对话、标题/球全被挤没 */
+.xws-nn-chat {
+  position: absolute;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  pointer-events: auto;
+  left: 12px;
+  right: 12px;
+  width: auto;
+  height: auto;
+  border-radius: 0 0 14px 14px;
+}
+.xws-nn-chat.is-full {
+  /* 全屏：窄列 + 从语音口下铺到近底，别只占上 1/4 */
+  top: 22%;
+  bottom: 14px;
+  left: 14px;
+  right: auto;
+  width: min(400px, calc(100% - 28px));
+  max-width: 400px;
+}
+.xws-nn-chat.is-split {
+  /* 无槽位时的半屏兜底：仍偏下，但别另造一条脱离玻璃框的底栏 */
+  top: 58%;
+  bottom: 10px;
+  height: auto;
+  max-height: 36%;
+}
+.xws-nn-chat.is-placed.is-full {
+  right: auto;
+  bottom: auto;
+  width: 400px !important;
+  max-width: 400px !important;
+}
+/*
+ * 半屏：贴 iframe 报的玻璃 .pbody（「小V·对话」框内），
+ * 勿甩到屏幕底另开一条——否则框空着、字在框外。
+ * HTML split 已把 .panel 压矮，槽位高度够用。
+ */
+.xws-nn-chat.is-placed.is-split {
+  right: auto;
+  max-height: 36% !important;
+}
+.xws-nn-chat-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 6px 10px 12px;
+  /* 更深底：宿主若是浅色主题，V4 正文默认近黑字，必须配暗底 + 强制亮字 */
+  background: linear-gradient(180deg, rgba(16, 10, 28, 0.72), rgba(10, 6, 18, 0.88));
+  border-radius: 0 0 16px 16px;
+  color: #f3eefc;
+  /*
+   * 强制暗面文字 token：覆盖浅色宿主的 --color-foreground / text-*，
+   * 否则玻璃面板里会出现「黑字压深紫 → 啥也看不见」。
+   */
+  --color-foreground: #f4eefc;
+  --color-foreground-subtle: #c8bfd8;
+  --color-foreground-subtlest: #9a90b0;
+  --foreground: #f4eefc;
+  --foreground-subtle: #c8bfd8;
+  --text-primary: #f6f1ff;
+  --text-secondary: #d2c8e4;
+  --text-tertiary: #a89cbc;
+  --chat-user-fg: #fff6e8;
+  --bg-primary: transparent;
+  --bg-card: rgba(255, 255, 255, 0.06);
+  --bg-secondary: rgba(255, 255, 255, 0.05);
+  --border-primary: rgba(255, 255, 255, 0.14);
+}
+.xws-nn-chat-body > .zcode-bridge-root,
+.xws-nn-chat-body > div {
+  flex: 1;
+  min-height: 0;
+  color: inherit;
+}
+/* 正文 / markdown / 用户句：硬提亮，盖过 Tailwind text-foreground 浅色默认 */
+.xws-nn-chat-body,
+.xws-nn-chat-body .zcode-bridge-root,
+.xws-nn-chat-body [data-v4-timeline-message-layer='true'],
+.xws-nn-chat-body .prose,
+.xws-nn-chat-body .streamdown,
+.xws-nn-chat-body p,
+.xws-nn-chat-body li,
+.xws-nn-chat-body span,
+.xws-nn-chat-body a {
+  color: #f3eefc;
+}
+.xws-nn-chat-body .text-foreground,
+.xws-nn-chat-body .text-foreground-subtle,
+.xws-nn-chat-body .text-foreground-subtlest,
+.xws-nn-chat-body [class*='text-foreground'] {
+  color: #f3eefc !important;
+}
+.xws-nn-chat-body .text-foreground-subtle,
+.xws-nn-chat-body .text-foreground-subtlest {
+  color: #c8bfd8 !important;
+}
+.xws-nn-chat-body .prose code,
+.xws-nn-chat-body code {
+  color: #ffe6c0;
+  background: rgba(255, 255, 255, 0.08);
+}
+.xws-nn-chat-body a {
+  color: #ffd7a0 !important;
+}
+.xws-nn-chat-empty {
+  margin: auto;
+  padding: 16px;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  color: rgba(226, 216, 248, 0.7);
+  text-align: center;
+}
+
+/*
+ * 状态小签：贴退出钮右侧。
+ * 必须盖过 .xws-clean .xws-status-word{font-size:28px}，否则「生成中」巨字盖住顶栏。
+ */
+.xws-root.is-nn-v17 .xws-nn-status {
+  position: absolute;
+  z-index: 24;
+  left: 108px;
+  top: 14px;
+  width: auto;
+  max-width: 40%;
+  pointer-events: auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(18, 10, 32, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #f4eeff;
+  cursor: default;
+}
+.xws-root.is-nn-v17 .xws-nn-status .xws-status {
+  margin: 0;
+  gap: 6px;
+  color: rgba(255, 214, 160, 0.95);
+  pointer-events: none;
+}
+.xws-root.is-nn-v17 .xws-nn-status .xws-status-word {
+  font-size: 11px !important;
+  letter-spacing: 0.12em !important;
+  font-weight: 600;
+  text-indent: 0 !important;
+  text-shadow: none !important;
+  animation: none !important;
+  color: inherit;
+}
+.xws-root.is-nn-v17 .xws-nn-status--speak {
+  cursor: pointer;
+  border-color: rgba(255, 214, 160, 0.4);
 }
 
 /*

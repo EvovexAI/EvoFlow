@@ -40,6 +40,17 @@ import { XiaomiVoiceSummaryHost } from '../../components/XiaomiVoiceSummaryHost.
 import { apiUrl } from '../../../lib/api-client.js'
 import './xiaomi-voice-stage.css'
 
+/**
+ * 临时壳：用 public/xiaomi-voice-nn-v17.html（念念神经粒子球）替换旧点阵舞台视觉。
+ * 旧 canvas / 底部文案区仍保留在树里，仅用 class 隐藏；关此开关即回退。
+ * 退出/放大/对话浮层仍走 React chrome。
+ */
+const USE_NN_V17_SHELL = true
+/** voice=1：页内玻璃面板让出对话槽，并向宿主 postMessage 几何 */
+const NN_V17_SHELL_SRC = '/xiaomi-voice-nn-v17.html?voice=1&v=20261210g'
+
+type NnSlotRect = { left: number; top: number; width: number; height: number }
+
 /** 舞台只暴露三态：跟流式/播报接口对齐，别再拆「待命/识别/占用」。 */
 type StageState = 'listen' | 'think' | 'speak'
 
@@ -151,6 +162,11 @@ export function XiaomiVoiceStage() {
   const [thinkingAlwaysOn, setThinkingAlwaysOn] = useState(false)
   const [wireModelId, setWireModelId] = useState('')
   const chromeMoreRef = useRef<HTMLDivElement | null>(null)
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const nnIframeRef = useRef<HTMLIFrameElement | null>(null)
+  /** 念念玻璃面板 .pbody 槽：iframe 内坐标（iframe 铺满 root 时可直接当 overlay） */
+  const [nnChatSlot, setNnChatSlot] = useState<NnSlotRect | null>(null)
+  const [nnPortalSlot, setNnPortalSlot] = useState<NnSlotRect | null>(null)
 
   const liveRef = useRef({
     session: false,
@@ -166,6 +182,95 @@ export function XiaomiVoiceStage() {
   const parsedReplyRef = useRef('')
   const liveUserTextRef = useRef<HTMLParagraphElement | null>(null)
   const liveAiTextRef = useRef<HTMLParagraphElement | null>(null)
+
+  // 念念壳：吃 iframe 汇报的玻璃面板 / 语音口几何，叠对话与状态
+  useEffect(() => {
+    if (!USE_NN_V17_SHELL || !visible) return
+    const onMsg = (ev: MessageEvent) => {
+      const data = ev.data
+      if (!data || typeof data !== 'object') return
+      if (data.type === 'nn-v17-voice-click') {
+        // 页内麦克风：播报中则打断；听/生成只 toast（页内已提示）
+        if (stateRef.current === 'speak' || liveRef.current.speaking) {
+          void interruptXiaomiFrame()
+          try {
+            stopAssistantVoicePlayback()
+          } catch {
+            /* ignore */
+          }
+        }
+        return
+      }
+      if (data.type !== 'nn-v17-slot') return
+      const body = data.body
+      if (
+        body &&
+        typeof body.left === 'number' &&
+        typeof body.top === 'number' &&
+        typeof body.width === 'number' &&
+        typeof body.height === 'number' &&
+        body.width > 40 &&
+        body.height > 40
+      ) {
+        setNnChatSlot({
+          left: body.left,
+          top: body.top,
+          width: body.width,
+          height: body.height,
+        })
+      }
+      const portal = data.portal
+      if (
+        portal &&
+        typeof portal.left === 'number' &&
+        typeof portal.top === 'number' &&
+        typeof portal.width === 'number' &&
+        typeof portal.height === 'number'
+      ) {
+        setNnPortalSlot({
+          left: portal.left,
+          top: portal.top,
+          width: portal.width,
+          height: portal.height,
+        })
+      }
+    }
+    window.addEventListener('message', onMsg)
+    return () => window.removeEventListener('message', onMsg)
+  }, [visible])
+
+  // 念念壳：相位 / 本轮短句 / 全屏|半屏 同步到页内
+  useEffect(() => {
+    if (!USE_NN_V17_SHELL || !visible) return
+    const win = nnIframeRef.current?.contentWindow
+    if (!win) return
+    const raw =
+      state === 'speak' || state === 'think'
+        ? String(reply || (state === 'think' ? '…' : '')).trim()
+        : String(transcript || lastUser || '').trim()
+    // 语音口只放短提示：播报/生成中不灌长文（对话板里已有）；听写取末 28 字
+    const line =
+      state === 'speak' || state === 'think'
+        ? ''
+        : raw.length > 28
+          ? `…${raw.slice(-28)}`
+          : raw
+    const layout = rightStageOpen ? 'split' : 'full'
+    try {
+      win.postMessage(
+        {
+          type: 'nn-v17-voice-state',
+          phase: state,
+          label: STATE_LABEL[state],
+          line,
+          layout,
+        },
+        '*',
+      )
+    } catch {
+      /* ignore */
+    }
+  }, [visible, state, reply, transcript, lastUser, rightStageOpen])
 
   useEffect(() => {
     stateRef.current = state
@@ -775,23 +880,34 @@ export function XiaomiVoiceStage() {
   }, [state, transcript, lastUser])
 
   /*
-   * 右上角对话浮层：刚打开不显示；等用户真正开口 / AI 开始回再出现。
+   * 真实对话闩：只认用户开口 / AI 思考·播报。
+   * 勿用 sessionActive——进场连上 Frame 就会 true，会立刻半屏（用户看到「打开就是半屏」）。
    * 一旦出现过就 latch；退出语音模式时清零。
    */
   useEffect(() => {
     if (!visible || hasInteracted) return
     const liveTurn =
-      sessionActive ||
       Boolean(String(transcript || '').trim()) ||
+      Boolean(String(lastUser || '').trim()) ||
+      Boolean(String(reply || '').trim()) ||
       state === 'think' ||
       state === 'speak'
     if (liveTurn) setHasInteracted(true)
-  }, [visible, hasInteracted, state, sessionActive, transcript])
+  }, [visible, hasInteracted, state, transcript, lastUser, reply])
+
+  // 念念壳：对话板已撤；平台工具开签仍可由既有 right-stage 流程半屏，这里不再为「有对话」强开右栏。
+  useEffect(() => {
+    if (visible) return
+    setHasInteracted(false)
+    setNnChatSlot(null)
+    setNnPortalSlot(null)
+  }, [visible])
 
   const stColor = STATE_COLOR[state]
   // 勿写「待命」：与员工/看板待命撞名；语音全屏打开就是在听
   const stateWord = STATE_LABEL[state]
-  const showRecent = hasInteracted
+  // 念念壳：对话板已撤；非念念壳仍用右上角近期浮层
+  const showRecent = !USE_NN_V17_SHELL && hasInteracted
   /** 右侧关着 = 语音域已铺满整窗。 */
   const voiceExpanded = !rightStageOpen
 
@@ -839,9 +955,30 @@ export function XiaomiVoiceStage() {
 
   return (
     <div
-      className={`xws-root xws-clean xws-${state} xw-voice-host${voiceExpanded ? ' is-voice-expanded' : ''}`}
+      ref={rootRef}
+      className={`xws-root xws-clean xws-${state} xw-voice-host${voiceExpanded ? ' is-voice-expanded' : ''}${
+        USE_NN_V17_SHELL ? ' is-nn-v17' : ''
+      }${USE_NN_V17_SHELL && !voiceExpanded ? ' is-nn-split' : ''}`}
       style={{ '--xws-state': stColor } as CSSProperties}
     >
+      {USE_NN_V17_SHELL ? (
+        <iframe
+          ref={nnIframeRef}
+          className="xws-nn-shell"
+          src={NN_V17_SHELL_SRC}
+          title="小V语音壳 · 神经粒子球"
+          onLoad={() => {
+            try {
+              nnIframeRef.current?.contentWindow?.postMessage({ type: 'nn-v17-request-slot' }, '*')
+            } catch {
+              /* ignore */
+            }
+          }}
+        />
+      ) : null}
+
+      {/* 念念壳：中间对话板已去掉，只留球 + 球下语音条（页内 HTML） */}
+
       {/*
         WebView2 不吃父级 data-tauri-drag-region 继承：必须单独挂一条顶栏拖动带。
         语音全屏会藏掉 .react-chat-header，没有这条就没法拖窗。
@@ -1074,12 +1211,18 @@ export function XiaomiVoiceStage() {
         )
       ) : null}
 
-      <div className="xws-stage" onClick={onInterrupt} title={state === 'speak' ? '点击打断' : undefined}>
+      {/* 旧点阵舞台：nn-v17 壳开启时 CSS 隐藏，代码先留着方便回退 */}
+      <div
+        className="xws-stage"
+        onClick={onInterrupt}
+        title={state === 'speak' ? '点击打断' : undefined}
+        aria-hidden={USE_NN_V17_SHELL || undefined}
+      >
         <canvas ref={canvasRef} className="xws-canvas" aria-hidden="true" />
       </div>
 
       {/* 底部焦点区：大号状态词 + 实时用户/AI 文本 */}
-      <div className="xws-focus" data-tauri-no-drag="">
+      <div className="xws-focus" data-tauri-no-drag="" aria-hidden={USE_NN_V17_SHELL || undefined}>
         <div className={`xws-status${state === 'listen' ? ' is-live' : ''}`} aria-live="polite">
           {state === 'listen' ? <span className="xws-state-dot" aria-hidden="true" /> : null}
           <span className="xws-status-word">{stateWord}</span>
