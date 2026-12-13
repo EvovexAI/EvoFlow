@@ -17,6 +17,11 @@ import {
   uiExtensionServiceStatus,
 } from '../lib/ui-extensions.js'
 import { attachUiExtensionBridge } from '../lib/ui-extension-bridge.js'
+import {
+  installUiExtensionInPlaceNavigation,
+  resolveUiExtensionSandbox,
+  sandboxTokensToAttr,
+} from '../lib/ui-extension-sandbox.js'
 
 let _cleanupBridge = null
 let _poll = null
@@ -282,12 +287,8 @@ async function mountFrame(page, id) {
     const entry = resolveEntry(row, id)
     if (!entry) throw new Error('缺少 ui.entry')
 
-    const sandbox = (row.manifest?.ui?.sandbox || [
-      'allow-scripts',
-      'allow-same-origin',
-      'allow-forms',
-      'allow-popups',
-    ]).join(' ')
+    // 网页版默认去掉 allow-popups，避免应用内链接新开浏览器标签跳出 EvoFlow。
+    const sandbox = sandboxTokensToAttr(resolveUiExtensionSandbox(row.manifest))
 
     const mode = row.manifest?.service?.mode || 'none'
     const stEarly = await uiExtensionServiceStatus(id).catch(() => null)
@@ -312,15 +313,13 @@ async function mountFrame(page, id) {
     })
 
     let iframeLoaded = false
-    iframe?.addEventListener(
-      'load',
-      () => {
-        iframeLoaded = true
-        // 服务本来就在跑：首屏 load 后马上揭开，不必等 ensure
-        if (gen === _mountGen && alreadyRunning) hideSkeleton(page)
-      },
-      { once: true },
-    )
+    iframe?.addEventListener('load', () => {
+      iframeLoaded = true
+      // 同域时可把 target=_blank / window.open 改成壳内跳转；跨域靠 sandbox 拦弹窗。
+      installUiExtensionInPlaceNavigation(iframe)
+      // 服务本来就在跑：首屏 load 后马上揭开，不必等 ensure
+      if (gen === _mountGen && alreadyRunning) hideSkeleton(page)
+    })
 
     const ready = alreadyRunning
       ? { ok: true, entry, state: stEarly?.state || 'running' }

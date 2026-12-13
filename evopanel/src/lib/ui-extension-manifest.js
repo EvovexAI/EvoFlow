@@ -79,7 +79,7 @@ export function parseUiExtensionManifest(raw) {
       path_prefix: String(ui.path_prefix || '/').trim() || '/',
       sandbox: Array.isArray(ui.sandbox)
         ? ui.sandbox.map((s) => String(s))
-        : ['allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-popups'],
+        : ['allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-downloads', 'allow-modals'],
     },
     permissions,
     service: {

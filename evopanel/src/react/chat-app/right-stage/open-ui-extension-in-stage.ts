@@ -105,9 +105,8 @@ export function openUiExtensionInStage(ctx: OpenUiExtensionInStageCtx, extension
         toast('Agent应用缺少入口地址（ui.entry）', 'error')
         return
       }
-      const sandbox = Array.isArray(ui.sandbox)
-        ? (ui.sandbox as unknown[]).map((s) => String(s || '').trim()).filter(Boolean)
-        : ['allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-popups']
+      const { resolveUiExtensionSandbox } = await import('../../../lib/ui-extension-sandbox.js')
+      const sandbox = resolveUiExtensionSandbox(manifest)
 
       const mode = String(
         (manifest.service && typeof manifest.service === 'object'

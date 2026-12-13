@@ -6,6 +6,10 @@ import {
   parseUiExtensionManifest,
   resolveEntryUrl,
 } from '../src/lib/ui-extension-manifest.js'
+import {
+  DEFAULT_UI_EXTENSION_SANDBOX,
+  resolveUiExtensionSandbox,
+} from '../src/lib/ui-extension-sandbox.js'
 
 describe('parseUiExtensionManifest', () => {
   it('accepts minimal remote manifest', () => {
@@ -153,5 +157,24 @@ describe('parsePortalSecondaryMenus', () => {
   it('rejects missing base or empty menus', () => {
     expect(parsePortalSecondaryMenus({ baseUrl: '', text: 'a|/x' }).ok).toBe(false)
     expect(parsePortalSecondaryMenus({ baseUrl: 'https://a.com', text: '' }).ok).toBe(false)
+  })
+})
+
+describe('resolveUiExtensionSandbox', () => {
+  it('defaults without allow-popups so web Agent apps do not spawn new browser tabs', () => {
+    const tokens = resolveUiExtensionSandbox({})
+    expect(tokens).toEqual([...DEFAULT_UI_EXTENSION_SANDBOX])
+    expect(tokens).not.toContain('allow-popups')
+  })
+
+  it('strips allow-popups unless ui.allow_popups is opted in', () => {
+    const stripped = resolveUiExtensionSandbox({
+      ui: { sandbox: ['allow-scripts', 'allow-popups', 'allow-popups-to-escape-sandbox'] },
+    })
+    expect(stripped).not.toContain('allow-popups')
+    const opted = resolveUiExtensionSandbox({
+      ui: { allow_popups: true, sandbox: ['allow-scripts'] },
+    })
+    expect(opted).toContain('allow-popups')
   })
 })

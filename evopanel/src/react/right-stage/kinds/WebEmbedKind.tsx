@@ -107,8 +107,12 @@ export const WebEmbedKind = memo(function WebEmbedKind({
     }
     const raw = String(sandbox || '').trim()
     if (raw) return raw
+    // Agent 应用：默认不放行弹窗，避免网页版点进应用后新开浏览器标签跳出 EvoFlow。
+    if (extId) {
+      return 'allow-scripts allow-same-origin allow-forms allow-modals allow-downloads'
+    }
     return 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads'
-  }, [sandbox])
+  }, [sandbox, extId])
 
   // Sync store → draft only when the address bar is not being edited.
   // Otherwise paste/type can be wiped by a re-render that still has empty pageUrl.
@@ -450,7 +454,12 @@ export const WebEmbedKind = memo(function WebEmbedKind({
               onLoad={() => {
                 setLoading(false)
                 // Extension SPAs / bridge hosts often start with an empty body — don't mark blocked.
-                if (extId) return
+                if (extId) {
+                  void import('../../../lib/ui-extension-sandbox.js')
+                    .then((m) => m.installUiExtensionInPlaceNavigation(frameRef.current))
+                    .catch(() => {})
+                  return
+                }
                 try {
                   const doc = frameRef.current?.contentDocument
                   if (doc && (!doc.body || !String(doc.body.innerHTML || '').trim())) {
