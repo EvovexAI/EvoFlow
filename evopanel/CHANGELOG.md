@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.80] - 2026-12-13
+
+相对 **1.3.79**：Agent 应用 / Web 嵌入留在应用内打开，不再误跳系统浏览器。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.80.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **Agent 应用 / 扩展嵌入**：同域链接页内跳转，桌面拦截弹窗回到扩展 iframe
+
 ## [1.3.79] - 2026-12-13
 
 相对 **1.3.78**：UI 扩展与全局右栏；V4 投影窗/滚动锚点；消息来源页脚。
