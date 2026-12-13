@@ -1094,6 +1094,13 @@ def _assemble_system_prompt(
         )
     )
 
+    # 【self-evolution-bot · 2026-12-11 · 第150轮 · 模型:Xing4.1-Preview】
+    # 给自动注入的 <knowledge_context> 块一个系统提示词里的语义定义（zh/en 双份），
+    # 否则模型只把它当「用户消息」执行其中的祈使句 → 回答发蠢。
+    _kb_ref = getattr(static, "KNOWLEDGE_REFERENCE_BLOCK", "").strip()
+    if _kb_ref:
+        blocks.append(_kb_ref)
+
     if is_im and getattr(static, "IM_CHANNEL_REPLY_BLOCK", "").strip():
         blocks.append(static.IM_CHANNEL_REPLY_BLOCK.strip())
 

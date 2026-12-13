@@ -211,6 +211,13 @@ export async function openXiaomiRightStage(opts: OpenXiaomiRightStageOpts = {}):
     } catch (e) {
       console.warn('[xiaomi-stage] mount global right-stage failed', e)
     }
+    // 宽度与主对话右栏同偏好，避免功能页小V 落到另一套 CSS fallback
+    try {
+      const { syncGlobalRightStageWidth } = await import('./sync-global-right-stage-width.js')
+      syncGlobalRightStageWidth({ persistSeed: true })
+    } catch {
+      /* ignore */
+    }
   }
 
   // 关掉旧 xm-panel / 嵌套 V4 dock，统一走 right-stage 分割

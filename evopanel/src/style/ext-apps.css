@@ -275,6 +275,20 @@
   gap: 8px;
 }
 
+.extensions-page .ext-remote-field--block {
+  flex: 1 1 100%;
+}
+
+.extensions-page .ext-portal-menus {
+  height: auto;
+  min-height: 120px;
+  padding: 8px 10px;
+  line-height: 1.45;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
 /* ── 工具栏(搜索 + 状态筛选 + 计数)──────────────────────────── */
 
 .extensions-page .ext-toolbar {

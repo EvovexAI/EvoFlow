@@ -130,25 +130,127 @@ export function parseUiExtensionManifest(raw) {
 }
 
 /** Build a remote-only lightweight manifest from form fields. */
-export function buildRemoteUiExtensionManifest({ id, name, entry }) {
+export function buildRemoteUiExtensionManifest({ id, name, entry, suite }) {
+  const originAllow = (() => {
+    try {
+      return [new URL(String(entry || '')).origin]
+    } catch {
+      return []
+    }
+  })()
   return parseUiExtensionManifest({
     schema: 1,
     id,
     name: name || id,
     version: '0.0.0',
+    suite: suite ? String(suite).trim() : undefined,
     ui: { kind: 'webview', entry },
     permissions: ['embed'],
     service: { mode: 'none' },
     bridge: {
-      origin_allowlist: (() => {
-        try {
-          return [new URL(String(entry || '')).origin]
-        } catch {
-          return []
-        }
-      })(),
+      origin_allowlist: originAllow,
     },
   })
+}
+
+/**
+ * 把「门户域名 + 二级菜单行」解析成多条远程入口。
+ * 行格式：`名称|路径或完整URL` 或 `名称|路径或完整URL|自定义id`
+ * 路径以 `/` 开头时拼到 baseUrl；已是 http(s) 则原样使用。
+ * `#` 开头为注释。
+ *
+ * @param {{ baseUrl: string, text: string, idPrefix?: string }} opts
+ * @returns {{ ok: true, suite: string, items: Array<{ id: string, name: string, entry: string }> } | { ok: false, error: string }}
+ */
+export function parsePortalSecondaryMenus({ baseUrl, text, idPrefix }) {
+  const baseRaw = String(baseUrl || '').trim().replace(/\/+$/, '')
+  if (!baseRaw) return { ok: false, error: '请填写门户域名（含 https://）' }
+  if (!/^https?:\/\//i.test(baseRaw)) {
+    return { ok: false, error: '门户域名须以 http:// 或 https:// 开头' }
+  }
+  let baseOrigin = ''
+  let hostSlug = 'portal'
+  try {
+    const u = new URL(baseRaw)
+    baseOrigin = u.origin
+    hostSlug = String(u.hostname || 'portal')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40) || 'portal'
+  } catch {
+    return { ok: false, error: '门户域名不是合法 URL' }
+  }
+
+  const slugify = (raw, fallback) => {
+    const s = String(raw || '')
+      .trim()
+      .toLowerCase()
+    let out = ''
+    for (const ch of s) {
+      if (/[a-z0-9]/.test(ch)) out += ch
+      else if (out && !out.endsWith('-')) out += '-'
+    }
+    out = out.replace(/^-+|-+$/g, '').slice(0, 48)
+    if (out && /^[a-z]/.test(out) && ID_RE.test(out)) return out
+    return fallback
+  }
+
+  const prefix = slugify(idPrefix, '') || slugify(hostSlug, 'portal')
+  const lines = String(text || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#'))
+  if (!lines.length) return { ok: false, error: '请至少填一条二级菜单（名称|路径）' }
+
+  /** @type {Array<{ id: string, name: string, entry: string }>} */
+  const items = []
+  const usedIds = new Set()
+  let i = 0
+  for (const line of lines) {
+    i += 1
+    const parts = line.split('|').map((p) => p.trim())
+    if (parts.length < 2 || !parts[0] || !parts[1]) {
+      return { ok: false, error: `第 ${i} 行格式应为：名称|路径或完整URL` }
+    }
+    const name = parts[0]
+    const pathOrUrl = parts[1]
+    const customId = parts[2] || ''
+    let entry = ''
+    if (/^https?:\/\//i.test(pathOrUrl)) {
+      entry = pathOrUrl
+    } else {
+      const path = pathOrUrl.startsWith('/') ? pathOrUrl : `/${pathOrUrl}`
+      entry = `${baseRaw}${path}`
+    }
+    try {
+      // eslint-disable-next-line no-new
+      new URL(entry)
+    } catch {
+      return { ok: false, error: `第 ${i} 行入口 URL 无效：${entry}` }
+    }
+
+    const pathSlug = slugify(
+      pathOrUrl
+        .replace(/^https?:\/\//i, '')
+        .replace(/^[^/]+\//, '')
+        .replace(/[?#].*$/, '')
+        .split('/')
+        .filter(Boolean)
+        .join('-'),
+      '',
+    )
+    let id = slugify(customId, '') || slugify(`${prefix}-${pathSlug}`, '') || `${prefix}-menu-${i}`
+    if (!ID_RE.test(id)) id = `${prefix}-menu-${i}`
+    if (usedIds.has(id)) id = `${id}-${i}`
+    if (!ID_RE.test(id)) {
+      return { ok: false, error: `第 ${i} 行无法生成合法应用 ID，请在第三列填写英文 id` }
+    }
+    usedIds.add(id)
+    items.push({ id, name, entry })
+  }
+
+  return { ok: true, suite: prefix, baseOrigin, items }
 }
 
 export function manifestHasSensitivePermissions(manifest) {

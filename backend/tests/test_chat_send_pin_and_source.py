@@ -88,6 +88,7 @@ def test_chat_send_passes_computed_session_key_to_wake(monkeypatch, _role):
     assert seen, "wake 必须被调用"
     assert seen[0]["session_key"] == computed, "算出来的 sk 丢了 → 服务端会落到 task 桶"
     assert seen[0]["pin_is_fresh"] is True, "刚算出来的键不许再被 retarget 协商换掉"
+    assert seen[0]["source"] == "chat_send", "须钉 chat_send → turn-tail 来源 employee"
 
 
 def test_chat_send_treats_unknown_source_as_platform(monkeypatch, _role):

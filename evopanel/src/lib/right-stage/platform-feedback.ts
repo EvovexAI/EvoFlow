@@ -387,6 +387,7 @@ export type PlatformAutoOpenDiag = {
 /** 诊断 + 打开；V4 / 语音旁路共用。 */
 export function tryAutoOpenPlatformProgress(
   ui: PlatformUiFeedback | null | undefined,
+  opts?: { ownerSessionKey?: string | null },
 ): PlatformAutoOpenDiag {
   if (!ui) {
     return { opened: false, reason: 'no-ui', actions: [] }
@@ -452,8 +453,16 @@ export function tryAutoOpenPlatformProgress(
     action: base.action,
     domain: base.domain,
   })
-  // 显式钉当前 UI 会话，避免 employeeProcess 等会话级签空归属后被过滤掉
-  const ownerSk = String(getCurrentRightStageSessionKey() || '').trim()
+  // 【self-evolution-bot · 2026-12-11 · 第147轮 · 模型:Xing4.1-Preview】
+  // 改了什么：归属优先用调用方显式传入的 ownerSessionKey（事件所属会话），
+  //   拿不到才回落当前 UI 会话。
+  // 为什么（用户实测「会话错乱的」）：切会话那一帧 getCurrentRightStageSessionKey()
+  //   还是旧会话 —— 12-11 会话的 platform 事件把 douyin-script-assistant 签
+  //   钉到了用户正看的 12-05 会话上，签闪现又消失（web-state 16:54:08 tabs=0）。
+  //   ownerSk 错了，isBackgroundOwner 判据跟着错，后台写入直接进了 live 表。
+  // 判据：WS 实时通道带事件会话键；tools 列表扫描（无事件上下文）仍钉当前 UI 会话。
+  const ownerSk =
+    String(opts?.ownerSessionKey || getCurrentRightStageSessionKey() || '').trim()
   const progressKind = normalizeRightStageKind(hit.openStage.kind)
   // 工作流运行类：产品预期是立刻看见实时图；其它 autoOpen 仍尊重用户收起锁
   const forceWorkflowLive =
@@ -527,8 +536,11 @@ export function tryAutoOpenPlatformProgress(
  * 共享工具：V4（ConversationTurnGroup）与旧 AG-UI 热路径都会调用。
  * 默认产品聊天以 V4 调用为准；只改调用方不够时再改本函数。
  */
-export function maybeAutoOpenPlatformProgress(ui: PlatformUiFeedback | null | undefined): boolean {
-  return tryAutoOpenPlatformProgress(ui).opened
+export function maybeAutoOpenPlatformProgress(
+  ui: PlatformUiFeedback | null | undefined,
+  opts?: { ownerSessionKey?: string | null },
+): boolean {
+  return tryAutoOpenPlatformProgress(ui, opts).opened
 }
 
 function pickLabel(obj: Record<string, unknown>, args: Record<string, unknown>): string {

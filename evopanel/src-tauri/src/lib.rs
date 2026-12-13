@@ -409,6 +409,7 @@ pub fn run() {
             ui_extensions::ui_extension_list,
             ui_extensions::ui_extension_install_manifest,
             ui_extensions::ui_extension_install_folder,
+            ui_extensions::ui_extension_install_linked_path,
             ui_extensions::ui_extension_install_zip,
             ui_extensions::ui_extension_install_suite,
             ui_extensions::ui_extension_install_content_creator,

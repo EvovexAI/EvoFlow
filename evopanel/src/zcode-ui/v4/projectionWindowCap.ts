@@ -872,6 +872,52 @@ export function evictOldestRowsForCritical(
   return [...keepNonLive, ...liveRows];
 }
 
+/**
+ * 【self-evolution-bot · 2026-12-11 · 第N轮 · 模型:Xing4.1-Preview】
+ * 渐进删行（内存巡检 warn/high 用）：只删最老「完整非直播轮」，
+ * 保留直播轮全部行 + 最近 keepCount 行。与 evictOldestRowsForCritical 的区别：
+ * 那个一次删到只剩 horizon（critical 用），这个按预算渐进删，让 heap 在
+ * high 水位就开始降，而不是爬到 critical 才动手（12-04 实测 heap 仍爬到 2948MB）。
+ *
+ * 幂等：rows.length ≤ keepCount → 原引用返回，不重建对象（第136轮空转教训）。
+ * 只删完整 turn（保留段首行必须 turnHeader），不裁半截轮；直播轮永不删。
+ */
+export function evictOldestCompleteTurns(
+  rows: readonly ConversationRow[],
+  keepCount: number,
+): readonly ConversationRow[] {
+  if (!Array.isArray(rows) || rows.length === 0) return rows;
+  const keep = Math.max(MIN_OLDER_ANCHOR_BUDGET, Math.floor(keepCount));
+  if (rows.length <= keep) return rows;
+
+  const span = liveTurnSpan(rows);
+  const liveTurnId = span ? turnIdAt(rows, span.turnStart) : "";
+  const liveRows = liveTurnId ? rowsForTurnId(rows, liveTurnId) : [];
+  if (liveRows.length === 0) {
+    // 无直播轮：保留最近 keep 行，且首行必须落在 turnHeader（完整轮，
+    // 与有直播轮分支同一判据，防裁出半截轮顶在窗首）。
+    if (rows.length <= keep) return rows;
+    let start = rows.length - keep;
+    while (start > 0 && rows[start]?.kind !== "turnHeader") start -= 1;
+    if (start <= 0) return rows; // 凑不出完整轮，宁可不动（原引用）
+    return rows.slice(start);
+  }
+
+  // 非直播行按 rowId 升序；保留尾部最新若干行，且保留段首行必须落在 turnHeader
+  const nonLive = rows.filter(
+    (row) => String(row.turnId || "").trim() !== liveTurnId,
+  );
+  const budgetForNonLive = Math.max(0, keep - liveRows.length);
+  if (nonLive.length <= budgetForNonLive) return rows;
+
+  // 从尾部往前数，凑够 budgetForNonLive 行，且首行是 turnHeader（完整轮）
+  let start = nonLive.length - budgetForNonLive;
+  while (start > 0 && nonLive[start]?.kind !== "turnHeader") start -= 1;
+  if (start <= 0) return rows; // 凑不出完整轮，宁可不动
+  const keptNonLive = nonLive.slice(start);
+  return [...keptNonLive, ...liveRows];
+}
+
 /** cap + lighten 一条龙：投影 apply / loadOlder 统一走这里。 */
 export function capAndLightenProjectionWindow(
   rows: readonly ConversationRow[],
@@ -888,11 +934,12 @@ export function capAndLightenProjectionWindow(
   const heavyHorizon =
     opts?.heavyHorizon ?? heavyHorizonForMemoryLevel(level);
   const capped = capProjectionWindow(rows, softCap, prefer);
-  // critical：先删行再 lighten（删行释放 V8 堆，行对象开销远大于 text）
-  const evicted =
-    level === 'critical' ? evictOldestRowsForCritical(capped, heavyHorizon) : capped;
-  return lightenProjectionRowsForMemory(evicted, heavyHorizon, {
-    stripDisplay: level !== 'normal',
+  // 热路径（snapshot merge / soft-cap）禁止 critical 删行。
+  // 现场 2026-12-11：critical 裁到 ~20 行 → tipRegress loadAllOlder 再拉满 →
+  // winFirst 1↔66、before=66×10、browser/native↔scrollToBottom !JUMP 互殴。
+  // 行级驱逐只留给显式调用 {@link evictOldestRowsForCritical}；此处只瘦身文本。
+  return lightenProjectionRowsForMemory(capped, heavyHorizon, {
+    stripDisplay: level !== "normal",
   });
 }
 

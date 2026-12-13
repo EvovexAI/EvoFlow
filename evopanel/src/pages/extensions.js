@@ -11,7 +11,9 @@ import { manifestHasSensitivePermissions } from '../lib/ui-extension-manifest.js
 import {
   installUiExtensionFromFolder,
   installUiExtensionFromZip,
+  installUiExtensionLinkedPath,
   installUiExtensionRemote,
+  installUiExtensionRemotePortal,
   listUiExtensions,
   onUiExtensionsChanged,
   resolveUiExtensionIconSrc,
@@ -153,6 +155,14 @@ export async function render() {
               <span class="ext-install-menu-ic">${ICONS.globe}</span>
               <span class="ext-install-menu-body"><b>远程入口</b><span>只填一个线上网址</span></span>
             </button>
+            <button type="button" class="ext-install-menu-item" data-act="portal" role="menuitem">
+              <span class="ext-install-menu-ic">${ICONS.globe}</span>
+              <span class="ext-install-menu-body"><b>域名二级菜单</b><span>门户域名 + 多条菜单链接一次挂</span></span>
+            </button>
+            <button type="button" class="ext-install-menu-item" data-act="linked-path" role="menuitem">
+              <span class="ext-install-menu-ic">${ICONS.folder}</span>
+              <span class="ext-install-menu-body"><b>云端 / 网络目录</b><span>UNC、映射盘或本机路径，不复制</span></span>
+            </button>
           </div>
         </div>
       </div>
@@ -182,6 +192,61 @@ export async function render() {
       </div>
       <div class="ext-remote-form-actions">
         <button type="button" class="btn btn-primary btn-sm" data-act="remote-save">添加</button>
+      </div>
+    </div>
+
+    <div class="ext-remote-form" id="ext-portal-form" hidden>
+      <div class="ext-remote-form-head">
+        <div>
+          <div class="ext-remote-form-title">域名门户 · 二级菜单</div>
+          <p class="ext-remote-form-desc">先填门户根地址，再按行填写菜单项。每条挂成一个侧栏应用；路径会拼到域名后。</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-act="portal-cancel">取消</button>
+      </div>
+      <div class="ext-remote-form-fields">
+        <div class="ext-remote-field ext-remote-field--wide">
+          <label for="uiext-pbase">门户域名</label>
+          <input class="form-input" id="uiext-pbase" placeholder="https://portal.example.com" />
+        </div>
+        <div class="ext-remote-field">
+          <label for="uiext-pprefix">ID 前缀（可选）</label>
+          <input class="form-input" id="uiext-pprefix" placeholder="my-portal" />
+        </div>
+        <div class="ext-remote-field ext-remote-field--wide ext-remote-field--block">
+          <label for="uiext-pmenus">二级菜单（每行一条：名称|路径 或 名称|完整URL 或 名称|路径|英文id）</label>
+          <textarea class="form-input ext-portal-menus" id="uiext-pmenus" rows="6" placeholder="客服工作台|/cs/desk&#10;订单查询|/orders/list&#10;报表中心|https://portal.example.com/reports"></textarea>
+        </div>
+      </div>
+      <div class="ext-remote-form-actions">
+        <button type="button" class="btn btn-primary btn-sm" data-act="portal-save">批量添加</button>
+      </div>
+    </div>
+
+    <div class="ext-remote-form" id="ext-path-form" hidden>
+      <div class="ext-remote-form-head">
+        <div>
+          <div class="ext-remote-form-title">挂载云端 / 网络目录</div>
+          <p class="ext-remote-form-desc">填 UNC（如 \\\\server\\share\\app）、映射盘或本机路径。有清单则按清单；没有则挂目录入口。不复制文件。</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-act="path-cancel">取消</button>
+      </div>
+      <div class="ext-remote-form-fields">
+        <div class="ext-remote-field">
+          <label for="uiext-pid">应用 ID（可选）</label>
+          <input class="form-input" id="uiext-pid" placeholder="ops-share" />
+        </div>
+        <div class="ext-remote-field">
+          <label for="uiext-pname">名称（可选）</label>
+          <input class="form-input" id="uiext-pname" placeholder="运营共享盘" />
+        </div>
+        <div class="ext-remote-field ext-remote-field--wide">
+          <label for="uiext-ppath">目录路径</label>
+          <input class="form-input" id="uiext-ppath" placeholder="\\\\fileserver\\ops\\web 或 Z:\\ops\\web" />
+        </div>
+      </div>
+      <div class="ext-remote-form-actions">
+        <button type="button" class="btn btn-ghost btn-sm" data-act="path-pick">浏览…</button>
+        <button type="button" class="btn btn-primary btn-sm" data-act="path-save">挂载</button>
       </div>
     </div>
 
@@ -321,15 +386,38 @@ function bindEvents(page) {
         await refreshList(page)
         return
       }
-      if (act === 'remote') {
+      if (act === 'remote' || act === 'portal' || act === 'linked-path') {
         setInstallMenuOpen(page, false)
-        const box = page.querySelector('#ext-remote-form')
-        if (box) box.hidden = !box.hidden
-        if (box && !box.hidden) box.querySelector('input')?.focus()
+        const remoteBox = page.querySelector('#ext-remote-form')
+        const portalBox = page.querySelector('#ext-portal-form')
+        const pathBox = page.querySelector('#ext-path-form')
+        const target =
+          act === 'remote' ? remoteBox : act === 'portal' ? portalBox : pathBox
+        if (remoteBox && remoteBox !== target) remoteBox.hidden = true
+        if (portalBox && portalBox !== target) portalBox.hidden = true
+        if (pathBox && pathBox !== target) pathBox.hidden = true
+        if (target) {
+          target.hidden = !target.hidden
+          if (!target.hidden) {
+            const focusId =
+              act === 'remote' ? '#uiext-rentry' : act === 'portal' ? '#uiext-pbase' : '#uiext-ppath'
+            target.querySelector(focusId)?.focus()
+          }
+        }
         return
       }
       if (act === 'remote-cancel') {
         const box = page.querySelector('#ext-remote-form')
+        if (box) box.hidden = true
+        return
+      }
+      if (act === 'portal-cancel') {
+        const box = page.querySelector('#ext-portal-form')
+        if (box) box.hidden = true
+        return
+      }
+      if (act === 'path-cancel') {
+        const box = page.querySelector('#ext-path-form')
         if (box) box.hidden = true
         return
       }
@@ -340,6 +428,46 @@ function bindEvents(page) {
         await installUiExtensionRemote({ id: rid, name: rname, entry: rentry })
         toast('已添加远程Agent应用', 'success')
         const box = page.querySelector('#ext-remote-form')
+        if (box) box.hidden = true
+        await refreshList(page)
+        return
+      }
+      if (act === 'portal-save') {
+        const baseUrl = page.querySelector('#uiext-pbase')?.value?.trim()
+        const idPrefix = page.querySelector('#uiext-pprefix')?.value?.trim()
+        const text = page.querySelector('#uiext-pmenus')?.value || ''
+        const out = await installUiExtensionRemotePortal({ baseUrl, text, idPrefix })
+        toast(`已添加 ${out.rows.length} 个二级菜单入口`, 'success')
+        const box = page.querySelector('#ext-portal-form')
+        if (box) box.hidden = true
+        await refreshList(page)
+        return
+      }
+      if (act === 'path-pick') {
+        try {
+          const dlg = await import('@tauri-apps/plugin-dialog')
+          const picked = await dlg.open({
+            directory: true,
+            multiple: false,
+            title: '选择要挂载的目录（本机 / 映射盘 / 已连接的网络位置）',
+          })
+          const path = typeof picked === 'string' ? picked : ''
+          if (path) {
+            const input = page.querySelector('#uiext-ppath')
+            if (input) input.value = path
+          }
+        } catch (err) {
+          toast(String(err?.message || err || '无法打开目录选择器'), 'error')
+        }
+        return
+      }
+      if (act === 'path-save') {
+        const pid = page.querySelector('#uiext-pid')?.value?.trim()
+        const pname = page.querySelector('#uiext-pname')?.value?.trim()
+        const ppath = page.querySelector('#uiext-ppath')?.value?.trim()
+        await installUiExtensionLinkedPath({ path: ppath, id: pid, name: pname })
+        toast('已挂载目录为 Agent 应用', 'success')
+        const box = page.querySelector('#ext-path-form')
         if (box) box.hidden = true
         await refreshList(page)
         return

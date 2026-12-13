@@ -841,7 +841,11 @@ export function V4EmployeeProcessPane(props: V4EmployeeProcessPaneProps) {
   //   （现网 2026-11-22 22:01:57 实证：全库 grep 探针 0 条，新会话 idle/0 条）。
   // 判据：只有 `api.chatSend` 真 resolve 才 return true；早退/异常一律 false。
   const handleSend = useCallback(
-    async (message: string, attachments?: ChatAttachment[]): Promise<boolean> => {
+    async (
+      message: string,
+      attachments?: ChatAttachment[],
+      sendOpts?: { messageOrigin?: 'employee' | 'panel' },
+    ): Promise<boolean> => {
       const text = String(message || '').trim()
       if (!text || sending) return false
       setSending(true)
@@ -853,8 +857,13 @@ export function V4EmployeeProcessPane(props: V4EmployeeProcessPaneProps) {
         }
         await patchProactiveChatContext(sk)
         const { api } = await import('../../../lib/tauri-api.js')
+        const origin =
+          sendOpts?.messageOrigin === 'employee' || sendOpts?.messageOrigin === 'panel'
+            ? sendOpts.messageOrigin
+            : 'panel'
         await api.chatSend(sk, text, attachments || [], undefined, {
           source: 'employee-process-pane',
+          evfMessageSource: origin,
         })
         draftRef.current = ''
         setDraftVersion((v) => v + 1)
@@ -906,9 +915,11 @@ export function V4EmployeeProcessPane(props: V4EmployeeProcessPaneProps) {
           //   若这里不加判据，面板正忙时 CDP 仍会回 pane-live，工具层以为已送达、
           //   前端又因 panel_dispatch 非空不再补发 —— 这句话就凭空消失了，是典型假成功。
           // 判据：sending 为真 → false → CDP 回 mode='pane-busy' → 前端回落 pendingSend。
-          send: (text: string) => {
+          send: (text: string, sendOpts?: { messageOrigin?: 'employee' | 'panel' }) => {
             if (sending) return false
-            void handleSend(String(text || ''))
+            void handleSend(String(text || ''), undefined, {
+              messageOrigin: sendOpts?.messageOrigin === 'panel' ? 'panel' : 'employee',
+            })
             return true
           },
         })
@@ -977,7 +988,8 @@ export function V4EmployeeProcessPane(props: V4EmployeeProcessPaneProps) {
     void (async () => {
       let ok = false
       try {
-        ok = await handleSend(pending)
+        // pending 来自 employees.chat_send → turn-tail 来源 employee
+        ok = await handleSend(pending, undefined, { messageOrigin: 'employee' })
       } catch {
         ok = false
       } finally {

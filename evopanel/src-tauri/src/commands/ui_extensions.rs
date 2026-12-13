@@ -283,6 +283,111 @@ pub fn ui_extension_install_folder(app: tauri::AppHandle) -> Result<Value, Strin
     upsert_row(manifest, dest.to_string_lossy().to_string(), "folder")
 }
 
+/// 登记本机 / 映射盘 / UNC 云端目录为 Agent 应用（不复制；`service.link=true`）。
+///
+/// - 目录内有 `evoflow.extension.json` → 强制按 link 登记
+/// - 否则用可选 id/name 合成静态 webview（优先 `index.html`，否则 `file://` 目录入口）
+#[tauri::command]
+pub fn ui_extension_install_linked_path(
+    path: String,
+    id: Option<String>,
+    name: Option<String>,
+) -> Result<Value, String> {
+    let raw = path.trim();
+    if raw.is_empty() {
+        return Err("目录路径不能为空".into());
+    }
+    let src = PathBuf::from(raw);
+    if !src.is_dir() {
+        return Err(format!("路径不是可访问目录（检查 UNC/映射盘是否已连接）: {raw}"));
+    }
+
+    let install_path = src.to_string_lossy().to_string();
+    let manifest_path = src.join("evoflow.extension.json");
+    let mut manifest = if manifest_path.is_file() {
+        read_manifest_file(&src)?
+    } else {
+        let slug = id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| {
+                // Derive kebab id from folder name; fall back to linked-dir.
+                let stem = src
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("linked-dir");
+                let mut out = String::new();
+                for ch in stem.chars() {
+                    let c = ch.to_ascii_lowercase();
+                    if c.is_ascii_alphanumeric() {
+                        out.push(c);
+                    } else if !out.ends_with('-') {
+                        out.push('-');
+                    }
+                }
+                let trimmed = out.trim_matches('-').to_string();
+                if trimmed.is_empty() {
+                    "linked-dir".into()
+                } else if trimmed
+                    .chars()
+                    .next()
+                    .map(|c| c.is_ascii_alphabetic())
+                    .unwrap_or(false)
+                {
+                    trimmed.chars().take(64).collect()
+                } else {
+                    format!("dir-{trimmed}").chars().take(64).collect()
+                }
+            });
+        let display = name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| {
+                src.file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(slug.as_str())
+            })
+            .to_string();
+        let entry = if src.join("index.html").is_file() {
+            "./index.html".to_string()
+        } else {
+            // file:// for drive / UNC so the embed can open the folder root.
+            let norm = install_path.replace('\\', "/");
+            if norm.starts_with("//") {
+                format!("file:{norm}")
+            } else {
+                format!("file:///{norm}")
+            }
+        };
+        json!({
+            "schema": 1,
+            "id": slug,
+            "name": display,
+            "version": "0.0.0",
+            "ui": { "kind": "webview", "entry": entry },
+            "permissions": ["embed"],
+            "service": { "mode": "none", "link": true },
+            "bridge": { "origin_allowlist": [] }
+        })
+    };
+
+    // Force link semantics: never copy a cloud/server tree into ~/.evoflow.
+    if let Some(obj) = manifest.as_object_mut() {
+        let service = obj
+            .entry("service")
+            .or_insert_with(|| json!({ "mode": "none" }));
+        if let Some(svc) = service.as_object_mut() {
+            svc.insert("link".into(), json!(true));
+            svc.entry("mode").or_insert_with(|| json!("none"));
+        }
+    }
+    let _id = validate_manifest_id(&manifest)?;
+    upsert_row(manifest, install_path, "folder-link")
+}
+
 #[tauri::command]
 pub fn ui_extension_install_zip(app: tauri::AppHandle) -> Result<Value, String> {
     use tauri_plugin_dialog::DialogExt;

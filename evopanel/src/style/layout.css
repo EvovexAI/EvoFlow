@@ -378,11 +378,11 @@ html[data-theme='dark'] .sidebar-logo img {
   height: 100%;
 }
 
-/* 功能页全局 right-stage：与 #content 左右分割（ChatApp 同款框） */
+/* 功能页全局 right-stage：与 ChatApp 右栏同宽同壳（勿另造 480/42vw fallback） */
 #global-right-stage-host {
   display: none;
-  flex: 0 0 var(--chat-right-panel-width, min(480px, 42vw));
-  width: var(--chat-right-panel-width, min(480px, 42vw));
+  flex: 0 0 var(--chat-right-panel-width, 400px);
+  width: var(--chat-right-panel-width, 400px);
   max-width: 70%;
   min-width: 280px;
   min-height: 0;
@@ -390,8 +390,9 @@ html[data-theme='dark'] .sidebar-logo img {
   overflow: hidden;
   flex-direction: column;
   align-self: stretch;
-  background: var(--bg-secondary, #f8fafc);
-  border-left: 1px solid var(--border, #e5e7eb);
+  /* 壳底色 / 左边线由内部 .react-chat-right-stage-panel 负责，避免双层边框 */
+  background: transparent;
+  border-left: 0;
 }
 
 #main-col.is-global-rs-open #global-right-stage-host:not([hidden]) {

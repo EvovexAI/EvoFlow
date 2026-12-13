@@ -29,7 +29,9 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         help="Install extension (platform: extensions.install)",
         description=(
             "Local dir:  --path DIR [--link]\n"
-            "Remote:     --id ID --url ENTRY [--name NAME]\n"
+            "Remote:     --id ID --url ENTRY [--name NAME] [--suite SUITE]\n"
+            "Portal:     --base-url URL --menus-file FILE [--id-prefix PREFIX]\n"
+            "            (menus file lines: name|pathOrUrl[|id])\n"
             "Manifest:   --file manifest.json [--install-path PATH]"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -38,6 +40,14 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     inst_p.add_argument("--id", dest="ext_id", default="", help="Remote extension id")
     inst_p.add_argument("--url", "--entry", dest="entry", default="", help="Remote entry URL")
     inst_p.add_argument("--name", default="", help="Display name (remote)")
+    inst_p.add_argument("--suite", default="", help="Optional suite tag (remote)")
+    inst_p.add_argument("--base-url", "--portal", dest="base_url", default="", help="Portal base URL")
+    inst_p.add_argument(
+        "--menus-file",
+        default="",
+        help="Portal secondary menus file (name|path lines)",
+    )
+    inst_p.add_argument("--id-prefix", default="", help="ID prefix for portal batch")
     inst_p.add_argument("--install-path", default="", help="Install path for manifest mode")
     inst_p.add_argument("--link", action="store_true", help="Symlink local path instead of copy")
     inst_p.add_argument("--source", default="", help="Optional source label")
@@ -80,12 +90,47 @@ def _install(args: argparse.Namespace):
     ext_id = str(getattr(args, "ext_id", "") or "").strip()
     entry = str(getattr(args, "entry", "") or "").strip()
     name = str(getattr(args, "name", "") or "").strip()
+    suite = str(getattr(args, "suite", "") or "").strip()
+    base_url = str(getattr(args, "base_url", "") or "").strip()
+    menus_file = str(getattr(args, "menus_file", "") or "").strip()
+    id_prefix = str(getattr(args, "id_prefix", "") or "").strip()
     install_path = str(getattr(args, "install_path", "") or "").strip()
     source = str(getattr(args, "source", "") or "").strip()
     if path:
         body["path"] = path
         if getattr(args, "link", False):
             body["link"] = True
+    elif base_url or (
+        isinstance(payload, dict) and (payload.get("base_url") or payload.get("baseUrl") or payload.get("menus"))
+    ):
+        if isinstance(payload, dict):
+            body.update(
+                {
+                    k: payload[k]
+                    for k in (
+                        "base_url",
+                        "baseUrl",
+                        "menus",
+                        "text",
+                        "menus_text",
+                        "id_prefix",
+                        "idPrefix",
+                    )
+                    if k in payload
+                }
+            )
+        if base_url:
+            body["base_url"] = base_url
+        if id_prefix:
+            body["id_prefix"] = id_prefix
+        if menus_file:
+            from pathlib import Path
+
+            body["text"] = Path(menus_file).expanduser().read_text(encoding="utf-8")
+        if not body.get("base_url") and not body.get("baseUrl"):
+            raise ValidationError("Portal install needs --base-url (or JSON base_url)")
+        if not (body.get("text") or body.get("menus_text") or body.get("menus")):
+            raise ValidationError("Portal install needs --menus-file or JSON menus/text")
     elif isinstance(payload, dict) and (payload.get("manifest") or payload.get("id") or payload.get("ui")):
         if "manifest" in payload:
             body["manifest"] = payload["manifest"]
@@ -100,8 +145,12 @@ def _install(args: argparse.Namespace):
         body["url"] = entry
         if name:
             body["name"] = name
+        if suite:
+            body["suite"] = suite
     else:
-        raise ValidationError("Provide --path, or --id+--url, or manifest JSON via --file/--stdin")
+        raise ValidationError(
+            "Provide --path, or --id+--url, or --base-url+--menus-file, or manifest JSON via --file/--stdin"
+        )
     if source:
         body["source"] = source
     return extensions_install(body)

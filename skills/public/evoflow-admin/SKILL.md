@@ -36,7 +36,7 @@ description: EvoFlow 产品自介绍 + 系统治理 + 资产库契约 + 对话�
 | `tasks.*` | `evoflow tasks …` | 含 progress / cleanup_noise / reclaim_zombies |
 | `items.*` | `evoflow items …` | **个人事项 ≠ tasks** |
 | `skills.*` / `mcp.*` / `automation.*` / `approvals.*` / `sessions.*` | 同名 CLI | MCP：platform 已有 list/add/remove/test/login/logout/get/set；旧 `memory.*` / `experience.*` 已退役，记忆与 craft 走 `assets` 工具 |
-| `extensions.*` | （暂无 CLI；`/api/ui-extensions`） | **Agent应用**（侧栏网页）：list/get/install/enable/uninstall；远程 `id+url` 或本地 `path`。manifest/`service.mode` 见 [`references/agent-app-extension.md`](references/agent-app-extension.md)。**≠ `ui.show`（临时预览）≠ `workflow`（工作流 App）** |
+| `extensions.*` | `evoflow extensions …`；`/api/ui-extensions` | **Agent应用**（侧栏网页）：list/get/install/enable/uninstall；远程 `id+url`、域名二级菜单 `base_url+menus/text`、本地 `path`。manifest/`service.mode` 见 [`references/agent-app-extension.md`](references/agent-app-extension.md)。**≠ `ui.show`（临时预览）≠ `workflow`（工作流 App）** |
 | `plugins.*` | （暂无 CLI；`/api/plugins`） | 插件市场：overview/list/describe/install/enable/update/restore/uninstall + marketplace_* |
 | `org.*` | `evoflow org …` | 资源包：preflight / install / list / get / uninstall / export / market_* |
 | `channels.*` | （暂无 CLI；`/api/channels`） | IM 渠道：list/get/set_config/enable/restart/push_targets + 扫码 registration_* |

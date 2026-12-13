@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildRemoteUiExtensionManifest,
   manifestHasSensitivePermissions,
+  parsePortalSecondaryMenus,
   parseUiExtensionManifest,
   resolveEntryUrl,
 } from '../src/lib/ui-extension-manifest.js'
@@ -117,5 +118,40 @@ describe('buildRemoteUiExtensionManifest', () => {
     if (r.ok) {
       expect(r.manifest.bridge.origin_allowlist).toContain('https://ops.example.com')
     }
+  })
+
+  it('keeps suite on remote manifest', () => {
+    const r = buildRemoteUiExtensionManifest({
+      id: 'remote-b',
+      name: 'B',
+      entry: 'https://ops.example.com/b',
+      suite: 'ops-portal',
+    })
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.manifest.suite).toBe('ops-portal')
+  })
+})
+
+describe('parsePortalSecondaryMenus', () => {
+  it('joins relative paths to portal base', () => {
+    const r = parsePortalSecondaryMenus({
+      baseUrl: 'https://portal.example.com/',
+      idPrefix: 'acme',
+      text: '客服|/cs/desk\n订单|/orders/list\n# ignore\n报表|https://portal.example.com/reports|acme-report',
+    })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.suite).toBe('acme')
+    expect(r.items).toHaveLength(3)
+    expect(r.items[0].entry).toBe('https://portal.example.com/cs/desk')
+    expect(r.items[0].name).toBe('客服')
+    expect(r.items[1].entry).toBe('https://portal.example.com/orders/list')
+    expect(r.items[2].id).toBe('acme-report')
+    expect(r.items[2].entry).toBe('https://portal.example.com/reports')
+  })
+
+  it('rejects missing base or empty menus', () => {
+    expect(parsePortalSecondaryMenus({ baseUrl: '', text: 'a|/x' }).ok).toBe(false)
+    expect(parsePortalSecondaryMenus({ baseUrl: 'https://a.com', text: '' }).ok).toBe(false)
   })
 })

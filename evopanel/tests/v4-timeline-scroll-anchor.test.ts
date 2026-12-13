@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   anchorActionAfterContentChange,
+  isReadingHistoryAwayFromBottom,
   reconcileFollowingForContentAnchor,
   resolveFollowingAfterScroll,
   shouldTriggerLoadOlder,
@@ -14,6 +15,35 @@ import {
 } from "../src/react/v4/v4-viewport-scroll-tap.js";
 
 describe("V4 timeline scroll anchor (history upscroll)", () => {
+  it("live geometry detects mid-history reading (blocks directory pin / loadAllOlder)", () => {
+    // 现场：follow=0 上拉中部时目录 before 连打 + prependAnchorAdjust/force stick 乱跳。
+    expect(
+      isReadingHistoryAwayFromBottom({
+        following: false,
+        scrollTop: 1500,
+        viewportHeight: 613,
+        contentHeight: 3837,
+      }),
+    ).toBe(true);
+    expect(
+      isReadingHistoryAwayFromBottom({
+        following: true,
+        scrollTop: 1500,
+        viewportHeight: 613,
+        contentHeight: 3837,
+      }),
+    ).toBe(false);
+    // 贴底几何（scrollTop≈max）：允许目录补拉 / 事后贴底
+    expect(
+      isReadingHistoryAwayFromBottom({
+        following: false,
+        scrollTop: 3224,
+        viewportHeight: 613,
+        contentHeight: 3837,
+      }),
+    ).toBe(false);
+  });
+
   it("following blocks loadOlder even when scrollTop sits in prefetch band (short soft-cap tail)", () => {
     // 现场：已显示~80/全量2000+，max scrollTop≈300 ≤ 2×视口，跟底中若仍预取
     // → loadOlder↔soft-cap↔scrollToBottom 死循环，发消息后最新不显示。

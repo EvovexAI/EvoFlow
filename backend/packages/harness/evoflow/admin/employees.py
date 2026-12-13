@@ -3208,7 +3208,9 @@ def chat_send(
                 from_agent=from_agent,
                 task_id=tid,
                 description=text[:2000],
-                source="xiaomi" if from_agent == "xiaomi" else src,
+                # source=chat_send → trigger_source dispatch.chat_send → turn-tail
+                # 来源类型 employee（from_agent 仍承担「谁发起」归因）。
+                source="chat_send",
                 resume_round=bool(tid),
                 # 【self-evolution-bot · 2026-11-20 · 第100轮 · 模型:deepseek-v4.1-flash-1017】
                 # 改了什么：把上面辛苦算出来的 sk 交给 wake（旧代码算完就丢了，wake 恒空钉）。

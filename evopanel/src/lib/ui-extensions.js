@@ -5,6 +5,7 @@
 import {
   buildRemoteUiExtensionManifest,
   classifyUiExtensionIcon,
+  parsePortalSecondaryMenus,
   parseUiExtensionManifest,
 } from './ui-extension-manifest.js'
 
@@ -165,10 +166,54 @@ export async function installUiExtensionFromManifest(manifest, opts = {}) {
   return row
 }
 
-export async function installUiExtensionRemote({ id, name, entry }) {
-  const parsed = buildRemoteUiExtensionManifest({ id, name, entry })
+export async function installUiExtensionRemote({ id, name, entry, suite }) {
+  const parsed = buildRemoteUiExtensionManifest({ id, name, entry, suite })
   if (!parsed.ok) throw new Error(parsed.error)
   return installUiExtensionFromManifest(parsed.manifest, { source: 'remote' })
+}
+
+/**
+ * 域名门户下的二级菜单：一次挂多条远程入口（各成一个 Agent 应用，共用 suite）。
+ * @param {{ baseUrl: string, text: string, idPrefix?: string }} opts
+ * @returns {Promise<{ suite: string, rows: object[] }>}
+ */
+export async function installUiExtensionRemotePortal({ baseUrl, text, idPrefix }) {
+  const parsed = parsePortalSecondaryMenus({ baseUrl, text, idPrefix })
+  if (!parsed.ok) throw new Error(parsed.error)
+  const rows = []
+  for (const item of parsed.items) {
+    const row = await installUiExtensionRemote({
+      id: item.id,
+      name: item.name,
+      entry: item.entry,
+      suite: parsed.suite,
+    })
+    rows.push(row)
+  }
+  return { suite: parsed.suite, rows }
+}
+
+/**
+ * 登记本机 / 映射盘 / UNC 云端目录（不复制）。
+ * http(s) 入口请用 {@link installUiExtensionRemote}。
+ * @param {{ path: string, id?: string, name?: string }} opts
+ */
+export async function installUiExtensionLinkedPath({ path, id, name }) {
+  const p = String(path || '').trim()
+  if (!p) throw new Error('请填写目录路径')
+  if (/^https?:\/\//i.test(p)) {
+    throw new Error('线上网址请用「远程入口」；此处填本机/UNC/映射盘路径')
+  }
+  if (!isTauri()) {
+    throw new Error('挂载云端/本机目录仅桌面版支持')
+  }
+  const row = await invoke('ui_extension_install_linked_path', {
+    path: p,
+    id: id ? String(id).trim() : null,
+    name: name ? String(name).trim() : null,
+  })
+  notifyExtensionsChanged()
+  return row
 }
 
 /** Desktop: pick folder containing evoflow.suite.json */

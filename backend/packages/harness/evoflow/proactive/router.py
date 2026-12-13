@@ -299,6 +299,15 @@ class OverlapCheckRequest(BaseModel):
 # ═══════════════════════════════════════════════════════════════════════
 
 
+def _list_roles_payload(status: str | None) -> dict[str, Any]:
+    """List + serialize off the event loop (``_role_to_dict`` may touch disk/cache)."""
+    roles = ProactiveRepository.list_roles(status=status)
+    return {
+        "roles": [_role_to_dict(r) for r in roles],
+        "count": len(roles),
+    }
+
+
 @router.get("/roles")
 async def list_roles(
     status: str | None = Query(None, description="Filter by status: active|paused|draft"),
@@ -308,11 +317,7 @@ async def list_roles(
             status = normalize_role_status(status)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
-    roles = await asyncio.to_thread(ProactiveRepository.list_roles, status=status)
-    return {
-        "roles": [_role_to_dict(r) for r in roles],
-        "count": len(roles),
-    }
+    return await asyncio.to_thread(_list_roles_payload, status)
 
 
 @router.get("/org-tree")
@@ -1836,15 +1841,13 @@ async def role_busy(request: Request, agent_code: str) -> dict[str, Any]:
 # ═══════════════════════════════════════════════════════════════════════
 
 
-@router.get("/initiatives")
-async def list_initiatives(
-    role_agent_code: str | None = Query(None),
-    status: str | None = Query(None),
-    limit: int = Query(50, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+def _list_initiatives_payload(
+    role_agent_code: str | None,
+    status: str | None,
+    limit: int,
+    offset: int,
 ) -> dict[str, Any]:
-    inits = await asyncio.to_thread(
-        ProactiveRepository.list_initiatives,
+    inits = ProactiveRepository.list_initiatives(
         role_agent_code=role_agent_code,
         status=status,
         limit=limit,
@@ -1854,6 +1857,22 @@ async def list_initiatives(
         "initiatives": [_initiative_to_dict(i) for i in inits],
         "count": len(inits),
     }
+
+
+@router.get("/initiatives")
+async def list_initiatives(
+    role_agent_code: str | None = Query(None),
+    status: str | None = Query(None),
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> dict[str, Any]:
+    return await asyncio.to_thread(
+        _list_initiatives_payload,
+        role_agent_code,
+        status,
+        limit,
+        offset,
+    )
 
 
 @router.get("/roles/{agent_code}/work-board")
@@ -1949,19 +1968,26 @@ async def get_role_work_board(
     except Exception:
         rounds = []
     if not rounds:
-        rounds = _synthesize_round_journals_from_chat(code, limit=min(limit, 40))
+        # 同步扫 chat 表：必须离事件循环，否则整条 Gateway 跟着堵
+        rounds = await asyncio.to_thread(
+            _synthesize_round_journals_from_chat, code, limit=min(limit, 40)
+        )
 
-    pending_approvals = [
-        _approval_to_dict(a, enrich=True)
-        for a in await asyncio.to_thread(ProactiveRepository.list_pending_approvals)
-        if a.role_agent_code == code
-    ]
+    def _pending_and_enrich_tasks() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        pending = [
+            _approval_to_dict(a, enrich=True)
+            for a in ProactiveRepository.list_pending_approvals()
+            if a.role_agent_code == code
+        ]
+        # ``_enrich_work_board_task`` may ``get_role`` — keep off the event loop
+        enriched_tasks = tasks
+        try:
+            enriched_tasks = [_enrich_work_board_task(t) for t in tasks]
+        except Exception:
+            logger.debug("work-board task enrich failed", exc_info=True)
+        return pending, enriched_tasks
 
-    # Enrich display fields so Panel never has to show raw agent_code / risk enum.
-    try:
-        tasks = [_enrich_work_board_task(t) for t in tasks]
-    except Exception:
-        logger.debug("work-board task enrich failed", exc_info=True)
+    pending_approvals, tasks = await asyncio.to_thread(_pending_and_enrich_tasks)
 
     return {
         "agent_code": code,
@@ -2015,16 +2041,25 @@ async def get_initiative(initiative_id: str) -> dict[str, Any]:
 # ═══════════════════════════════════════════════════════════════════════
 
 
+def _list_approvals_payload(status: str | None, limit: int) -> dict[str, Any]:
+    """List + enrich off the event loop.
+
+    ``_approval_to_dict(..., enrich=True)`` does sync SQLite (role/initiative/task/
+    push_log). Running that on the asyncio thread used to stall concurrent
+    ``/roles`` / ``/collab-chat-calls`` / ``/initiatives`` for the same ~7–18s
+    window (desktop hang signature 2026-12-10/11).
+    """
+    approvals = ProactiveRepository.list_approvals(status=status, limit=limit)
+    items = [_approval_to_dict(a, enrich=True) for a in approvals]
+    return {"approvals": items, "count": len(items)}
+
+
 @router.get("/approvals")
 async def list_approvals(
     status: str | None = Query(None),
     limit: int = Query(50, ge=1, le=500),
 ) -> dict[str, Any]:
-    approvals = await asyncio.to_thread(ProactiveRepository.list_approvals, status=status, limit=limit)
-    return {
-        "approvals": [_approval_to_dict(a, enrich=True) for a in approvals],
-        "count": len(approvals),
-    }
+    return await asyncio.to_thread(_list_approvals_payload, status, limit)
 
 
 # ── Safe background execution helpers ──────────────────────────────

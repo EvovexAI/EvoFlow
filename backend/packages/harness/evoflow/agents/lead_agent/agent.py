@@ -50,6 +50,7 @@ from evoflow.agents.middlewares.loop_detection_middleware import LoopDetectionMi
 from evoflow.agents.middlewares.task_notification_prefix_middleware import TaskNotificationProviderPrefixMiddleware
 from evoflow.agents.middlewares.memory_live_footer_middleware import MemoryLiveFooterMiddleware
 from evoflow.agents.middlewares.memory_middleware import MemoryMiddleware
+from evoflow.agents.middlewares.message_origin_live_footer_middleware import MessageOriginLiveFooterMiddleware
 from evoflow.agents.middlewares.memory_runtime_control_middleware import MemoryRuntimeControlMiddleware
 from evoflow.agents.middlewares.mission_state_live_footer_middleware import MissionStateLiveFooterMiddleware
 from evoflow.agents.middlewares.mission_state_middleware import MissionStateMiddleware
@@ -909,6 +910,7 @@ def _build_middlewares(config: RunnableConfig, model_name: str | None, agent_nam
 
     middlewares.append(WorkspaceRuntimeLiveFooterMiddleware())
     middlewares.append(MemoryLiveFooterMiddleware())
+    middlewares.append(MessageOriginLiveFooterMiddleware())
     # ContextRefsFooter MUST run after DynamicSystemPromptOnScenarioMiddleware:
     # the latter rebuilds ``system_message`` from scratch on fingerprint change
     # (new user message / scenario / tool list / role change) and would otherwise

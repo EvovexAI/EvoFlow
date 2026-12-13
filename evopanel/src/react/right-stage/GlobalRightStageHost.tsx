@@ -9,6 +9,7 @@ import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore, type React
 import {
   RightStagePanel,
   buildDefaultRightStageLauncherItems,
+  type RightStageEmployeeChatOption,
 } from '../components/RightStagePanel.js'
 import { rightStageStore } from '../../lib/right-stage/right-stage-store.js'
 import { getRightStageKind } from '../../lib/right-stage/right-stage-registry.js'
@@ -22,6 +23,11 @@ import {
   getChatHostVisible,
   subscribeChatHostVisible,
 } from '../../lib/chat-host-visibility.js'
+import {
+  clearGlobalRightStageWidthInline,
+  syncGlobalRightStageWidth,
+} from '../../lib/right-stage/sync-global-right-stage-width.js'
+import { useProactiveRoles } from '../hooks/useProactiveRoles.js'
 import { ensureRightStageKindsRegistered } from './register-kinds.js'
 
 /** 未进全局注册表的会话级签：功能页给可读兜底，避免「未注册的 kind」。 */
@@ -81,6 +87,18 @@ export function GlobalRightStageHost() {
     () => false,
   )
   const snap = useSyncExternalStore(subscribeStore, getStoreSnapshot, getStoreSnapshot)
+  // 与主对话同数据源：功能页「选择 BOT」不能传空数组
+  const { proactiveRoles } = useProactiveRoles()
+  const employeeChatRoles = useMemo<RightStageEmployeeChatOption[]>(
+    () =>
+      proactiveRoles.map((r) => ({
+        agent_code: String(r.agent_code || '').trim(),
+        role_name: String(r.role_name || '').trim() || undefined,
+        agent_name: String(r.agent_name || '').trim() || undefined,
+        department: String(r.department || '').trim() || undefined,
+      })).filter((r) => r.agent_code),
+    [proactiveRoles],
+  )
 
   const visibleTabs = useMemo(
     () => filterTabsForFunctionalPage(snap.tabs),
@@ -104,8 +122,17 @@ export function GlobalRightStageHost() {
 
   useLayoutEffect(() => {
     syncShellSplit(show)
+    if (show) {
+      // 与主对话右栏共用布局偏好，避免功能页小V 掉进另一套 CSS fallback
+      syncGlobalRightStageWidth({ persistSeed: true })
+    } else {
+      clearGlobalRightStageWidthInline()
+    }
     return () => {
-      if (show) syncShellSplit(false)
+      if (show) {
+        syncShellSplit(false)
+        clearGlobalRightStageWidthInline()
+      }
     }
   }, [show])
 
@@ -124,6 +151,11 @@ export function GlobalRightStageHost() {
             forceExpand: true,
           })
         },
+        onOpenEmployeeChat: () => {
+          void import('../../lib/right-stage/pending-right-stage-open.js').then((m) =>
+            m.navigateChatForRightStage('employee-chat'),
+          )
+        },
         onOpenBrowser: () => {
           void import('../../lib/browser-panel-store.js')
             .then((m) => {
@@ -132,10 +164,35 @@ export function GlobalRightStageHost() {
             .catch(() => {})
         },
         onOpenWorkspace: () => {
-          /* 功能页无会话工作区 */
+          void import('../../lib/right-stage/pending-right-stage-open.js').then((m) =>
+            m.navigateChatForRightStage('workspace'),
+          )
+        },
+        onOpenTerminal: () => {
+          void import('../../lib/right-stage/pending-right-stage-open.js').then((m) =>
+            m.navigateChatForRightStage('terminal'),
+          )
         },
         onOpenWorkflow: () => {
-          /* 功能页无会话工作流选择器 */
+          void import('../../lib/right-stage/pending-right-stage-open.js').then((m) =>
+            m.navigateChatForRightStage('workflow'),
+          )
+        },
+        onOpenSummary: () => {
+          void import('../../lib/right-stage/pending-right-stage-open.js').then((m) =>
+            m.navigateChatForRightStage('summary'),
+          )
+        },
+        mindMapEnabled: true,
+        onOpenMindMap: () => {
+          void import('../../lib/right-stage/pending-right-stage-open.js').then((m) =>
+            m.navigateChatForRightStage('mind-map'),
+          )
+        },
+        onOpenAgentApp: () => {
+          void import('../../lib/right-stage/pending-right-stage-open.js').then((m) =>
+            m.navigateChatForRightStage('agent-app'),
+          )
         },
       }),
     [],
@@ -171,6 +228,30 @@ export function GlobalRightStageHost() {
     rightStageStore.collapse()
   }, [])
 
+  const onPickEmployeeChat = useCallback((role: RightStageEmployeeChatOption) => {
+    const code = String(role.agent_code || '').trim()
+    if (!code) return
+    const roleName =
+      String(role.agent_name || '').trim() ||
+      String(role.role_name || '').trim() ||
+      code
+    void import('../../lib/right-stage/open-employee-process-stage.js').then((m) => {
+      m.openEmployeeProcessInRightStage(
+        {
+          taskId: `live:${code}`,
+          agentCode: code,
+          roleName,
+          title: roleName,
+          busy: false,
+        },
+        {
+          layout: 'wide',
+          forceExpand: true,
+        },
+      )
+    })
+  }, [])
+
   const renderContent = useCallback((surface: RightStageSurface) => {
     // 注册表已覆盖的 kind 不会走到这里；此处只兜未注册的会话级签
     if (getRightStageKind(normalizeRightStageKind(surface.kind))) return null
@@ -192,6 +273,8 @@ export function GlobalRightStageHost() {
       onReopenClosedTab={onReopenClosedTab}
       onCollapse={onCollapse}
       launcherItems={launcherItems}
+      employeeChatRoles={employeeChatRoles}
+      onPickEmployeeChat={onPickEmployeeChat}
       renderContent={renderContent}
     />
   )

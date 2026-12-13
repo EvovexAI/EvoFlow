@@ -6919,6 +6919,33 @@ export class WsClient {
               thinking_type: 'disabled',
             }
           : {}),
+        // Turn-tail <message_origin>: default panel; chat_send CDP/pending may override to employee.
+        evf_message_source: String(
+          (opts && (opts.evfMessageSource || opts.evf_message_source)) || 'panel',
+        )
+          .trim()
+          .toLowerCase() || 'panel',
+        ...(Array.isArray(contextFiles) && contextFiles.length
+          ? {
+              evf_message_attachments: contextFiles
+                .map((f) => {
+                  const path = String(f?.path || '').trim()
+                  const name =
+                    String(f?.name || '').trim() ||
+                    path.split(/[/\\]/).pop() ||
+                    ''
+                  const mime = String(f?.mime || f?.mime_type || '').trim()
+                  if (!path && !name) return null
+                  const item = {}
+                  if (name) item.name = name
+                  if (path) item.path = path
+                  if (mime) item.mime = mime
+                  return item
+                })
+                .filter(Boolean)
+                .slice(0, 8),
+            }
+          : {}),
       },
       sessionContext,
     )

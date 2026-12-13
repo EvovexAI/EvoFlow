@@ -22,6 +22,8 @@ import {
 
 export type PublishPlatformFromAgUiResultCtx = {
   isBackground: boolean
+  /** 事件所属会话（WS 帧带来）；autoOpen 钉归属用它，不用当前 UI 会话。 */
+  eventSessionKey?: string | null
   aguiEvent: {
     type?: unknown
     toolCallId?: unknown
@@ -153,7 +155,7 @@ export function publishPlatformFromAgUiResult(ctx: PublishPlatformFromAgUiResult
             ctx.argsText,
           )
         : null)
-    maybeAutoOpenPlatformProgress(ui)
+    maybeAutoOpenPlatformProgress(ui, { ownerSessionKey: ctx.eventSessionKey })
     return true
   }
 
@@ -192,6 +194,6 @@ export function publishPlatformFromAgUiResult(ctx: PublishPlatformFromAgUiResult
     ctx.toast(feedback.ui.title, kind)
   }
   // workflow.run / resume / recover：结果一到就拉开右栏工作流，不必再调 ui.show
-  maybeAutoOpenPlatformProgress(feedback.ui)
+  maybeAutoOpenPlatformProgress(feedback.ui, { ownerSessionKey: ctx.eventSessionKey })
   return true
 }

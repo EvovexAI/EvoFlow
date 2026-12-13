@@ -5902,6 +5902,54 @@ export function useChatAppController() {
     ],
   )
 
+  // 功能页「+」菜单跳来主对话：兑现待开签（与右栏 launcher 同入口）
+  useEffect(() => {
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      void import('../../lib/right-stage/pending-right-stage-open.js').then((m) => {
+        if (cancelled) return
+        const kind = m.takePendingRightStageOpen()
+        if (!kind) return
+        if (kind === 'employee-chat' || kind === 'workflow' || kind === 'agent-app') {
+          window.dispatchEvent(
+            new CustomEvent('evopanel:right-stage-pending-pick', { detail: { id: kind } }),
+          )
+          return
+        }
+        const id =
+          kind === 'mind-map'
+            ? 'mind-map'
+            : kind === 'xiaomi'
+              ? 'xiaomi'
+              : kind === 'browser'
+                ? 'browser'
+                : kind === 'workspace'
+                  ? 'workspace'
+                  : kind === 'terminal'
+                    ? 'terminal'
+                    : kind === 'summary'
+                      ? 'summary'
+                      : kind === 'workflow'
+                        ? 'workflow'
+                        : null
+        const item = id
+          ? rightStageLauncherItems.find((it) => it.id === id)
+          : null
+        if (item) {
+          try {
+            item.onOpen()
+          } catch (e) {
+            console.warn('[chat] pending right-stage open failed', kind, e)
+          }
+        }
+      })
+    }, 120)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [rightStageLauncherItems])
+
   /** 标签 ×：按 kind 走既有清理，再 closeTab；不能只删列表项丢掉 write/dismiss 状态。 */
   const handleCloseRightStageTab = useCallback(
     (key: string) => {

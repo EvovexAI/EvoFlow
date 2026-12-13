@@ -1,6 +1,8 @@
 /**
- * 非主对话页的小V：复用 V4 XiaomiRightStagePane（与 right-stage 同款），
- * 固定贴在当前功能页右侧，不跳 /chat、不用旧 xm-panel。
+ * @deprecated 独立 dock 外壳已弃用。
+ * 功能页小V 统一走 `#global-right-stage-host` + RightStagePanel + XiaomiRightStagePane
+ *（与主对话同壳）。`mount-xiaomi-v4-dock.openXiaomiV4Dock` 已转调 openXiaomiRightStage。
+ * 本组件仅保留供极端回滚对照，勿再挂载。
  */
 import { Component, useCallback, useEffect, type ErrorInfo, type ReactNode } from 'react'
 import { XiaomiRightStagePane } from '../../react/right-stage/kinds/XiaomiRightStagePane.js'

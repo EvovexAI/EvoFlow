@@ -15,7 +15,14 @@
 
 /** 【self-evolution-bot · 2026-11-21 · 第109轮 · 模型:deepseek-v4.1-flash-1017】 */
 /** 返回 false = 面板没接住（忙/不可用），调用方不得当作已送达。 */
-export type EmployeePaneSender = (text: string) => boolean | Promise<boolean> | void
+export type EmployeePaneSendOpts = {
+  /** turn-tail 来源：chat_send CDP 应传 employee；人手打保持默认 panel。 */
+  messageOrigin?: 'employee' | 'panel'
+}
+export type EmployeePaneSender = (
+  text: string,
+  opts?: EmployeePaneSendOpts,
+) => boolean | Promise<boolean> | void
 
 type Entry = {
   code: string

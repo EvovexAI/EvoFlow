@@ -458,6 +458,36 @@ export const RightStagePanel = memo(function RightStagePanel({
     }
   }, [tabCtx])
 
+  // 功能页「+」跳主对话后兑现：打开 BOT / 工作流 / Agent 应用选择器
+  useEffect(() => {
+    const onPendingPick = (ev: Event) => {
+      const id = String((ev as CustomEvent<{ id?: string }>).detail?.id || '').trim()
+      if (id === 'employee-chat') {
+        setAddMenuOpen(false)
+        setPickWorkflowOpen(false)
+        setPickAgentAppOpen(false)
+        setPickEmployeeOpen(true)
+        return
+      }
+      if (id === 'workflow' && onPickWorkflow) {
+        setAddMenuOpen(false)
+        setPickEmployeeOpen(false)
+        setPickAgentAppOpen(false)
+        setPickWorkflowOpen(true)
+        return
+      }
+      if (id === 'agent-app' && onPickAgentApp) {
+        setAddMenuOpen(false)
+        setPickEmployeeOpen(false)
+        setPickWorkflowOpen(false)
+        setPickAgentAppOpen(true)
+      }
+    }
+    window.addEventListener('evopanel:right-stage-pending-pick', onPendingPick as EventListener)
+    return () =>
+      window.removeEventListener('evopanel:right-stage-pending-pick', onPendingPick as EventListener)
+  }, [onPickWorkflow, onPickAgentApp])
+
   const openTabContextMenu = useCallback((key: string, x: number, y: number) => {
     setTabCtx({ key, x, y })
   }, [])
@@ -480,6 +510,11 @@ export const RightStagePanel = memo(function RightStagePanel({
         setAddMenuOpen(false)
         setPickWorkflowOpen(false)
         setPickAgentAppOpen(false)
+        // 没角色列表时别开空选择器——走 onOpen（功能页会跳主对话兑现）
+        if (!employeeChatRoles.length) {
+          item.onOpen()
+          return
+        }
         setPickEmployeeOpen(true)
         return
       }
@@ -508,7 +543,7 @@ export const RightStagePanel = memo(function RightStagePanel({
       setPickAgentAppOpen(false)
       item.onOpen()
     },
-    [onPickWorkflow, onPickAgentApp],
+    [onPickWorkflow, onPickAgentApp, employeeChatRoles.length],
   )
 
   const pickEmployeeRole = useCallback(

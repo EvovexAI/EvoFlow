@@ -90,6 +90,7 @@ def format_raised_by_meta(raised_by: str | None, *, roster: list[ProactiveRole] 
 DISPATCH_RATIONALE_ZH: dict[str, str] = {
     "employee_page": "用户从员工页派发",
     "chat_mention": "用户在主聊天 @ 派发",
+    "chat_send": "同事会话派话",
     "manual": "手动派发",
     "role": "同事跨岗派发",
     "xiaomi": "小V催办派发",

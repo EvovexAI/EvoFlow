@@ -58,6 +58,33 @@ def test_registry_includes_extensions_and_plugins() -> None:
     assert reg["plugins.uninstall"].risk == "destructive"
 
 
+def test_extensions_portal_batch_install(ext_home: Path) -> None:
+    out = dispatch_platform_action(
+        "extensions.install",
+        args_json=json.dumps(
+            {
+                "base_url": "https://portal.example.com",
+                "id_prefix": "acme",
+                "text": "客服|/cs/desk\n订单|/orders/list\n报表|https://portal.example.com/reports|acme-report",
+            },
+            ensure_ascii=False,
+        ),
+        confirm=True,
+    )
+    assert out.get("ok") is True
+    assert out.get("portal") is True
+    assert out.get("count") == 3
+    assert out.get("suite") == "acme"
+    assert "acme-report" in (out.get("ids") or [])
+    listed = dispatch_platform_action("extensions.list")
+    ids = {r.get("id") for r in listed["extensions"]}
+    assert "acme-cs-desk" in ids or any(str(i).startswith("acme-") for i in ids)
+    got = dispatch_platform_action(
+        "extensions.get", args_json=json.dumps({"id": "acme-report"})
+    )
+    assert got["extension"]["manifest"]["ui"]["entry"] == "https://portal.example.com/reports"
+
+
 def test_extensions_remote_and_path_lifecycle(ext_home: Path, tmp_path: Path) -> None:
     remote = dispatch_platform_action(
         "extensions.install",

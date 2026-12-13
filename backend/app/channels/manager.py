@@ -590,6 +590,19 @@ def _enrich_channel_run_context(
     if body:
         run_context.setdefault("evf_user_question", body)
         run_context.setdefault("user_message", body)
+    # Turn-tail <message_origin>: dedicated stamps (attachments + source=im).
+    try:
+        from evoflow.agents.message_origin_stamp import stamp_message_origin
+
+        stamp_message_origin(
+            run_context,
+            source="im",
+            attachments=list(msg.files or []),
+            session_key=sk,
+            overwrite=True,
+        )
+    except Exception:
+        logger.debug("[Manager] stamp_message_origin failed", exc_info=True)
     _stamp_channel_run_identity(run_context, sk)
 
 

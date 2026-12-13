@@ -1808,6 +1808,7 @@ export function createChatWsOnEventHandler(ctx: ChatWsOnEventCtx) {
           const xiaomiVoiceFg = isXiaomiVoiceRightStageForeground(eventSk)
           publishPlatformFromAgUiResult({
             isBackground: isBackground && !xiaomiVoiceFg,
+            eventSessionKey: eventSk,
             aguiEvent,
             toolCallNameFromTurn: earlyTc?.toolCallName,
             platformUiFromTurn: earlyTc?.platformUi || null,
@@ -2101,6 +2102,7 @@ export function createChatWsOnEventHandler(ctx: ChatWsOnEventCtx) {
         if (
           publishPlatformFromAgUiResult({
             isBackground: isBackground && !isXiaomiVoiceRightStageForeground(eventSk),
+            eventSessionKey: eventSk,
             aguiEvent,
             toolCallNameFromTurn: (() => {
               const id = String((aguiEvent as { toolCallId?: string }).toolCallId || '').trim()

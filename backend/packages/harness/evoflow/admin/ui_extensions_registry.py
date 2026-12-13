@@ -13,11 +13,13 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
 
@@ -205,3 +207,177 @@ def remove_row(ext_id: str) -> dict[str, Any]:
         except OSError:
             logger.debug("ui-extensions: cleanup install_path failed", exc_info=True)
     return row
+
+
+_ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,63}$")
+
+
+def _slugify_extension_id(raw: str, fallback: str) -> str:
+    s = str(raw or "").strip().lower()
+    out: list[str] = []
+    for ch in s:
+        if ch.isascii() and (ch.isalnum()):
+            out.append(ch)
+        elif out and out[-1] != "-":
+            out.append("-")
+    slug = "".join(out).strip("-")[:48]
+    if slug and _ID_RE.match(slug):
+        return slug
+    return fallback
+
+
+def build_remote_extension_manifest(
+    *,
+    ext_id: str,
+    name: str,
+    entry: str,
+    suite: str | None = None,
+) -> dict[str, Any]:
+    """Lightweight remote webview manifest（对齐面板 buildRemoteUiExtensionManifest）。"""
+    origin = ""
+    try:
+        parsed = urlparse(entry)
+        if parsed.scheme and parsed.netloc:
+            origin = f"{parsed.scheme}://{parsed.netloc}"
+    except Exception:
+        origin = ""
+    manifest: dict[str, Any] = {
+        "schema": 1,
+        "id": ext_id,
+        "name": name or ext_id,
+        "version": "0.0.0",
+        "ui": {"kind": "webview", "entry": entry},
+        "permissions": ["embed"],
+        "service": {"mode": "none"},
+        "bridge": {"origin_allowlist": [origin] if origin else []},
+    }
+    suite_s = str(suite or "").strip()
+    if suite_s:
+        manifest["suite"] = suite_s
+    return manifest
+
+
+def parse_portal_secondary_menus(
+    *,
+    base_url: str,
+    text: str = "",
+    menus: list[Any] | None = None,
+    id_prefix: str = "",
+) -> dict[str, Any]:
+    """Parse portal base + secondary menu lines into remote install items.
+
+    Line format (``text``): ``name|pathOrUrl`` or ``name|pathOrUrl|customId``.
+    ``menus`` may be a list of ``{name, path|url|entry, id?}`` or ``[name, path, id?]``.
+    """
+    base_raw = str(base_url or "").strip().rstrip("/")
+    if not base_raw:
+        raise ExtensionValidationError("请填写门户域名（含 https://）")
+    if not re.match(r"^https?://", base_raw, re.I):
+        raise ExtensionValidationError("门户域名须以 http:// 或 https:// 开头")
+    try:
+        host = (urlparse(base_raw).hostname or "portal").lower()
+    except Exception as exc:
+        raise ExtensionValidationError("门户域名不是合法 URL") from exc
+    host_slug = _slugify_extension_id(re.sub(r"[^a-z0-9]+", "-", host), "portal")
+    prefix = _slugify_extension_id(id_prefix, "") or host_slug
+
+    lines: list[str] = []
+    if menus is not None:
+        if not isinstance(menus, list) or not menus:
+            raise ExtensionValidationError("menus 须为非空数组")
+        for i, item in enumerate(menus, start=1):
+            if isinstance(item, dict):
+                name = str(item.get("name") or "").strip()
+                path_or_url = str(
+                    item.get("path") or item.get("url") or item.get("entry") or ""
+                ).strip()
+                custom_id = str(item.get("id") or "").strip()
+            elif isinstance(item, (list, tuple)) and len(item) >= 2:
+                name = str(item[0] or "").strip()
+                path_or_url = str(item[1] or "").strip()
+                custom_id = str(item[2] if len(item) > 2 else "").strip()
+            else:
+                raise ExtensionValidationError(f"menus[{i - 1}] 格式无效")
+            if not name or not path_or_url:
+                raise ExtensionValidationError(f"menus[{i - 1}] 须含 name 与 path/url")
+            line = f"{name}|{path_or_url}"
+            if custom_id:
+                line = f"{line}|{custom_id}"
+            lines.append(line)
+    else:
+        lines = [
+            ln.strip()
+            for ln in str(text or "").splitlines()
+            if ln.strip() and not ln.strip().startswith("#")
+        ]
+    if not lines:
+        raise ExtensionValidationError("请至少填一条二级菜单（名称|路径）")
+
+    items: list[dict[str, str]] = []
+    used: set[str] = set()
+    for i, line in enumerate(lines, start=1):
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) < 2 or not parts[0] or not parts[1]:
+            raise ExtensionValidationError(f"第 {i} 行格式应为：名称|路径或完整URL")
+        name, path_or_url = parts[0], parts[1]
+        custom_id = parts[2] if len(parts) > 2 else ""
+        if re.match(r"^https?://", path_or_url, re.I):
+            entry = path_or_url
+        else:
+            path = path_or_url if path_or_url.startswith("/") else f"/{path_or_url}"
+            entry = f"{base_raw}{path}"
+        try:
+            urlparse(entry)
+        except Exception as exc:
+            raise ExtensionValidationError(f"第 {i} 行入口 URL 无效：{entry}") from exc
+
+        path_for_slug = path_or_url
+        path_for_slug = re.sub(r"^https?://", "", path_for_slug, flags=re.I)
+        path_for_slug = re.sub(r"^[^/]+/", "", path_for_slug)
+        path_for_slug = re.sub(r"[?#].*$", "", path_for_slug)
+        path_slug = _slugify_extension_id("-".join(p for p in path_for_slug.split("/") if p), "")
+        ext_id = (
+            _slugify_extension_id(custom_id, "")
+            or _slugify_extension_id(f"{prefix}-{path_slug}", "")
+            or f"{prefix}-menu-{i}"
+        )
+        if not _ID_RE.match(ext_id):
+            ext_id = f"{prefix}-menu-{i}"
+        if ext_id in used:
+            ext_id = f"{ext_id}-{i}"
+        if not _ID_RE.match(ext_id):
+            raise ExtensionValidationError(f"第 {i} 行无法生成合法应用 ID，请在第三列填写英文 id")
+        used.add(ext_id)
+        items.append({"id": ext_id, "name": name, "entry": entry})
+
+    return {"suite": prefix, "items": items}
+
+
+def register_portal_secondary_menus(
+    *,
+    base_url: str,
+    text: str = "",
+    menus: list[Any] | None = None,
+    id_prefix: str = "",
+    source: str = "remote-portal",
+) -> dict[str, Any]:
+    """Batch-register portal secondary menu URLs as remote Agent apps."""
+    parsed = parse_portal_secondary_menus(
+        base_url=base_url, text=text, menus=menus, id_prefix=id_prefix
+    )
+    rows: list[dict[str, Any]] = []
+    for item in parsed["items"]:
+        manifest = build_remote_extension_manifest(
+            ext_id=item["id"],
+            name=item["name"],
+            entry=item["entry"],
+            suite=parsed["suite"],
+        )
+        rows.append(upsert_row(manifest, item["entry"], source))
+    return {
+        "ok": True,
+        "suite": parsed["suite"],
+        "count": len(rows),
+        "extensions": rows,
+        "ids": [r.get("id") for r in rows],
+    }

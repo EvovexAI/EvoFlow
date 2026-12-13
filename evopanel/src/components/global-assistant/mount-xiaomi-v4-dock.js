@@ -1,88 +1,58 @@
 /**
- * 非主对话页挂载 V4 小V dock（React）。
+ * 非主对话页小V：已统一走 right-stage（#global-right-stage-host）。
+ * 本文件仅保留 close / isOpen 兼容；open 一律转调 openXiaomiRightStage，
+ * 不再挂独立 xm-v4-dock 外壳（与主对话两套 UI）。
  */
-import { createElement } from 'react'
-import { createRoot } from 'react-dom/client'
-import { XiaomiV4Dock } from './XiaomiV4Dock.tsx'
 import { notifyLayoutChromeChanged } from '../../lib/layout-chrome.js'
 
-/** @type {import('react-dom/client').Root | null} */
-let _root = null
-/** @type {HTMLElement | null} */
-let _host = null
 let _open = false
 
-const XM_DOCK_MIN = 300
-
-function savedWidthPx() {
-  const n = Number(localStorage.getItem('xm-dock-width') || 0)
-  const max = Math.min(640, Math.round(window.innerWidth * 0.7))
-  return n >= XM_DOCK_MIN ? Math.min(n, max) : 400
-}
-
-function applyDockChrome(open) {
+function clearLegacyDockChrome() {
   try {
     const root = document.documentElement
-    const w = `${savedWidthPx()}px`
-    root.classList.toggle('is-xm-docked', !!open)
-    root.style.setProperty('--xm-dock-width', open ? w : '0px')
-    root.style.setProperty('--xm-v4-dock-width', open ? w : '0px')
-    if (open) root.dataset.xmV4Dock = '1'
-    else delete root.dataset.xmV4Dock
+    root.classList.remove('is-xm-docked')
+    root.style.setProperty('--xm-dock-width', '0px')
+    root.style.setProperty('--xm-v4-dock-width', '0px')
+    delete root.dataset.xmV4Dock
+  } catch {
+    /* ignore */
+  }
+  try {
+    document.getElementById('xiaomi-v4-dock-host')?.remove()
   } catch {
     /* ignore */
   }
   requestAnimationFrame(() => {
-    notifyLayoutChromeChanged(open ? 'dock-open' : 'dock-close')
+    notifyLayoutChromeChanged('dock-close')
   })
 }
 
-function ensureHost() {
-  if (_host && document.body.contains(_host)) return _host
-  const el = document.createElement('div')
-  el.id = 'xiaomi-v4-dock-host'
-  el.className = 'xm-v4-dock-host'
-  document.body.appendChild(el)
-  _host = el
-  return el
-}
-
 export function isXiaomiV4DockOpen() {
-  return _open
+  // 独立 dock 已退役；若残留 DOM / dataset 仍视为开着，便于 toggle 收掉。
+  try {
+    if (_open) return true
+    if (document.documentElement.dataset.xmV4Dock === '1') return true
+    if (document.getElementById('xiaomi-v4-dock-host')) return true
+  } catch {
+    /* ignore */
+  }
+  return false
 }
 
 /**
  * @param {{ onClose?: () => void }} [opts]
  */
-export function openXiaomiV4Dock(opts = {}) {
-  const host = ensureHost()
-  if (!_root) _root = createRoot(host)
-  const close = () => {
-    closeXiaomiV4Dock()
-    try {
-      opts.onClose?.()
-    } catch {
-      /* ignore */
-    }
-  }
-  _open = true
-  applyDockChrome(true)
-  _root.render(createElement(XiaomiV4Dock, { onClose: close }))
-  try {
-    window.dispatchEvent(new CustomEvent('evopanel:xiaomi-v4-dock', { detail: { open: true } }))
-  } catch {
-    /* ignore */
-  }
+export function openXiaomiV4Dock(_opts = {}) {
+  closeXiaomiV4Dock()
+  // 旧独立 dock 外壳已弃用：与主对话共用 RightStagePanel。
+  void import('../../lib/right-stage/open-right-stage-xiaomi.js')
+    .then((m) => m.openXiaomiRightStage({ navigateToChat: false }))
+    .catch((e) => console.warn('[xiaomi-v4-dock] redirect to right-stage failed', e))
 }
 
 export function closeXiaomiV4Dock() {
   _open = false
-  applyDockChrome(false)
-  try {
-    _root?.render(null)
-  } catch {
-    /* ignore */
-  }
+  clearLegacyDockChrome()
   try {
     window.dispatchEvent(new CustomEvent('evopanel:xiaomi-v4-dock', { detail: { open: false } }))
   } catch {
@@ -91,6 +61,6 @@ export function closeXiaomiV4Dock() {
 }
 
 export function toggleXiaomiV4Dock(opts = {}) {
-  if (_open) closeXiaomiV4Dock()
+  if (isXiaomiV4DockOpen()) closeXiaomiV4Dock()
   else openXiaomiV4Dock(opts)
 }

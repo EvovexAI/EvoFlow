@@ -30,6 +30,7 @@ import { uiMemoryDiagnosticsRegistry } from "@/lib/memoryDiagnostics.js";
 import { markOpenStage } from "@/lib/openTrace.js";
 import {
   heavyHorizonForMemoryLevel,
+  readRendererHeapMb,
   resolveRendererMemoryLevel,
 } from "../../react/lib/renderer-memory-pressure.js";
 import {
@@ -37,7 +38,7 @@ import {
   capAndLightenProjectionWindow,
   countRealUserQueries,
   ensureLiveTurnInProjectionWindow,
-  evictOldestRowsForCritical,
+  evictOldestCompleteTurns,
   lightenProjectionRowsForMemory,
   pinLiveTurnAfterDeltas,
   resolveProjectionWindowSoftCap,
@@ -706,13 +707,10 @@ export function applyMemoryPressureToProjectionWindow(
   if (opts?.loadingOlder) return null;
   const level = resolveRendererMemoryLevel();
   const horizon = heavyHorizonForMemoryLevel(level);
-  // critical：先删行再 lighten（删行释放 V8 堆，行对象开销远大于 text）
-  const base =
-    level === 'critical'
-      ? evictOldestRowsForCritical(window, horizon)
-      : window;
-  const light = lightenProjectionRowsForMemory(base, horizon, {
-    stripDisplay: level !== 'normal',
+  // 只瘦身、不裁行。critical 删行会与 turnDirectory tipRegress / loadAllOlder
+  // 来回拉锯（现场 winFirst 1↔66、ROWS_RANGE_REPEAT before=66×10、叠字+!JUMP）。
+  const light = lightenProjectionRowsForMemory(window, horizon, {
+    stripDisplay: level !== "normal",
   });
   return light === window ? null : light;
 }
@@ -723,6 +721,24 @@ export function shrinkAllLiveProjectionWindows(): number {
   for (const store of liveProjectionStores) {
     try {
       if (store.shrinkProjectionWindowForMemory()) n += 1;
+    } catch {
+      /* best-effort */
+    }
+  }
+  return n;
+}
+
+/**
+ * 【self-evolution-bot · 2026-12-11 · 第N轮 · 模型:Xing4.1-Preview】
+ * 内存巡检渐进删行：对所有存活投影 store 删最老完整非直播轮（预算随水位）。
+ * 与 shrinkAllLiveProjectionWindows（只瘦 text）配套调用：text 裁完 heap 仍涨，
+ * 根因是行对象本身——必须删行 GC 才能真回收。
+ */
+export function evictAllLiveProjectionWindowsForMemory(): number {
+  let n = 0;
+  for (const store of liveProjectionStores) {
+    try {
+      if (store.evictOldestRowsForMemoryPressure()) n += 1;
     } catch {
       /* best-effort */
     }
@@ -787,6 +803,12 @@ export class ConversationProjectionStore {
       > & { directoryRevision: number })
     | null = null;
   private closed = false;
+  /**
+   * 【self-evolution-bot · 2026-12-11 · 第N轮 · 模型:Xing4.1-Preview】
+   * 最近一次巡检删行的时间戳。loadAllOlder 在 30s 冷却期内不重拉被删的行，
+   * 防「删行 → tipRegress 再拉满 → 再删」互殴（现场 winFirst 1↔66、before=66×10）。
+   */
+  private lastRowEvictionAt = 0;
   /**
    * @deprecated 2026-11-22 对齐 ZCode 全窗后 releaseBalloon 已退役；保留字段仅防旧调用写闩。
    */
@@ -2060,7 +2082,27 @@ export class ConversationProjectionStore {
       // 现场：旧逻辑无条件命中终态 → 永远 2–3 轮（120/1476）。
       this.turnNavigatorHydrationTerminal = null;
     }
-    if (!hasOlderRows(snapshot)) return stale(snapshot.logEpoch);
+    // 【self-evolution-bot · 2026-12-11 · 第N轮 · 模型:Xing4.1-Preview】
+    // 巡检删行后 30s 冷却：删行使短窗 → tipRegress 重开 loadAllOlder 会把刚删的行
+    // 再拉满（现场 winFirst 1↔66、before=66×10 互殴）。冷却期内直接 stale 返回——
+    // Timeline 对 stale 按退避重试，store 侧不发网络请求；冷却过后再真补拉。
+    if (
+      this.lastRowEvictionAt > 0 &&
+      Date.now() - this.lastRowEvictionAt < 30_000
+    ) {
+      return stale(snapshot.logEpoch);
+    }
+    // 窗已到顶：记 hydrated，禁止返回 stale（Timeline 会把 stale 当可重试 →
+    // 空转重试；若此时仍偶发 rows_range 则 before 同参连打）。
+    if (!hasOlderRows(snapshot)) {
+      const done = {
+        status: "hydrated" as const,
+        logEpoch: snapshot.logEpoch,
+        directoryRevision,
+      };
+      this.turnNavigatorHydrationTerminal = done;
+      return done;
+    }
     const sessionId = parseConversationTopic(this.topic);
     const initialBeforeRowId = snapshot.rows.window[0]?.rowId;
     if (!sessionId || initialBeforeRowId === undefined) return stale(snapshot.logEpoch);
@@ -2101,7 +2143,9 @@ export class ConversationProjectionStore {
           String(current.logEpoch ?? "") !== String(initialLogEpoch ?? "") ||
           current.rows.window[0]?.rowId !== initialBeforeRowId
         ) {
-          // 在途被 snapshot/resync 打断：若窗已无更早行，视为补齐成功，别再 stale 重试刷 rows_range。
+          // 在途被 snapshot/resync/并发 loadOlder 打断：若窗已无更早行，视为补齐成功，
+          // 别再 stale 重试刷 rows_range（现场 before 同参连打）。
+          // 窗首已更早但仍有 hasOlder → 走 stale，让 Timeline 按新窗首重探（非同 before）。
           if (current && !hasOlderRows(current)) {
             const done = {
               status: "hydrated" as const,
@@ -2411,6 +2455,53 @@ export class ConversationProjectionStore {
       },
     });
     return true;
+  }
+
+  /**
+   * 【self-evolution-bot · 2026-12-11 · 第N轮 · 模型:Xing4.1-Preview】
+   * 内存巡检渐进删行：warn/high/critical 都删最老「完整非直播轮」，
+   * 让 heap 在 1400MB 就开始降，而不是爬到 2200MB 才动手（12-04 实测
+   * lighten 只裁 text 不删行，heap 仍爬到 2948-3121MB）。
+   *
+   * 防拉锯（2026-12-11 现场教训）：critical 一次删到只剩 ~20 行 →
+   * tipRegress 触发 loadAllOlder 再拉满 → winFirst 1↔66 互殴。所以：
+   * ① loadingOlder 在途不删；② 删完打 30s 冷却，loadAllOlder 期间不重拉；
+   * ③ 只删完整轮，不裁半截轮、不碰直播轮。
+   */
+  evictOldestRowsForMemoryPressure(): { level: string; from: number; to: number } | null {
+    if (this.closed) return null;
+    const snap = this.state.snapshot;
+    const window = snap?.rows?.window;
+    if (!snap || !Array.isArray(window) || window.length === 0) return null;
+    if (this.state.loadingOlder) return null; // 上滚在途不删，防与 loadOlder 互殴
+    const level = resolveRendererMemoryLevel();
+    if (level === "normal") return null;
+    // 预算：warn=240、high=140、critical=heavyHorizon(20)——水位越高留得越少
+    const keepCount =
+      level === "critical"
+        ? Math.max(20, heavyHorizonForMemoryLevel(level))
+        : level === "high"
+          ? 140
+          : 240;
+    const next = evictOldestCompleteTurns(window, keepCount);
+    if (next === window || next.length === window.length) return null;
+    this.lastRowEvictionAt = Date.now();
+    this.setState({
+      snapshot: {
+        ...snap,
+        rows: { ...snap.rows, window: [...next] },
+      },
+    });
+    logger.lifecycle.warn("v4 projection window row-evicted under memory pressure", {
+      event: "v4.projection.row_evict",
+      module: "ui.v4.conversation_projection_store",
+      level,
+      from: window.length,
+      to: next.length,
+      heapMb: Math.round(readRendererHeapMb() ?? 0),
+      status: "evicted",
+    });
+    return { level, from: window.length, to: next.length };
   }
 
   /**

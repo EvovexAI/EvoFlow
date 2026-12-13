@@ -287,9 +287,21 @@ async def _invoke_langgraph_for_automation(
         "triggered_by": "automation_scheduler",
         "automation_task_id": task_id,
         "agent_name": resolved_agent_code if resolved_agent_code != "lead_agent" else "main",
+        "source": "automation",
     }
     if sk_meta := str(session_key or "").strip():
         run_context["session_key"] = sk_meta
+    try:
+        from evoflow.agents.message_origin_stamp import stamp_message_origin
+
+        stamp_message_origin(
+            run_context,
+            source="automation",
+            session_key=sk_meta if sk_meta else None,
+            overwrite=True,
+        )
+    except Exception:
+        logger.debug("automation_runner: stamp_message_origin failed", exc_info=True)
     try:
         from evoflow.authz.runtime_identity import (
             enrich_run_context_identity,

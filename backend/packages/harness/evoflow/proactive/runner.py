@@ -2080,6 +2080,8 @@ class ProactiveRunner:
                     round_id=pinned_round,
                     # 第17轮：把钉住的真人会话键交给 engine（键与线程都在那儿复用）
                     pinned_session_key=pinned_session,
+                    # chat_send → dispatch.chat_send → employee stamp；patrol → duty
+                    trigger_source=src,
                 )
 
                 for task_id in getattr(result, "created_task_ids", None) or []:

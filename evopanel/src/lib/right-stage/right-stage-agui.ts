@@ -162,6 +162,28 @@ export function applyStageSetPayload(
   }
   const action = String(payload.action || 'show').trim().toLowerCase()
   const ownerSessionKey = String(options?.sessionKey || '').trim()
+  // 【self-evolution-bot · 2026-12-11 · 第147轮 · 模型:Xing4.1-Preview】
+  // 改了什么：activate/close/move 三条 mutation 分支补「归属会话闸门」。
+  // 为什么（用户实测「会话错乱的」）：employeeProcess/shell-page 的签键跨对话共享，
+  //   12-05 只给 show() 补了归属冲突守卫；对话 B 的 activate/close/move 依然
+  //   直接改 live 表 —— trail 实锤 main-c88f27b0 的 close 在 main-764ca291
+  //   正在看时把 presales 签关掉，随后 private-domain-bot 又 open，live 表振荡。
+  // 判据：事件所属会话 ≠ 当前 UI 会话（后台会话）→ 拒绝 mutation，只写日志。
+  //   与 show 的 isBackgroundOwner 同语义：后台动作只写该会话冻结记忆，不碰前台。
+  const mutationUiSk = String(getCurrentRightStageSessionKey() || '').trim()
+  const isBackgroundMutation =
+    (action === 'activate' || action === 'close' || action === 'move') &&
+    !isXiaomiVoiceRightStageForeground(ownerSessionKey) &&
+    Boolean(ownerSessionKey && mutationUiSk && ownerSessionKey !== mutationUiSk)
+  if (isBackgroundMutation) {
+    logPanelSet('① 后台会话 mutation 被拒（只写该会话记忆，不改前台 live 表）', {
+      action,
+      targetKey: String(payload.key || payload.target || '').trim(),
+      ownerSessionKey,
+      uiSessionKey: mutationUiSk,
+    })
+    return false
+  }
   logPanelSet('① applyStageSetPayload 入口', {
     action,
     kind: payload.surface?.kind,

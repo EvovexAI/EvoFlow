@@ -288,6 +288,17 @@ class ExecutionBridge:
         if isinstance(run_context, dict):
             run_context.setdefault("evf_interactive", False)
             run_context.setdefault("source", "proactive")
+            try:
+                from evoflow.agents.message_origin_stamp import stamp_message_origin
+
+                stamp_message_origin(
+                    run_context,
+                    source="duty",
+                    session_key=str(run_context.get("session_key") or ""),
+                    overwrite=False,
+                )
+            except Exception:
+                logger.debug("proactive.execute: stamp_message_origin failed", exc_info=True)
         logger.info(
             "proactive.execute.run initiative=%s agent=%s graph=%s recursion_limit=%d model=%s workspace=%s",
             initiative_id,

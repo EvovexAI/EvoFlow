@@ -93,6 +93,7 @@ import {
   shouldTriggerLoadOlder,
   shouldWriteStickToBottom,
   STICK_FALSE_FOLLOW_GAP_PX,
+  isReadingHistoryAwayFromBottom,
   timelineKeyboardScrollIntent,
   timelineTouchScrollIntent,
   timelineWheelScrollIntent,
@@ -619,7 +620,8 @@ function ConversationTimelineImpl({
    * - 补拉：`shouldHydrate…({ ignoreMinWidth: true })`——主栏常 <864 也要 loadAllOlder，
    *   否则永远尾窗，上滚才撑高滚动条。
    * - rail：等目录补齐 + ≥2 query；真显隐仍靠 styles-bridge / CSS，不靠 JS 卡 864。
-   * - 不跟直播 `hasRunningUnit` 互斥（ZCode 无此闸）；游标失效走 stale 重试。
+   * - 跟底/直播中禁止启动目录全量补拉（见下方 watchingLive 闸）：20↔全量窗 +
+   *   force stick 会 ROWS_RANGE_REPEAT / SCROLL_JUMP_BURST；离底阅读历史仍可补。
    */
   const needsTurnNavigatorHydration =
     !hideTurnNavigator && Boolean(onLoadAllOlder) && canLoadOlder;
@@ -630,6 +632,8 @@ function ConversationTimelineImpl({
   const pinBottomAfterDirectoryHydrationRef = useRef(false);
   /** 与 pin 分离：loadingOlder 边沿贴底后不清，等 hydrated epoch 再清。 */
   const directoryStickRequestedRef = useRef(false);
+  /** 上拉读历史时延后了目录补拉；回底/停在近底后再 bump 重试 revision。 */
+  const directoryHydrationDeferredRef = useRef(false);
   const prevLoadingOlderRef = useRef(loadingOlder);
   const [directoryStickEpoch, setDirectoryStickEpoch] = useState(0);
   const turnNavigatorDirectoryReady =
@@ -798,26 +802,66 @@ function ConversationTimelineImpl({
         attempt.lastResult === "hydrated" &&
         typeof totalCount === "number" &&
         totalCount > rows.length + 10;
-      if (turnNavigatorReadyKey !== hydrationKey || tipRegressed) {
-        if (tipRegressed) setTurnNavigatorReadyKey(null);
+      // 跟底/直播/上拉读历史中勿因短窗重开目录补拉：会与尾窗 snapshot 抢同一 before，
+      // 现场 ROWS_RANGE_REPEAT + prependAnchorAdjust/force stick !JUMP。
+      const el = scrollRef.current;
+      const readingHistory = isReadingHistoryAwayFromBottom({
+        following: followingRef.current,
+        scrollTop: el?.scrollTop ?? 0,
+        viewportHeight: el?.clientHeight ?? 0,
+        contentHeight: el?.scrollHeight ?? 0,
+      });
+      const deferDirectory =
+        !layoutActive ||
+        followingRef.current ||
+        hasRunningUnit ||
+        readingHistory;
+      if (
+        turnNavigatorReadyKey !== hydrationKey ||
+        (tipRegressed && !deferDirectory)
+      ) {
+        if (tipRegressed && !deferDirectory) setTurnNavigatorReadyKey(null);
         attempt.status = "idle";
         attempt.attemptCount = 0;
         attempt.lastResult = null;
       }
     }
     if (attempt.status !== "idle" || !onLoadAllOlder) return;
-    attempt.status = "in-flight";
-    // 目录补拉开局：默认结束后贴底。仅当记忆明确「离底且 scrollTop>8」才保留锚点。
-    // 坏记忆 top=0 + wasPinned=false 仍贴底（现场 selectSession 后 top=0）。
+    // 硬闸：跟底/直播/上拉读历史/KeepAlive 隐藏中不启 loadAllOlder。
+    // 跟底时全量补拉 → 20↔2040 + force stick JUMP；上拉时同参 before 连打 +
+    // prependAnchorAdjust 把视口拽飞；隐藏 host 后台补拉 → 切回叠字。
+    // 到顶逐页 loadOlder 仍可补；停滚回底后再跑目录（见 handleScroll 唤醒）。
     {
       const el = scrollRef.current;
-      const scrollTop = el?.scrollTop ?? 0;
-      const memory = readChatSessionScrollMemoryState(scrollMemoryKey);
-      const memoryTop = memory?.scrollTop ?? 0;
-      const readingHistory =
-        memory != null &&
-        memory.wasPinnedToBottom === false &&
-        Math.max(scrollTop, memoryTop) > 8;
+      const readingHistory = isReadingHistoryAwayFromBottom({
+        following: followingRef.current,
+        scrollTop: el?.scrollTop ?? 0,
+        viewportHeight: el?.clientHeight ?? 0,
+        contentHeight: el?.scrollHeight ?? 0,
+      });
+      if (
+        !layoutActive ||
+        followingRef.current ||
+        hasRunningUnit ||
+        readingHistory
+      ) {
+        if (readingHistory || !layoutActive) {
+          directoryHydrationDeferredRef.current = true;
+        }
+        return;
+      }
+    }
+    directoryHydrationDeferredRef.current = false;
+    attempt.status = "in-flight";
+    // 目录补拉开局：仅近底/跟底才结束后贴底。实时几何，不靠滞后 memory。
+    {
+      const el = scrollRef.current;
+      const readingHistory = isReadingHistoryAwayFromBottom({
+        following: followingRef.current,
+        scrollTop: el?.scrollTop ?? 0,
+        viewportHeight: el?.clientHeight ?? 0,
+        contentHeight: el?.scrollHeight ?? 0,
+      });
       if (!readingHistory) {
         pinBottomAfterDirectoryHydrationRef.current = true;
         directoryStickRequestedRef.current = true;
@@ -878,7 +922,9 @@ function ConversationTimelineImpl({
     });
   }, [
     canLoadOlder,
+    hasRunningUnit,
     hideTurnNavigator,
+    layoutActive,
     loadingOlder,
     onLoadAllOlder,
     rowContext.logEpoch,
@@ -995,6 +1041,12 @@ function ConversationTimelineImpl({
       // 隐藏态 / 他会话留下的水位会误伤：要么拒贴（停在 top≈0 空屏），要么贴到塌高（半屏白）。
       lastStickScrollHeightRef.current = 0;
       liveTailHeightFloorRef.current = 0;
+      // 隐藏期批测高可能把 pending 粘死；切回必须放行 heal，否则叠字消不掉。
+      contentMeasurementPendingRef.current = false;
+      committingMeasuredLayoutRef.current = false;
+      if (directoryHydrationDeferredRef.current) {
+        setTurnNavigatorHydrationRetryRevision((revision) => revision + 1);
+      }
       const cache = heightCacheRef.current;
       const units = virtualizedUnitsRef.current;
       const root = scrollRef.current;
@@ -1340,6 +1392,8 @@ function ConversationTimelineImpl({
    * loading=0 / winFirst 不前进）。
    */
   const tryLoadOlderNearTop = useCallback((element: HTMLDivElement, following: boolean) => {
+    // KeepAlive 隐藏 host 勿预取：后台前插 + 切回可见 → 测高未 heal 就叠字。
+    if (!layoutActiveRef.current) return false;
     const loadOlder = loadOlderRef.current;
     const triggerPx = historyPrefetchTriggerPx(element.clientHeight);
     const distanceFromBottom = Math.max(
@@ -1712,34 +1766,57 @@ function ConversationTimelineImpl({
   /**
    * loadAllOlder / loadOlder 结束贴底。
    * 现场（selectSession → 1476 行）：补拉前插后 scrollTop 停在 0、follow=false，
-   * 离底上万 px。目录补拉默认贴底；用户明确离底阅读（scrollTop>8）不抢。
+   * 离底上万 px。仅近底才 pin；上拉读历史用实时几何，禁止 force 抢视口。
    */
   useLayoutEffect(() => {
     const was = prevLoadingOlderRef.current;
     prevLoadingOlderRef.current = loadingOlder;
+    const liveReading = () => {
+      const el = scrollRef.current;
+      return isReadingHistoryAwayFromBottom({
+        following: followingRef.current,
+        scrollTop: el?.scrollTop ?? 0,
+        viewportHeight: el?.clientHeight ?? 0,
+        contentHeight: el?.scrollHeight ?? 0,
+      });
+    };
     if (!was && loadingOlder) {
       followAtLoadOlderStartRef.current = followingRef.current;
-      const el = scrollRef.current;
-      const scrollTop = el?.scrollTop ?? 0;
-      const memory = readChatSessionScrollMemoryState(scrollMemoryKey);
-      const memoryTop = memory?.scrollTop ?? 0;
-      const readingHistory =
-        memory != null &&
-        memory.wasPinnedToBottom === false &&
-        Math.max(scrollTop, memoryTop) > 8;
-      if (!readingHistory || followingRef.current) {
+      // 上拉/离底开始的补拉：只靠 prepend 锚点，绝不事后 force 贴底。
+      if (!liveReading() && followingRef.current) {
         pinBottomAfterDirectoryHydrationRef.current = true;
         directoryStickRequestedRef.current = true;
+      } else if (!liveReading() && !followingRef.current) {
+        // 近底但未跟底（刚离底）：仍允许结束后收回，避免 top=0 空白。
+        const el = scrollRef.current;
+        const gap = el
+          ? Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
+          : 0;
+        if (gap <= (el?.clientHeight ?? 0) * 0.35) {
+          pinBottomAfterDirectoryHydrationRef.current = true;
+          directoryStickRequestedRef.current = true;
+        }
       }
     }
     if (!(was && !loadingOlder)) return;
-    if (getActiveUserScrollIntent() === "awayFromBottom") {
+    if (getActiveUserScrollIntent() === "awayFromBottom" || liveReading()) {
       pinBottomAfterDirectoryHydrationRef.current = false;
+      directoryStickRequestedRef.current = false;
+      followAtLoadOlderStartRef.current = false;
+      return;
+    }
+    // 跟底/直播中勿 force：窗高突变时 force stick 即 SCROLL_JUMP_BURST。
+    if (
+      followAtLoadOlderStartRef.current ||
+      followingRef.current ||
+      hasRunningUnit
+    ) {
+      pinBottomAfterDirectoryHydrationRef.current = false;
+      followAtLoadOlderStartRef.current = false;
       directoryStickRequestedRef.current = false;
       return;
     }
     if (
-      !followAtLoadOlderStartRef.current &&
       !pinBottomAfterDirectoryHydrationRef.current &&
       !directoryStickRequestedRef.current
     ) {
@@ -1754,15 +1831,27 @@ function ConversationTimelineImpl({
   }, [
     commitFollowing,
     getActiveUserScrollIntent,
+    hasRunningUnit,
     loadingOlder,
     markLayoutScrollGuard,
-    scrollMemoryKey,
     scrollToBottom,
   ]);
 
   useLayoutEffect(() => {
     if (directoryStickEpoch <= 0) return;
-    if (getActiveUserScrollIntent() === "awayFromBottom") {
+    const el = scrollRef.current;
+    const readingHistory = isReadingHistoryAwayFromBottom({
+      following: followingRef.current,
+      scrollTop: el?.scrollTop ?? 0,
+      viewportHeight: el?.clientHeight ?? 0,
+      contentHeight: el?.scrollHeight ?? 0,
+    });
+    if (
+      getActiveUserScrollIntent() === "awayFromBottom" ||
+      readingHistory ||
+      followingRef.current ||
+      hasRunningUnit
+    ) {
       directoryStickRequestedRef.current = false;
       pinBottomAfterDirectoryHydrationRef.current = false;
       return;
@@ -1777,6 +1866,7 @@ function ConversationTimelineImpl({
     commitFollowing,
     directoryStickEpoch,
     getActiveUserScrollIntent,
+    hasRunningUnit,
     markLayoutScrollGuard,
     scrollToBottom,
   ]);
@@ -2133,9 +2223,25 @@ function ConversationTimelineImpl({
     // 跟底时禁止预取：短尾窗 scrollTop 永远落在 2×视口预取带，会与 soft-cap /
     // scrollToBottom 互殴（轨迹 !JUMP src=scrollToBottom + loading 抖动）。
     tryLoadOlderNearTop(element, following);
+    // 上拉时延后的目录补拉：离开读历史（近底/跟底）后再唤醒 effect。
+    if (
+      directoryHydrationDeferredRef.current &&
+      !hasRunningUnit &&
+      (following ||
+        !isReadingHistoryAwayFromBottom({
+          following,
+          scrollTop: element.scrollTop,
+          viewportHeight: element.clientHeight,
+          contentHeight: element.scrollHeight,
+        }))
+    ) {
+      directoryHydrationDeferredRef.current = false;
+      setTurnNavigatorHydrationRetryRevision((revision) => revision + 1);
+    }
   }, [
     commitFollowing,
     getActiveUserScrollIntent,
+    hasRunningUnit,
     isProgrammaticScrollActive,
     liveUnit?.isRunning,
     saveCurrentScrollMemory,
@@ -2457,8 +2563,12 @@ function ConversationTimelineImpl({
       commitMeasuredLayout((revision) => revision + 1);
     } finally {
       // 同一次 layout 链路里勿再入；微任务后再放行 heal / 下一批测高。
+      // 必须清 pending：本 effect 不依赖 measuredLayoutRevision，resize 后未必重跑；
+      // pending 粘 true 会永久挡住 healMountedTurnHeights / prepend 锚点 →
+      // 切会话+前插后 DOM_OVERLAP（space→下 负数百）消不掉（现场 2026-12-11）。
       void Promise.resolve().then(() => {
         committingMeasuredLayoutRef.current = false;
+        contentMeasurementPendingRef.current = false;
       });
     }
   }, [measureElement, rowWindowKey, virtualizedUnits.length, virtualizer]);

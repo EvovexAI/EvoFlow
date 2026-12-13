@@ -53,6 +53,12 @@ def _automation_session_context(
     ws = str(task.get("workspace") or "").strip()
     if ws:
         ctx["local_workspace_root"] = ws
+    try:
+        from evoflow.agents.message_origin_stamp import stamp_message_origin
+
+        stamp_message_origin(ctx, source="automation", overwrite=True)
+    except Exception:
+        pass
     return ctx
 
 

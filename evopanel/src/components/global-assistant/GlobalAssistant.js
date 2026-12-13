@@ -2832,7 +2832,12 @@ function render() {
   // 主对话 / 功能页全局 right-stage（#global-right-stage-host）已开：勿再画旧 xm-panel / 边缘条
   const stageVisibleHere = stageOpen || v4DockOpen
 
-  if (stageVisibleHere && !st.isOpen) {
+  // right-stage 已开时一律收掉旧壳——即使持久化里还留着 isOpen:true，
+  // 否则功能页会叠出「旧 xm-panel + 新 RightStage」两套小V。
+  if (stageVisibleHere) {
+    if (st.isOpen) {
+      patchState({ isOpen: false, isMinimized: false }, { persistUi: true, silent: true })
+    }
     const fab = _root.querySelector('.xm-fab')
     const edgeTab = _root.querySelector('.xm-edge-tab')
     const edgeWrap = _root.querySelector('.xm-edge-wrap')

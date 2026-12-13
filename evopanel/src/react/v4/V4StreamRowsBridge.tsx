@@ -66,7 +66,10 @@ import {
   shouldContinueCriticalEviction,
 } from "../lib/renderer-memory-pressure.js";
 import { noteChatTurnStreamActivity } from "../lib/chat-turn-timing-log.js";
-import { shrinkAllLiveProjectionWindows } from "../../zcode-ui/v4/conversationProjectionStore.js";
+import {
+  evictAllLiveProjectionWindowsForMemory,
+  shrinkAllLiveProjectionWindows,
+} from "../../zcode-ui/v4/conversationProjectionStore.js";
 
 export interface V4TimelinePayload {
   sessionId: string;
@@ -212,6 +215,28 @@ function _runMemoryPressurePass(): void {
     layerSize: getSharedLayer().size,
   });
   if (level === "normal") return;
+
+  // 【self-evolution-bot · 2026-12-11 · 第N轮 · 模型:Xing4.1-Preview】
+  // 渐进删行：所有非 normal 水位都删最老「完整非直播轮」（预算随水位降：
+  // warn=240 / high=140 / critical=20）。根因：lighten 只裁 text 不删行，
+  // 行对象的 V8 堆开销远大于 text 本身——12-04 实测 heap 仍爬到 2948-3121MB。
+  // 删行后 store 侧 30s 冷却，loadAllOlder 不会把刚删的行再拉满（防互殴）。
+  const evicted = evictAllLiveProjectionWindowsForMemory();
+  if (evicted > 0) {
+    // 2s critical 巡检会反复删行：日志最多 15s 一行，避免 frontend 日志被「假 OOM」刷爆
+    // （chat_turn_health 曾把 296 次危急日志误读成产品故障）。
+    const nowEvictLog = Date.now();
+    if (nowEvictLog - _lastMemPressureLogAt >= 15_000) {
+      _lastMemPressureLogAt = nowEvictLog;
+      logV4Life({
+        event: "mem_pressure_row_evict",
+        level: "warn",
+        zh: `渲染内存${level === "critical" ? "危急" : level === "high" ? "偏高" : "渐高"}：渐进删了 ${evicted} 个投影窗口的最老完整轮（heap ${Math.round(readRendererHeapMb() ?? 0)}MB）。`,
+        detail: { evicted, level, heapMb: readRendererHeapMb() },
+        skipDedupe: true,
+      });
+    }
+  }
 
   // warn：企业级第 3 层（趋势告警）。heap 1300-1600MB，提前渐进瘦身，
   // 不等 high 才动手。裁旧工具卡到 48 行尾窗 + 丢 display。

@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.79] - 2026-12-13
+
+相对 **1.3.78**：UI 扩展与全局右栏；V4 投影窗/滚动锚点；消息来源页脚。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.79.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **V4 投影 / 滚动锚点**：尾快照与投影窗 cap 更稳
+- **右栏开台 / 浏览器面板**：待开队列、宽度同步与嵌入衔接
+
+### Changed
+
+- **UI 扩展 / 消息来源 / 主动值班**：清单、来源戳与值班列表
+
 ## [1.3.78] - 2026-12-11
 
 相对 **1.3.77**：小V 语音台 v17 神经粒子总控；主题与标题栏微调。

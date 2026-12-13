@@ -1,13 +1,17 @@
 /**
  * 功能页（知识库 / 工作流 / 自动化…）全局右栏可见性。
  *
- * 对话里打开的签（文件 / 工作流 / 员工过程 / web-embed…）不得带到功能页；
- * 功能页右栏只服务小V（及将来明确挂在功能页的 kind）。
+ * 会话级签（员工过程 / 文件树 / collab…）仍不得串到功能页；
+ * 小V + 浏览器与主对话同壳，可在功能页直接开。
  */
 import { normalizeRightStageKind, type RightStageSurface } from './right-stage-types.js'
 
 /** 允许出现在功能页 GlobalRightStageHost 上的 kind。 */
-export const FUNCTIONAL_PAGE_RIGHT_STAGE_KINDS = new Set<string>(['xiaomi'])
+export const FUNCTIONAL_PAGE_RIGHT_STAGE_KINDS = new Set<string>([
+  'xiaomi',
+  'browser',
+  'employeeProcess',
+])
 
 export function isFunctionalPageRightStageKind(kind: string | null | undefined): boolean {
   const k = normalizeRightStageKind(String(kind || '').trim())

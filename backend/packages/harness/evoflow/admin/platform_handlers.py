@@ -4284,26 +4284,14 @@ def _map_extension_error(exc: Exception) -> None:
     raise exc
 
 
-def _remote_extension_manifest(*, ext_id: str, name: str, entry: str) -> dict[str, Any]:
-    from urllib.parse import urlparse
+def _remote_extension_manifest(
+    *, ext_id: str, name: str, entry: str, suite: str | None = None
+) -> dict[str, Any]:
+    from evoflow.admin.ui_extensions_registry import build_remote_extension_manifest
 
-    origin = ""
-    try:
-        parsed = urlparse(entry)
-        if parsed.scheme and parsed.netloc:
-            origin = f"{parsed.scheme}://{parsed.netloc}"
-    except Exception:
-        origin = ""
-    return {
-        "schema": 1,
-        "id": ext_id,
-        "name": name or ext_id,
-        "version": "0.0.0",
-        "ui": {"kind": "webview", "entry": entry},
-        "permissions": ["embed"],
-        "service": {"mode": "none"},
-        "bridge": {"origin_allowlist": [origin] if origin else []},
-    }
+    return build_remote_extension_manifest(
+        ext_id=ext_id, name=name, entry=entry, suite=suite
+    )
 
 
 def extensions_list(args: dict[str, Any]) -> dict[str, Any]:
@@ -4384,12 +4372,14 @@ def extensions_get(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def extensions_install(args: dict[str, Any]) -> dict[str, Any]:
-    """Install Agent应用: local ``path``, remote ``id``+``url``/``entry``, or ``manifest``(+``install_path``)."""
+    """Install Agent应用: local ``path``, remote ``id``+``url``/``entry``,
+    portal batch (``base_url``+``menus``/``text``), or ``manifest``(+``install_path``)."""
     from pathlib import Path
 
     from evoflow.admin.ui_extensions_registry import (
         read_manifest_from_dir,
         register_directory,
+        register_portal_secondary_menus,
         upsert_row,
     )
 
@@ -4399,10 +4389,32 @@ def extensions_install(args: dict[str, Any]) -> dict[str, Any]:
     entry = _arg_str(args, "url", "entry", "entry_url")
     ext_id = _arg_str(args, "id", "ext_id", "extension_id")
     name = _arg_str(args, "name")
+    suite = _arg_str(args, "suite") or None
+    base_url = _arg_str(args, "base_url", "baseUrl", "portal")
+    menus_text = _arg_str(args, "menus_text", "text", "menusText")
+    menus = _arg_json_value(args, "menus")
+    id_prefix = _arg_str(args, "id_prefix", "idPrefix", "prefix")
     link = args.get("link")
     source = _arg_str(args, "source") or None
 
     try:
+        if base_url and (menus_text or isinstance(menus, list)):
+            out = register_portal_secondary_menus(
+                base_url=base_url,
+                text=menus_text,
+                menus=menus if isinstance(menus, list) else None,
+                id_prefix=id_prefix,
+                source=source or "remote-portal",
+            )
+            return {
+                "ok": True,
+                "installed": True,
+                "portal": True,
+                "suite": out.get("suite"),
+                "count": out.get("count"),
+                "ids": out.get("ids"),
+                "extensions": out.get("extensions"),
+            }
         if path:
             src = Path(path).expanduser()
             # Validate early for clearer errors; register_directory re-reads.
@@ -4417,11 +4429,14 @@ def extensions_install(args: dict[str, Any]) -> dict[str, Any]:
                 raise ValidationError("manifest 安装须提供 install_path（或 manifest.ui.entry）")
             row = upsert_row(manifest, install_path, source or "api")
         elif ext_id and entry:
-            built = _remote_extension_manifest(ext_id=ext_id, name=name, entry=entry)
+            built = _remote_extension_manifest(
+                ext_id=ext_id, name=name, entry=entry, suite=suite
+            )
             row = upsert_row(built, entry, source or "remote")
         else:
             raise ValidationError(
-                "须提供 path（本地目录）、或 id+url/entry（远程入口）、或 manifest（+install_path）"
+                "须提供 path（本地目录）、或 id+url/entry（远程入口）、"
+                "或 base_url+menus/text（域名二级菜单）、或 manifest（+install_path）"
             )
     except Exception as exc:
         _map_extension_error(exc)

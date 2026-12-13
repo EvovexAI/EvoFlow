@@ -284,6 +284,21 @@ describe("applyMemoryPressureToProjectionWindow", () => {
       expect(out[out.length - 1]?.rowId).toBe(200);
     }
   });
+
+  it("巡检路径永不按行数裁窗（即使结果有瘦身）", () => {
+    // critical 删行已从巡检拿掉；此处钉死行数不变，避免再和 tipRegress 互殴。
+    const rows: ConversationRow[] = [];
+    for (let i = 1; i <= 86; i += 1) {
+      rows.push(textRow(i, "t", `r${i}`));
+    }
+    const out = applyMemoryPressureToProjectionWindow(rows);
+    if (out) {
+      expect(out.length).toBe(86);
+      expect(out[0]?.rowId).toBe(1);
+    } else {
+      expect(rows.length).toBe(86);
+    }
+  });
 });
 
 describe("mergePreservedOlderRowsIntoTailSnapshot under critical softCap", () => {

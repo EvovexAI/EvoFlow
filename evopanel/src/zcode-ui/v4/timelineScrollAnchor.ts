@@ -338,6 +338,32 @@ export function historyPrefetchTriggerPx(viewportHeight: number): number {
 }
 
 /**
+ * 用户是否在中部/上部读历史（非跟底）。
+ * 用**实时几何**，不靠 scroll memory（记忆常滞后 wasPinned=true → 误 pin 贴底）。
+ * 现场 2026-12-11：follow=0 上拉时目录 loadAllOlder + force stick / prependAnchorAdjust
+ * 互殴 → before 同参连打 + 视口乱跳。
+ */
+export function isReadingHistoryAwayFromBottom(input: {
+  following?: boolean;
+  scrollTop: number;
+  viewportHeight: number;
+  contentHeight: number;
+  /** 距底超过该倍数视口视为读历史；默认 0.35。 */
+  minBottomGapViewports?: number;
+}): boolean {
+  if (input.following === true) return false;
+  const viewport = Number(input.viewportHeight);
+  const top = Number(input.scrollTop);
+  const content = Number(input.contentHeight);
+  if (!Number.isFinite(viewport) || viewport <= 0) return false;
+  if (!Number.isFinite(top) || top <= 8) return false;
+  if (!Number.isFinite(content) || content <= 0) return false;
+  const gap = Math.max(0, content - viewport - top);
+  const minGap = viewport * (input.minBottomGapViewports ?? 0.35);
+  return gap >= minGap;
+}
+
+/**
  * scroll 事件是否应触发 loadOlder（到顶预取带 + 可拉 + 非在途）。
  *
  * 跟底中禁止预取：软顶后尾窗往往只有一屏多高，max(scrollTop) 永远 ≤ 2×视口，

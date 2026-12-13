@@ -6599,6 +6599,26 @@ html.dark .browser-panel-empty {
   line-height: 1.45;
   color: var(--text-secondary, #64748b);
 }
+.browser-panel-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 16px;
+}
+.browser-panel-empty-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-primary, #e2e8f0);
+  background: var(--bg-secondary, #f8fafc);
+  color: var(--text-primary, #1f2329);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.browser-panel-empty-btn:hover {
+  border-color: var(--accent, #5b6cff);
+}
 
 /* ===== Arc 风格浏览器 "首页" (subtabs 下方的入口卡) ===== */
 .browser-panel-home {
@@ -41210,9 +41230,9 @@ html[data-translucent-ui='1'] .react-chat-stage-chrome .react-chat-stage-tabs {
   padding-top: 48px;
 }
 
-/* 标签相关弹层：强制实色底，避免半透明叠在正文上 */
+/* 标签相关弹层：强制实色底；z 必须高于功能页顶栏/壳层，否则菜单看得见但点不中 */
 .react-chat-stage-popover {
-  z-index: 90 !important;
+  z-index: 10060 !important;
   background: var(--bg-elevated, var(--bg-primary, #ffffff)) !important;
   color: var(--text-primary, #111827);
   border: 1px solid var(--border, #e5e7eb);

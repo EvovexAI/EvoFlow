@@ -1226,12 +1226,13 @@ def _build_registry() -> dict[str, PlatformAction]:
         _A(
             "extensions.install",
             "extensions",
-            "安装 Agent应用：远程入口(id+url) / 本地目录(path) / 直接登记(manifest)",
+            "安装 Agent应用：远程入口(id+url) / 域名二级菜单(base_url+menus|text) / 本地目录(path) / 直接登记(manifest)",
             "write",
-            "path? 或 id+url/entry? 或 manifest(+install_path?), link?, name?",
+            "path? 或 id+url/entry? 或 base_url+(menus|text)? 或 manifest(+install_path?), link?, name?, id_prefix?, suite?",
             H.extensions_install,
             "把这个网址挂成 Agent应用",
             "安装本地目录里的 Agent应用",
+            "按门户域名批量挂二级菜单",
         ),
         _A(
             "extensions.enable",

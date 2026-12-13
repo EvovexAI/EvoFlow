@@ -205,13 +205,35 @@ function LiveSpinner() {
 }
 
 /** ZCode BrowserEmptyState：未导航时只显示地球和文字，不转圈。 */
-function BrowserEmptyState() {
+function BrowserEmptyState({
+  onOpenLocalFile,
+  onOpenLocalFolder,
+}: {
+  onOpenLocalFile?: () => void
+  onOpenLocalFolder?: () => void
+} = {}) {
   return (
     <div className="browser-panel-empty" role="status">
       <div className="browser-panel-empty-inner">
         <GlobeNetworkIcon className="browser-panel-empty-icon" />
         <h3 className="browser-panel-empty-title">浏览器</h3>
-        <p className="browser-panel-empty-hint">粘贴或输入 URL 以打开网页。</p>
+        <p className="browser-panel-empty-hint">
+          粘贴或输入 URL 打开网页。AI 可通过「浏览器操作」插件点击、输入与截图。
+        </p>
+        {onOpenLocalFile || onOpenLocalFolder ? (
+          <div className="browser-panel-empty-actions">
+            {onOpenLocalFile ? (
+              <button type="button" className="browser-panel-empty-btn" onClick={onOpenLocalFile}>
+                打开本地文件
+              </button>
+            ) : null}
+            {onOpenLocalFolder ? (
+              <button type="button" className="browser-panel-empty-btn" onClick={onOpenLocalFolder}>
+                打开本地目录
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </div>
   )
@@ -447,15 +469,6 @@ function BrowserChromeBar({
           onClick={() => onToggleResponsiveMode?.()}
         >
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8" /><path d="M10 19v-3.96 3.15" /><path d="M7 19h5" /><rect width="6" height="10" x="16" y="12" rx="2" /></svg>
-        </button>
-        <button
-          type="button"
-          className="browser-panel-tb-btn"
-          title="选择网页元素加入聊天（即将支持）"
-          aria-label="选择网页元素加入聊天"
-          disabled
-        >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M14 4.1 12 6" /><path d="m5.1 8-2.9-.8" /><path d="m6 12-1.9 2" /><path d="M7.2 2.2 8 5.1" /><path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z" /></svg>
         </button>
         <button
           type="button"
@@ -1989,9 +2002,24 @@ export const BrowserPanel = memo(function BrowserPanel({
 
   const [navBusy, setNavBusy] = useState(false)
   const [navError, setNavError] = useState('')
+  const localPathToFileUrl = useCallback((rawPath: string) => {
+    const text = String(rawPath || '').trim()
+    if (!text) return ''
+    if (/^(file:|https?:|about:|data:)/i.test(text)) return text
+    const norm = text.replace(/\\/g, '/')
+    if (norm.startsWith('//')) return `file:${norm}`
+    if (/^[a-zA-Z]:\//.test(norm)) return `file:///${norm}`
+    return `file:///${norm.replace(/^\//, '')}`
+  }, [])
   const handleNavigate = useCallback(
     async (url: string) => {
-      const normalized = url.startsWith('http') || url.startsWith('about:') ? url : 'https://' + url
+      const raw = String(url || '').trim()
+      const normalized =
+        /^(https?:|about:|file:|data:)/i.test(raw)
+          ? raw
+          : /^[a-zA-Z]:[\\/]/.test(raw) || raw.startsWith('\\\\')
+            ? localPathToFileUrl(raw)
+            : 'https://' + raw
       const tid = String(effectiveThreadId || '').trim()
       // iframe 路径：显式回退 / 无嵌入能力 / 尚无引擎 thread —— 地址栏直接驱动 iframe
       if (iframeFallback || !embedSupported || !tid) {
@@ -2059,7 +2087,7 @@ export const BrowserPanel = memo(function BrowserPanel({
         setNavBusy(false)
       }
     },
-    [effectiveThreadId, navBusy, iframeFallback, embedSupported, stageId],
+    [effectiveThreadId, navBusy, iframeFallback, embedSupported, stageId, localPathToFileUrl],
   )
   const handleBack = useCallback(async () => {
     if (iframeFallback || !embedSupported) {
@@ -2068,7 +2096,10 @@ export const BrowserPanel = memo(function BrowserPanel({
     }
     if (navBusy) return
     const target = stepBrowserTabHistory(-1)
-    if (!target) return
+    if (!target) {
+      setNavError('没有上一页')
+      return
+    }
     setNavBusy(true)
     setNavError('')
     try {
@@ -2092,7 +2123,10 @@ export const BrowserPanel = memo(function BrowserPanel({
     }
     if (navBusy) return
     const target = stepBrowserTabHistory(1)
-    if (!target) return
+    if (!target) {
+      setNavError('没有下一页')
+      return
+    }
     setNavBusy(true)
     setNavError('')
     try {
@@ -2108,6 +2142,68 @@ export const BrowserPanel = memo(function BrowserPanel({
       setNavBusy(false)
     }
   }, [navBusy, iframeFallback, embedSupported, stageId])
+
+  const pathToFileUrl = useCallback((absPath: string) => {
+    const norm = String(absPath || '')
+      .trim()
+      .replace(/\\/g, '/')
+    if (!norm) return ''
+    if (norm.startsWith('file:')) return norm
+    if (norm.startsWith('//')) return `file:${norm}`
+    return `file:///${norm}`
+  }, [])
+
+  const handleOpenLocalFile = useCallback(async () => {
+    try {
+      const dlg = await import('@tauri-apps/plugin-dialog')
+      const picked = await dlg.open({
+        multiple: false,
+        title: '打开本地文件',
+        filters: [
+          { name: '网页 / 文档', extensions: ['html', 'htm', 'pdf', 'txt', 'md', 'svg', 'png', 'jpg', 'jpeg', 'webp'] },
+          { name: '所有文件', extensions: ['*'] },
+        ],
+      })
+      const path = typeof picked === 'string' ? picked : ''
+      if (!path) return
+      await handleNavigate(pathToFileUrl(path))
+    } catch (err) {
+      setNavError(String((err as Error)?.message || err || '无法打开文件选择器'))
+    }
+  }, [handleNavigate, pathToFileUrl])
+
+  const handleOpenLocalFolder = useCallback(async () => {
+    try {
+      const dlg = await import('@tauri-apps/plugin-dialog')
+      const picked = await dlg.open({
+        directory: true,
+        multiple: false,
+        title: '打开本地 / 映射盘 / 网络目录',
+      })
+      const path = typeof picked === 'string' ? picked : ''
+      if (!path) return
+      // Prefer index.html inside the folder when present; otherwise open folder via file://
+      const indexCandidate = path.replace(/[/\\]+$/, '') + '\\index.html'
+      let target = pathToFileUrl(path)
+      try {
+        const { invoke } = await import('@tauri-apps/api/core')
+        const st = await invoke<{ isFile?: boolean } | null>('preview_stat_file', {
+          path: indexCandidate,
+        }).catch(() => null)
+        if (st && (st as { is_file?: boolean; isFile?: boolean }).is_file !== false) {
+          // preview_stat_file shape varies; if call succeeded and path looks like file, use index.
+          if ((st as { is_file?: boolean }).is_file === true || (st as { isFile?: boolean }).isFile === true) {
+            target = pathToFileUrl(indexCandidate)
+          }
+        }
+      } catch {
+        /* optional probe */
+      }
+      await handleNavigate(target)
+    } catch (err) {
+      setNavError(String((err as Error)?.message || err || '无法打开目录选择器'))
+    }
+  }, [handleNavigate, pathToFileUrl])
 
   // 引擎标签页轮询：只读会话里记下的地址，不跑页面脚本。3s 节流。
   //
@@ -2393,8 +2489,8 @@ export const BrowserPanel = memo(function BrowserPanel({
             ? () => void handleForward()
             : undefined
         }
-        canGoBack={runtime.canGoBack}
-        canGoForward={runtime.canGoForward}
+        canGoBack={runtime.canGoBack === true}
+        canGoForward={runtime.canGoForward === true}
         navBusy={navBusy}
         onZoomChange={handleZoomChange}
         onRefresh={() => void handleRefresh()}
@@ -2435,7 +2531,10 @@ export const BrowserPanel = memo(function BrowserPanel({
           </div>
         ) : null}
         {!(iframeSrc || effectivePageUrl) ? (
-          <BrowserEmptyState />
+          <BrowserEmptyState
+            onOpenLocalFile={() => void handleOpenLocalFile()}
+            onOpenLocalFolder={() => void handleOpenLocalFolder()}
+          />
         ) : preferEmbeddedBrowser && embedThreadId && !embedFailed ? (
           <BrowserEmbedHost
             isOpen={isOpen}
@@ -2507,7 +2606,10 @@ export const BrowserPanel = memo(function BrowserPanel({
             />
           </div>
         ) : (
-          <BrowserEmptyState />
+          <BrowserEmptyState
+            onOpenLocalFile={() => void handleOpenLocalFile()}
+            onOpenLocalFolder={() => void handleOpenLocalFolder()}
+          />
         )}
         {debugOpen ? (
           <div className="browser-panel-debug-pane" aria-label="Browser debug log panel">

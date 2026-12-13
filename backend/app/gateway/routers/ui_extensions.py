@@ -24,9 +24,11 @@ from evoflow.admin.ui_extensions_registry import (
     ExtensionIOError,
     ExtensionNotFoundError,
     ExtensionValidationError,
+    build_remote_extension_manifest,
     read_manifest_from_dir,
     read_registry,
     register_directory,
+    register_portal_secondary_menus,
     registry_path,
 )
 from evoflow.admin.ui_extensions_registry import (
@@ -46,13 +48,27 @@ router = APIRouter(prefix="/api/ui-extensions", tags=["ui-extensions"])
 
 
 class ExtensionRegisterRequest(BaseModel):
-    """注册一个扩展：给 path 走「目录安装」（link 或复制），给 manifest 走「直接登记」。"""
+    """注册扩展：本地目录 / manifest / 远程单入口 / 域名二级菜单批量。"""
 
     path: str | None = Field(default=None, description="扩展目录（含 evoflow.extension.json）")
     manifest: dict[str, Any] | None = Field(default=None, description="直接提供 manifest（需同时给 install_path）")
     install_path: str | None = Field(default=None, description="manifest 直登时的运行路径（folder-link）")
     link: bool | None = Field(default=None, description="True=不复制目录只登记路径；缺省跟随 manifest.service.link")
     source: str | None = Field(default=None, description="登记来源标记；缺省按安装方式标记 api:folder / api:folder-link / api")
+    # Remote single entry
+    id: str | None = Field(default=None, description="远程入口应用 id")
+    name: str | None = Field(default=None, description="远程入口显示名")
+    url: str | None = Field(default=None, description="远程入口 URL（也可用 entry）")
+    entry: str | None = Field(default=None, description="远程入口 URL（url 别名）")
+    suite: str | None = Field(default=None, description="可选 suite 标记")
+    # Portal secondary menus batch
+    base_url: str | None = Field(default=None, description="门户根地址（域名二级菜单批量）")
+    menus: list[Any] | None = Field(
+        default=None,
+        description="二级菜单数组：[{name,path|url,id?}] 或 [name,path,id?]",
+    )
+    text: str | None = Field(default=None, description="二级菜单文本（每行 名称|路径）")
+    id_prefix: str | None = Field(default=None, description="批量安装时的 id 前缀")
 
 
 class ExtensionEnabledRequest(BaseModel):
@@ -83,15 +99,36 @@ async def list_extensions() -> dict[str, Any]:
     "",
     summary="Register UI Extension",
     description=(
-        "注册一个 UI 扩展，等价于面板「选择本地文件夹」。"
-        "``path`` 指向含 ``evoflow.extension.json`` 的目录；``service.link=true`` 或 ``link=true`` "
-        "时不复制目录只登记路径（monorepo/folder-link），否则复制到 ``<ui-extensions>/<id>/``。"
-        "也可直接传 ``manifest`` + ``install_path`` 登记已有目录。"
+        "注册 Agent应用 / UI 扩展。支持："
+        "1) ``path`` 本地目录；2) ``manifest``+``install_path``；"
+        "3) ``id``+``url``/``entry`` 远程单入口；"
+        "4) ``base_url``+``menus``/``text`` 域名二级菜单批量。"
     ),
 )
 async def register_extension(http_request: Request, req: ExtensionRegisterRequest) -> dict[str, Any]:
     require_org_admin(http_request)
     try:
+        base_url = str(req.base_url or "").strip()
+        if base_url and (req.menus is not None or str(req.text or "").strip()):
+            return register_portal_secondary_menus(
+                base_url=base_url,
+                text=str(req.text or ""),
+                menus=req.menus,
+                id_prefix=str(req.id_prefix or ""),
+                source=req.source or "api:remote-portal",
+            )
+
+        entry = str(req.url or req.entry or "").strip()
+        ext_id = str(req.id or "").strip()
+        if ext_id and entry:
+            manifest = build_remote_extension_manifest(
+                ext_id=ext_id,
+                name=str(req.name or "").strip() or ext_id,
+                entry=entry,
+                suite=str(req.suite or "").strip() or None,
+            )
+            return registry_upsert_row(manifest, entry, req.source or "api:remote")
+
         if req.manifest is not None:
             install_path = str(req.install_path or "").strip()
             if not install_path:
@@ -100,7 +137,9 @@ async def register_extension(http_request: Request, req: ExtensionRegisterReques
 
         raw_path = str(req.path or "").strip()
         if not raw_path:
-            raise ExtensionValidationError("必须提供 path（扩展目录）或 manifest")
+            raise ExtensionValidationError(
+                "必须提供 path、或 manifest、或 id+url、或 base_url+menus/text"
+            )
         src = Path(raw_path).expanduser()
         manifest = read_manifest_from_dir(src)  # 提前校验，顺便决定默认 source 标记
         link = req.link if req.link is not None else bool(

@@ -459,7 +459,8 @@ export async function dispatch(
           // 判据：send 返回 false → mode='pane-busy' → 调用方回落 pendingSend/wake。
           let accepted: unknown = true
           try {
-            accepted = sender(paneText)
+            // chat_send 驱动 → turn-tail 来源类型 employee（人手打面板仍是 panel）
+            accepted = sender(paneText, { messageOrigin: 'employee' })
           } catch (e: unknown) {
             console.warn('[employeeChatSend] pane send threw', e)
             accepted = false

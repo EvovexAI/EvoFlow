@@ -232,6 +232,7 @@ class ProactiveEngine:
         memory: ProactiveMemory | None = None,
         round_id: str | None = None,
         pinned_session_key: str | None = None,
+        trigger_source: str = "",
     ) -> ThinkResult:
         """Run a full think cycle for the given role.
 
@@ -241,6 +242,9 @@ class ProactiveEngine:
         ``round_id`` (e.g. human dispatch ``dispatch:…``) stamps chat
         transcripts and work items with the same id the Panel uses to open
         the work trail.
+
+        ``trigger_source`` (e.g. ``dispatch.chat_send`` / ``scheduler.tick``)
+        selects turn-tail ``evf_message_source`` employee vs duty.
 
         【fullstack-dev · 2026-11-15 · 第17轮】新增 ``pinned_session_key``：调用方显式
         指定本轮落在哪个会话（自验证闭环装完机要回到**用户正看着的那一屏**续聊）。
@@ -255,6 +259,7 @@ class ProactiveEngine:
                 environment_context=environment_context,
                 round_id=round_id,
                 pinned_session_key=pinned_session_key,
+                trigger_source=trigger_source,
             )
         return await self._run_prompt_only(
             role,
@@ -310,6 +315,7 @@ class ProactiveEngine:
         round_id: str | None = None,
         # 【fullstack-dev · 2026-11-15 · 第17轮】真人对话键（自验证闭环 wake 续跑本屏）
         pinned_session_key: str | None = None,
+        trigger_source: str = "",
     ) -> ThinkResult:
         """Think via a full LangGraph agent run with tool access."""
         from evoflow.proactive.repositories import ProactiveMemoryRepository
@@ -409,6 +415,7 @@ class ProactiveEngine:
             # 第17轮：钉回真人会话 → 复用其线程，别把 session 的 thread_id 覆写成空线程
             pinned_thread_id=pinned_thread,
             pinned_session_key=pinned_session,
+            trigger_source=trigger_source,
         )
 
         # 5. Collect any legacy/round journals for this round (usually empty on Task-only path)
@@ -607,6 +614,7 @@ class ProactiveEngine:
         # 【fullstack-dev · 2026-11-15 · 第17轮】钉回真人会话时复用其现有线程（见下方 _reuse_tid）
         pinned_thread_id: str = "",
         pinned_session_key: str = "",
+        trigger_source: str = "",
     ) -> str | None:
         """Launch a LangGraph agent run; work state is Task + CLI (no submit_work journal).
 
@@ -785,6 +793,23 @@ class ProactiveEngine:
         if isinstance(run_context, dict):
             run_context.setdefault("evf_interactive", False)
             run_context.setdefault("source", "proactive")
+            try:
+                from evoflow.agents.message_origin_stamp import (
+                    resolve_proactive_message_origin,
+                    stamp_message_origin,
+                )
+
+                origin = resolve_proactive_message_origin(trigger_source)
+                if trigger_source:
+                    run_context["trigger_source"] = str(trigger_source).strip()
+                stamp_message_origin(
+                    run_context,
+                    source=origin,
+                    session_key=str(run_context.get("session_key") or ""),
+                    overwrite=False,
+                )
+            except Exception:
+                logger.debug("proactive.think: stamp_message_origin failed", exc_info=True)
 
         _run_started_at = asyncio.get_event_loop().time()
         finalize_reason = "proactive_completed"

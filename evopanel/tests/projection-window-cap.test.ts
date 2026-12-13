@@ -6,6 +6,7 @@ import {
   capProjectionWindow,
   countRealUserQueries,
   ensureLiveTurnInProjectionWindow,
+  evictOldestCompleteTurns,
   evictOldestRowsForCritical,
   isProjectionWindowBallooned,
   lightenProjectionRowsForMemory,
@@ -203,6 +204,65 @@ describe('lightenProjectionRowsForMemory', () => {
     // 最老的 turn-0 应该被裁掉
     const turn0 = evicted.filter((r) => String(r.turnId || '').trim() === 'turn-0')
     expect(turn0.length).toBe(0)
+  })
+})
+
+describe('evictOldestCompleteTurns', () => {
+  it('渐进删最老完整轮：保留直播轮 + 最近 keepCount 行，删完整 turn 不裁半截', () => {
+    // 【self-evolution-bot · 2026-12-11 · 第N轮 · 模型:Xing4.1-Preview】
+    // 与 evictOldestRowsForCritical 的区别：这个按预算渐进删，warn/high 水位
+    // 就开始降 heap，而不是爬到 critical 才一次删到 horizon。
+    const mk = (rowId: number, kind: ConversationRow['kind'], turnId: string): ConversationRow =>
+      ({ rowId, turnId, kind }) as ConversationRow
+    const rows: ConversationRow[] = []
+    // 5 个旧 turn（各 10 行）+ 1 个直播 turn（6 行）= 56 行
+    for (let t = 0; t < 5; t += 1) {
+      for (let i = 0; i < 10; i += 1) {
+        rows.push(mk(t * 10 + i + 1, i === 0 ? 'turnHeader' : 'assistantText', `turn-${t}`))
+      }
+    }
+    for (let i = 0; i < 6; i += 1) {
+      rows.push(mk(51 + i, i === 0 ? 'turnHeader' : 'assistantText', 'turn-live'))
+    }
+    expect(rows.length).toBe(56)
+    // keepCount=40：保留直播轮 6 行 + 非直播段凑完整轮到 46 行（4.6 个旧 turn，
+    // 保留段首行必须 turnHeader → 向上取整到完整轮边界）
+    const out = evictOldestCompleteTurns(rows, 40)
+    expect(out.length).toBe(46)
+    // 直播轮全保留
+    expect(out.filter((r) => r.turnId === 'turn-live').length).toBe(6)
+    // 最老 turn-0（10 行）被删；turn-1 完整保留（非直播段凑到 40 行 = turn-1~4）
+    expect(out.filter((r) => r.turnId === 'turn-0').length).toBe(0)
+    expect(out.filter((r) => r.turnId === 'turn-1').length).toBe(10)
+    // 保留段首行必须是 turnHeader（完整轮，不裁半截）
+    expect(out[0]?.kind).toBe('turnHeader')
+  })
+
+  it('幂等：行数已在预算内 → 原引用返回，不重建对象', () => {
+    const mk = (rowId: number, kind: ConversationRow['kind'], turnId: string): ConversationRow =>
+      ({ rowId, turnId, kind }) as ConversationRow
+    const rows: ConversationRow[] = []
+    for (let t = 0; t < 3; t += 1) {
+      for (let i = 0; i < 5; i += 1) {
+        rows.push(mk(t * 5 + i + 1, i === 0 ? 'turnHeader' : 'assistantText', `turn-${t}`))
+      }
+    }
+    const out = evictOldestCompleteTurns(rows, 30)
+    expect(out).toBe(rows) // 15 行 ≤ 30 → 原引用
+  })
+
+  it('凑不出完整轮（预算落在半截轮内）→ 不动', () => {
+    const mk = (rowId: number, kind: ConversationRow['kind'], turnId: string): ConversationRow =>
+      ({ rowId, turnId, kind }) as ConversationRow
+    const rows: ConversationRow[] = []
+    for (let t = 0; t < 3; t += 1) {
+      for (let i = 0; i < 5; i += 1) {
+        rows.push(mk(t * 5 + i + 1, i === 0 ? 'turnHeader' : 'assistantText', `turn-${t}`))
+      }
+    }
+    // keepCount=12：保留段首行会落在 turn-1 中间 → 宁可不动
+    const out = evictOldestCompleteTurns(rows, 12)
+    expect(out).toBe(rows)
   })
 })
 
@@ -945,6 +1005,24 @@ describe('capAndLightenProjectionWindow', () => {
     )
     expect(oldHeavy).toBeTruthy()
     expect(PROJECTION_HEAVY_HORIZON).toBeGreaterThan(20)
+  })
+
+  it('critical memoryLevel must not delete rows on softCap≈full path (防 1↔66 !JUMP)', () => {
+    // 现场 2026-12-11：merge 粘回全窗后 capAndLighten(critical) 裁到 ~20 行，
+    // tipRegress 再 loadAllOlder → before 同参连打 + 滚轮互殴。
+    const rows: ConversationRow[] = []
+    for (let i = 1; i <= 86; i += 1) {
+      rows.push(i % 7 === 0 ? heavyTool(i) : row(i))
+    }
+    const next = capAndLightenProjectionWindow(rows, {
+      softCap: 100_000,
+      prefer: 'head',
+      heavyHorizon: 20,
+      memoryLevel: 'critical',
+    })
+    expect(next.length).toBe(86)
+    expect(next[0]?.rowId).toBe(1)
+    expect(next[next.length - 1]?.rowId).toBe(86)
   })
 })
 
