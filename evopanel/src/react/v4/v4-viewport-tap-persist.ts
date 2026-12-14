@@ -67,11 +67,33 @@ function channelFor(kind: ViewportTapPersistKind): string {
   }
 }
 
+/** 清掉视口 tap 占的 LS，避免撑爆配额导致员工会话键写不进去。 */
+export function purgeViewportTapLocalStorage(): number {
+  let removed = 0;
+  try {
+    const doomed: string[] = [];
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(LS_PREFIX)) doomed.push(k);
+    }
+    for (const k of doomed) {
+      localStorage.removeItem(k);
+      removed += 1;
+    }
+  } catch {
+    /* ignore */
+  }
+  return removed;
+}
+
 function appendLocalStorage(
   sessionId: string,
   kind: ViewportTapPersistKind,
   line: PersistLine,
 ): void {
+  // 桌面端已有 stream-compare 文件；再灌 LS 曾把配额顶满（~10MB），
+  // 导致 evopanel_last_* / focused_employee 静默写失败 → 刷新钉错员工。
+  if (hasTauriInvoke()) return;
   try {
     const key = lsKey(sessionId, kind);
     const prevRaw = localStorage.getItem(key);
@@ -80,7 +102,11 @@ function appendLocalStorage(
     next.push(line);
     localStorage.setItem(key, JSON.stringify(next));
   } catch {
-    /* quota / private mode */
+    try {
+      purgeViewportTapLocalStorage();
+    } catch {
+      /* ignore */
+    }
   }
 }
 

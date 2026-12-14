@@ -48,6 +48,30 @@ def test_final_im_message_stream_not_mirrored_either():
         keys.assert_not_called()
 
 
+def test_inbound_im_message_not_mirrored_either():
+    """Inbound IM text is already stored by ChannelManager._persist_channel_user_transcript_turn.
+
+    Mirroring produced a second user bubble ``[feishu·即时消息]\\n…`` next to the
+    plain Manager row (same session, ~10ms apart).
+    """
+    with patch(
+        "evoflow.persistence.channel_push_repositories._session_keys_for_push",
+        return_value=["proactive:sales-bot:chat:feishu:oc_1"],
+    ) as keys:
+        mirror_channel_push_to_chat(
+            push_id="push_in",
+            direction="inbound",
+            channel="feishu",
+            kind="im_message",
+            event="callback",
+            content_summary="鲁老板，南阳酒水供货商",
+            receive_id="oc_1",
+            sender_account_id="sales-bot",
+            triggered_by="user",
+        )
+        keys.assert_not_called()
+
+
 def test_approval_card_still_mirrored():
     with patch(
         "evoflow.persistence.channel_push_repositories._session_keys_for_push",

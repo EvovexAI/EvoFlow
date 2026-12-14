@@ -5732,6 +5732,109 @@ html.evopanel-macos-titlebar .pro-employee-page--nav-in-chrome {
   grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
+.hire-channel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.hire-channel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, #e0e0e0);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+}
+.hire-channel-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.hire-channel-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-secondary, #f5f5f7);
+  border: 1px solid var(--border, #e0e0e0);
+  flex-shrink: 0;
+}
+.hire-channel-name {
+  font-size: var(--font-size-sm, 13px);
+  font-weight: 600;
+  color: var(--text-primary, #111);
+}
+.hire-channel-state {
+  font-size: 12px;
+  color: var(--text-secondary, #6b7280);
+}
+.hire-channel-state.is-bound {
+  color: var(--success, #059669);
+}
+.hire-channel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hire-channel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.hire-channel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, #e0e0e0);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+}
+.hire-channel-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.hire-channel-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-secondary, #f5f5f7);
+  border: 1px solid var(--border-primary, #e8e8ec);
+  flex-shrink: 0;
+}
+.hire-channel-copy {
+  min-width: 0;
+}
+.hire-channel-name {
+  font-size: var(--font-size-sm, 13px);
+  font-weight: 600;
+  color: var(--text-primary, #1a1a1a);
+}
+.hire-channel-state {
+  font-size: 12px;
+  color: var(--text-secondary, #6b7280);
+}
+.hire-channel-state.is-bound {
+  color: var(--success, #059669);
+}
+.hire-channel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .hire-inject-toggles {
   display: flex;
   flex-wrap: wrap;

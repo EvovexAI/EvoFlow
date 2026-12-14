@@ -40,6 +40,14 @@ html.dark:not([data-translucent-ui='1']) body .react-chat-surface {
   outline-offset: 1px;
 }
 
+/* 侧栏下拉/历史搜索：勿套品牌色描边（BOT 打开即 focus，会看成蓝绿/淡紫环） */
+.react-chat-session-aside .react-chat-aside-ws-menu-search-input:focus-visible,
+.react-chat-session-aside .react-chat-aside-history-search:focus-visible,
+.react-chat-session-aside .shell-view-action-menu input:focus-visible {
+  outline: none;
+  outline-offset: 0;
+}
+
 /* ---- Sidebar: ChatGPT-like — refined, compact ---- */
 .react-chat-session-aside {
   padding: 0 8px;

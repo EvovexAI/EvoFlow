@@ -52,25 +52,37 @@ function writeCachedRoot(host, root) {
 
 /**
  * 删掉未被当前 container fiber 认领的兄弟 aside（HMR 二次 createRoot 孤儿）。
+ * 保留拖宽把手（`.react-chat-panel-resize-handle`），只清理多余面板壳。
  * @param {HTMLElement} host
  */
 function pruneOrphanPanels(host) {
-  const kids = [...host.children]
-  if (kids.length <= 1) return
+  const isResizeHandle = (el) =>
+    el?.classList?.contains('react-chat-panel-resize-handle')
+  const panels = [...host.children].filter((el) => !isResizeHandle(el))
+  if (panels.length <= 1) return
   let kept = null
   try {
     const containerKey = Object.keys(host).find((k) => k.startsWith('__reactContainer'))
     const container = containerKey ? host[containerKey] : null
     const current = container?.current || container?._internalRoot?.current
-    kept = current?.child?.stateNode || null
+    // Fragment 根：找第一个非把手的 DOM 节点
+    let fiber = current?.child
+    while (fiber) {
+      const node = fiber.stateNode
+      if (node && node.nodeType === 1 && !isResizeHandle(node)) {
+        kept = node
+        break
+      }
+      fiber = fiber.sibling || fiber.child
+    }
   } catch {
     kept = null
   }
-  for (const kid of kids) {
+  for (const kid of panels) {
     if (kept) {
       if (kid !== kept) kid.remove()
-    } else if (kid !== kids[kids.length - 1]) {
-      // 找不到 fiber 时保留最后一个（通常是新树）
+    } else if (kid !== panels[panels.length - 1]) {
+      // 找不到 fiber 时保留最后一个面板（通常是新树）
       kid.remove()
     }
   }

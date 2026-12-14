@@ -35,9 +35,7 @@ export function KnowledgeHero({ busy, onCreate }) {
     <header className="ko-hero">
       <div className="ko-hero__copy">
         <h1 data-testid="ko-page-title">知识库</h1>
-        <p className="ko-hero__sub">
-          把会被反复使用的资料放进来，让员工回答时有据可查。上传后先验证检索结果，再绑定到员工或任务。
-        </p>
+        <p className="ko-hero__sub">放进常用资料，检索与问答可直接引用。</p>
       </div>
       <div className="ko-hero__right">
         <div className="ko-actions">
@@ -86,7 +84,7 @@ function StatCard({ icon: Icon, label, value, hint }) {
   return (
     <div className="ko-stat-card">
       <div className="ko-stat-card__icon" aria-hidden="true">
-        <Icon size={18} />
+        <Icon size={15} />
       </div>
       <div className="ko-stat-card__body">
         <span className="ko-stat-card__label">{label}</span>
@@ -114,20 +112,25 @@ export function KnowledgeStats({ bases, docCounts }) {
   }, [bases, docCounts]);
   const health = summary.total ? Math.round((summary.ready / summary.total) * 100) : 0;
   const healthHint = summary.failed
-    ? `${summary.failed} 个文档需要处理`
+    ? `${summary.failed} 个需处理`
     : summary.processing
-      ? `${summary.processing} 个文档正在索引`
+      ? `${summary.processing} 个索引中`
       : summary.vectorDegraded
-        ? `${summary.vectorDegraded} 个语义降级（关键词仍可用）`
+        ? `${summary.vectorDegraded} 个语义降级`
         : summary.total
-          ? "全部文档可检索"
-          : "上传资料后开始计算";
+          ? "全部可检索"
+          : "上传后计算";
 
   return (
     <div className="ko-stats" data-testid="ko-stats">
-      <StatCard icon={Database} label="知识库" value={bases?.length ?? 0} hint="按用途组织资料" />
-      <StatCard icon={FileText} label="文档总量" value={summary.total} hint={`${summary.ready} 个已可检索`} />
-      <StatCard icon={HardDrive} label="处理中" value={summary.processing} hint={summary.failed ? `${summary.failed} 个失败` : "等待完成后可问答"} />
+      <StatCard icon={Database} label="知识库" value={bases?.length ?? 0} hint="按用途分组" />
+      <StatCard icon={FileText} label="文档总量" value={summary.total} hint={`${summary.ready} 可检索`} />
+      <StatCard
+        icon={HardDrive}
+        label="处理中"
+        value={summary.processing}
+        hint={summary.failed ? `${summary.failed} 失败` : "无积压"}
+      />
       <StatCard icon={Sparkles} label="可用度" value={`${health}%`} hint={healthHint} />
     </div>
   );
@@ -261,16 +264,32 @@ function KnowledgeListItem({ base, docCount, busy, onOpen, onDelete, onSettings,
           : "ready"
         : "empty";
   const statusLabel = failed
-    ? `${failed} 个文档失败`
+    ? `${failed} 失败`
     : processing
-      ? `${processing} 个文档处理中`
+      ? `${processing} 处理中`
       : keywordOnly
-        ? `${ready} 个文档可检索（仅关键词）`
+        ? `${ready} 可检索 · 仅关键词`
         : vectorDegraded
-          ? `${ready} 个可检索 · ${vectorDegraded} 个语义降级`
+          ? `${ready} 可检索 · ${vectorDegraded} 语义降级`
           : total
-            ? `${ready} 个文档可检索`
-            : "等待上传资料";
+            ? `${ready} 可检索`
+            : "待上传";
+
+  const healthHint =
+    status === "attention"
+      ? "有失败"
+      : status === "processing"
+        ? "索引中"
+        : status === "empty"
+          ? "待上传"
+          : status === "degraded"
+            ? keywordOnly
+              ? "仅关键词"
+              : "语义降级"
+            : "可检索";
+
+  const descText = String(base.description || "").trim() || "本地资料库";
+  const showHealthText = status !== "ready";
 
   const openMenuAt = (clientX, clientY) => {
     const pad = 8;
@@ -303,45 +322,31 @@ function KnowledgeListItem({ base, docCount, busy, onOpen, onDelete, onSettings,
       }}
     >
       <button className="ko-data-list__main" onClick={() => onOpen(base.id)} type="button">
-        <div className="ko-data-list__icon" aria-hidden="true">
-          <BookOpen size={18} />
-        </div>
-        <div className="ko-data-list__copy">
-          <div className="ko-data-list__title-row">
-            <strong>{base.name}</strong>
-            {base.builtin ? <span className="ko-badge is-builtin">内置</span> : null}
-            {base.hidden ? <span className="ko-badge is-hidden">已停用</span> : null}
-            <span className={`ko-status-dot is-${status}`} title={statusLabel} />
+        <div className="ko-data-list__head">
+          <div className="ko-data-list__icon" aria-hidden="true">
+            <BookOpen size={15} />
           </div>
-          <span className="ko-data-list__desc">
-            {base.description || "本地资料库 · 上传后可检索、问答和阅读"}
-          </span>
-          <span className={`ko-data-list__health is-${status}`}>
-            {status === "attention"
-              ? "需要处理失败文档"
-              : status === "processing"
-                ? "资料正在建立索引"
-                : status === "empty"
-                  ? "下一步：上传第一份资料"
-                  : status === "degraded"
-                    ? keywordOnly
-                      ? "仅关键词检索（已关闭向量）"
-                      : "可以搜索；语义检索已降级"
-                    : "可以开始搜索或问 AI"}
-          </span>
-        </div>
-        <div className="ko-data-list__meta">
-          <span>{docCount != null ? `${docCount} 文档` : "—"}</span>
-          <span>
-            {keywordOnly
-              ? "仅关键词"
-              : base.embeddingModelRef || base.embeddingModel
-                ? String(base.embeddingModelRef || base.embeddingModel).replace(/^BAAI\//, "")
-                : base.embeddingMode === "local"
-                  ? "本地嵌入"
-                  : "云端嵌入"}
-          </span>
-          <span>{base.updatedAt ? formatShortDate(base.updatedAt) : "—"}</span>
+          <div className="ko-data-list__copy">
+            <div className="ko-data-list__title-row">
+              <strong title={base.name}>{base.name}</strong>
+              {base.builtin ? <span className="ko-badge is-builtin">内置</span> : null}
+              {base.hidden ? <span className="ko-badge is-hidden">已停用</span> : null}
+              <span className={`ko-status-dot is-${status}`} title={statusLabel} />
+            </div>
+            <div className="ko-data-list__sub">
+              <span className="ko-data-list__desc" title={descText}>
+                {descText}
+              </span>
+              <span className="ko-data-list__meta">
+                {docCount != null ? `${docCount} 文档` : "—"}
+              </span>
+              {showHealthText ? (
+                <span className={`ko-data-list__health is-${status}`} title={statusLabel}>
+                  {healthHint}
+                </span>
+              ) : null}
+            </div>
+          </div>
         </div>
       </button>
       <div className="ko-data-list__menu" ref={menuRef}>
@@ -384,16 +389,6 @@ function KnowledgeListItem({ base, docCount, busy, onOpen, onDelete, onSettings,
         : null}
     </li>
   );
-}
-
-function formatShortDate(iso) {
-  try {
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "—";
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  } catch {
-    return "—";
-  }
 }
 
 export function KnowledgeList({ bases, docCounts, busy, onOpen, onDelete, onSettings, onRevealDir, onToggleHidden }) {

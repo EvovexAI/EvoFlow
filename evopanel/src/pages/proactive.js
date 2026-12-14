@@ -234,7 +234,8 @@ function _deptAvatarSrc(baseUrl, presetId, deptId = '', rev = '') {
   }
   const id = raw.toLowerCase().replace(/^preset:/, '')
   if (!_DEPT_AVATAR_PRESET_RE.test(id)) return ''
-  const path = `/api/proactive/departments/avatar-presets/${encodeURIComponent(id)}`
+  // 与 agent-avatar-meta DEPT_AVATAR_PRESET_ASSET_REV 对齐，避免旧粉紫图被强缓存
+  const path = `/api/proactive/departments/avatar-presets/${encodeURIComponent(id)}?v=cool-slate-v1`
   return base ? `${base}${path}` : path
 }
 

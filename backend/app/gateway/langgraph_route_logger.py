@@ -287,6 +287,7 @@ class LangGraphRouteLoggerMiddleware:
                         )
                         from evoflow.langgraph_run_config import (
                             apply_interactive_chat_multitask_strategy,
+                            ensure_minimum_run_recursion_limit,
                         )
 
                         _ui_stream = bool(ui_sse_enabled_from_query(query)) or bool(mirror_stream_resume)
@@ -294,10 +295,21 @@ class LangGraphRouteLoggerMiddleware:
                             parsed,
                             ui_stream=_ui_stream,
                         )
-                        if _multitask_meta.get("changed"):
+                        parsed, _rec_meta = ensure_minimum_run_recursion_limit(parsed)
+                        _body_rewritten = bool(_multitask_meta.get("changed")) or bool(
+                            _rec_meta.get("changed")
+                        )
+                        if _body_rewritten:
                             body_chunks = [json.dumps(parsed, ensure_ascii=False).encode("utf-8")]
+                        if _multitask_meta.get("changed"):
                             print(
                                 f"[LG-ROUTE] multitask_strategy {_multitask_meta.get('before')!r} -> {_multitask_meta.get('after')!r} reason={_multitask_meta.get('reason')} thread={lg_thread_id}",
+                                file=sys.stderr,
+                                flush=True,
+                            )
+                        if _rec_meta.get("changed"):
+                            print(
+                                f"[LG-ROUTE] recursion_limit {_rec_meta.get('before')!r} -> {_rec_meta.get('after')!r} reason={_rec_meta.get('reason')} floor={_rec_meta.get('floor')} thread={lg_thread_id}",
                                 file=sys.stderr,
                                 flush=True,
                             )

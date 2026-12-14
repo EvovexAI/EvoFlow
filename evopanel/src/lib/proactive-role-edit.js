@@ -27,6 +27,79 @@ import {
   autonomyHint,
   renderAutonomyChips,
 } from './proactive-autonomy-ui.js'
+import {
+  IM_CHANNELS,
+  IM_CHANNEL_ICONS,
+  IM_CHANNEL_LABELS,
+  closeIMChannelScan,
+  imBindingCount,
+  imBindingOf,
+  startIMChannelScan,
+  unbindIMChannel,
+} from './im-employee-bind.js'
+import {
+  dismissIMChannelPicker,
+  showIMChannelPicker,
+} from '../components/IMChannelPickerModal.js'
+
+/** Channels with working employee QR-bind backend (keep in sync with IMChannelPickerModal). */
+const IM_BIND_ENABLED = new Set(['feishu', 'wecom', 'weixin'])
+
+function imChannelSuffix(info, channel) {
+  const ch = String(channel || '').toLowerCase()
+  if (ch === 'feishu') return String(info?.app_id_suffix || '').trim()
+  if (ch === 'wecom') return String(info?.bot_id_suffix || '').trim()
+  if (ch === 'dingtalk') return String(info?.client_id_suffix || '').trim()
+  if (ch === 'weixin') {
+    const id = String(info?.account_id || '').trim()
+    return id ? `…${id.slice(-4)}` : ''
+  }
+  return ''
+}
+
+function renderChannelBindPanel(role) {
+  const n = imBindingCount(role)
+  const rows = IM_CHANNELS.map((ch) => {
+    const info = imBindingOf(role, ch)
+    const label = IM_CHANNEL_LABELS[ch] || ch
+    const icon = IM_CHANNEL_ICONS[ch] || '💬'
+    const enabled = IM_BIND_ENABLED.has(ch)
+    const suffix = imChannelSuffix(info, ch)
+    const stateHtml = info.bound
+      ? `<span class="hire-channel-state is-bound">已绑${suffix ? ` ${esc(suffix)}` : ''}</span>`
+      : `<span class="hire-channel-state">${enabled ? '未绑' : '即将开放'}</span>`
+    let actHtml = ''
+    if (info.bound) {
+      actHtml = `<button type="button" class="btn btn-secondary btn-sm" data-act="im-unbind" data-channel="${esc(ch)}">解绑</button>`
+    } else if (enabled) {
+      actHtml = `<button type="button" class="btn btn-sm" data-act="im-bind" data-channel="${esc(ch)}">扫码绑定</button>`
+    } else {
+      actHtml = `<button type="button" class="btn btn-secondary btn-sm" disabled>即将开放</button>`
+    }
+    return `<div class="hire-channel-row" data-channel="${esc(ch)}">
+      <div class="hire-channel-main">
+        <span class="hire-channel-icon" aria-hidden="true">${icon}</span>
+        <div class="hire-channel-copy">
+          <div class="hire-channel-name">${esc(label)}</div>
+          ${stateHtml}
+        </div>
+      </div>
+      ${actHtml}
+    </div>`
+  }).join('')
+  return `
+    <p class="hire-chip-hint">本岗专属机器人（一渠一绑）。已绑 ${n}/${IM_CHANNELS.length}。同事可在对应 IM 里 @ 本岗对话。</p>
+    <div class="hire-channel-list" data-role="im-channel-list">${rows}</div>
+    <div class="hire-channel-actions">
+      <button type="button" class="btn btn-secondary btn-sm" data-act="im-bind-pick">选择渠道扫码绑定…</button>
+    </div>
+  `
+}
+
+function paintChannelBindPanel(host, role) {
+  if (!host) return
+  host.innerHTML = renderChannelBindPanel(role)
+}
 
 function esc(s) {
   if (s == null) return ''
@@ -1105,7 +1178,14 @@ export async function showEditRoleModal(role, {
     { key: 'knowledge', label: '知识库' },
     { key: 'strategy', label: '工作策略' },
     { key: 'schedule', label: '成本预算' },
+    { key: 'channels', label: '渠道绑定' },
   ]
+
+  let liveRole = role
+
+  // 扫码层 z-index 高于 hire-overlay：打开编辑前清掉残留扫码/渠道选择，避免整屏挡点击。
+  closeIMChannelScan()
+  dismissIMChannelPicker()
 
   const overlay = document.createElement('div')
   overlay.className = 'modal-overlay hire-overlay'
@@ -1252,6 +1332,10 @@ export async function showEditRoleModal(role, {
                 <p class="hire-chip-hint">每日预算在巡检开始前检查；单次预算在本轮结束后检查。</p>
               </label>
             </div>
+
+            <div class="hire-edit-panel" data-section="channels" hidden>
+              <div data-role="im-channel-panel">${renderChannelBindPanel(role)}</div>
+            </div>
           </div>
         </div>
       </div>
@@ -1334,6 +1418,8 @@ export async function showEditRoleModal(role, {
   const close = () => {
     const pickerEl = overlay.querySelector('[data-role="agent-avatar-picker"]')
     if (pickerEl) unmountAgentUi(pickerEl)
+    closeIMChannelScan()
+    dismissIMChannelPicker()
     overlay.remove()
   }
   overlay.addEventListener('click', (e) => {
@@ -1347,6 +1433,74 @@ export async function showEditRoleModal(role, {
   bindWorkspaceSelect(overlay)
   bindKbInjectionChipRows(overlay)
   scheduleCtrl.initEvents()
+
+  const channelPanelHost = () => overlay.querySelector('[data-role="im-channel-panel"]')
+  const refreshChannelPanel = async () => {
+    try {
+      const next = await api.proactiveGetRole(role.agent_code)
+      if (next && typeof next === 'object') liveRole = next
+    } catch {
+      /* keep liveRole */
+    }
+    paintChannelBindPanel(channelPanelHost(), liveRole)
+  }
+  const beginImBind = async (channel) => {
+    const roleName = liveRole.role_name || liveRole.agent_name || liveRole.agent_code
+    let chosen = channel
+    if (!chosen) {
+      try {
+        chosen = await showIMChannelPicker({ roleName, currentBindings: liveRole })
+      } catch (e) {
+        toast('打开渠道选择失败: ' + (e?.message || e), 'error')
+        return
+      }
+    }
+    if (!chosen) return
+    if (!IM_BIND_ENABLED.has(String(chosen).toLowerCase())) {
+      toast(`「${IM_CHANNEL_LABELS[chosen] || chosen}」扫码绑员工即将开放`, 'info')
+      return
+    }
+    void startIMChannelScan({
+      channel: chosen,
+      agentCode: role.agent_code,
+      roleName,
+      onBound: () => {
+        void refreshChannelPanel()
+      },
+    })
+  }
+  overlay.addEventListener('click', (e) => {
+    const bindPick = e.target.closest('[data-act="im-bind-pick"]')
+    if (bindPick && overlay.contains(bindPick)) {
+      e.preventDefault()
+      void beginImBind(null)
+      return
+    }
+    const bindBtn = e.target.closest('[data-act="im-bind"]')
+    if (bindBtn && overlay.contains(bindBtn)) {
+      e.preventDefault()
+      void beginImBind(String(bindBtn.dataset.channel || '').toLowerCase())
+      return
+    }
+    const unbindBtn = e.target.closest('[data-act="im-unbind"]')
+    if (unbindBtn && overlay.contains(unbindBtn)) {
+      e.preventDefault()
+      const ch = String(unbindBtn.dataset.channel || '').toLowerCase()
+      const label = IM_CHANNEL_LABELS[ch] || ch || '该渠道'
+      const name = liveRole.role_name || liveRole.agent_name || liveRole.agent_code
+      void (async () => {
+        const ok = await showConfirm(
+          `确定解除「${name}」的${label}机器人绑定？\n\n解绑后该渠道上同事将无法再对话到此员工。`,
+        )
+        if (!ok) return
+        await unbindIMChannel(ch, role.agent_code, {
+          onUnbound: () => {
+            void refreshChannelPanel()
+          },
+        })
+      })()
+    }
+  })
 
   overlay.querySelectorAll('[data-act="edit-section"]').forEach((btn) => {
     btn.addEventListener('click', () => {

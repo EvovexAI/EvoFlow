@@ -121,6 +121,10 @@ class StatusResponse(BaseModel):
     webui_http_port: int = Field(description="Web UI HTTP port (from env or settings)")
     gateway_port: int | None = Field(default=None, description="Gateway API port (reference)")
     lan_ip: str | None = None
+    static_ready: bool = Field(
+        default=True,
+        description="Whether EvoPanel dist/index.html is available for remote SPA serving",
+    )
     oidc_enabled: bool = False
     oidc_button_label: str = "企业 SSO 登录"
     password_login_enabled: bool = True

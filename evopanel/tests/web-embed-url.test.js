@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   formatWebEmbedDisplayUrl,
   isLocalFileUrl,
@@ -6,6 +9,8 @@ import {
   normalizeWebEmbedUserUrl,
   resolveWebEmbedSrc,
 } from '../src/react/right-stage/web-embed-url.ts'
+
+const here = dirname(fileURLToPath(import.meta.url))
 
 describe('web-embed-url', () => {
   it('detects local file URLs and paths', () => {
@@ -49,5 +54,19 @@ describe('web-embed-url', () => {
     } finally {
       globalThis.fetch = prevFetch
     }
+  })
+
+  it('WebEmbedKind keeps http(s) iframes when body is still empty on load', () => {
+    // 回归：127.0.0.1:8765 侧栏空白 —— onLoad 空 body 误判 X-Frame 后拆掉 iframe。
+    const src = readFileSync(
+      resolve(here, '../src/react/right-stage/kinds/WebEmbedKind.tsx'),
+      'utf8',
+    )
+    expect(src).toContain('about:blank')
+    expect(src).toContain("if (/^https?:\\/\\//i.test(srcHint)")
+    const guard = src.indexOf("if (/^https?:\\/\\//i.test(srcHint)")
+    const blocked = src.indexOf('setBlocked(true)', guard)
+    expect(guard).toBeGreaterThan(0)
+    expect(blocked).toBeGreaterThan(guard)
   })
 })

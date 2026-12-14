@@ -12,9 +12,122 @@ import { getSessionNames, isPlaceholderSessionTitle, pickSessionRowTitle } from 
 import { resolveMergedSessionPin } from './session-pin-pending.js'
 import { isOrphanEmployeeSessionRow } from './employee-session-prune.js'
 import { isDeptChatSessionKey } from '../dept-chat-session.js'
+import {
+  isProactiveSessionKey,
+  proactiveAgentCodeFromSessionKey,
+} from './workspace-groups.js'
 
 export function isDefaultMainSessionKey(sessionKey: string | null | undefined): boolean {
   return String(sessionKey || '').trim() === CHAT_MAIN_SESSION_KEY
+}
+
+/** Usable as auto-restore target (not main, not dept group surface). */
+function isRestorableSessionKey(sessionKey: string | null | undefined): boolean {
+  const sk = String(sessionKey || '').trim()
+  if (!sk || isDefaultMainSessionKey(sk) || isDeptChatSessionKey(sk)) return false
+  return true
+}
+
+/**
+ * 空选中时从 localStorage 决定恢复哪条会话。
+ * 员工面：优先 ``last_employee`` / 侧栏 focused 岗位，避免 first-selectable
+ * 落到同部门花名册第一个（负责人）。
+ */
+export function resolvePreferredSessionKeyFromStorage(
+  mergedSessions: ChatSessionRow[] = [],
+): string {
+  let lastSelected = ''
+  let lastEmployee = ''
+  let surface = ''
+  let focusedEmployee = ''
+  try {
+    lastSelected = String(localStorage.getItem('evopanel_last_selected_session') || '').trim()
+    lastEmployee = String(localStorage.getItem('evopanel_last_employee_session') || '').trim()
+    surface = String(localStorage.getItem('evopanel_last_chat_surface') || '').trim()
+    focusedEmployee = String(localStorage.getItem('evopanel_shell_focused_employee') || '').trim()
+  } catch {
+    return ''
+  }
+  // 残缺 ``proactive:code``（无 :chat:suffix）不可恢复
+  {
+    const parts = lastEmployee.split(':')
+    if (
+      lastEmployee.startsWith('proactive:') &&
+      !(parts.length >= 4 && String(parts[2] || '').toLowerCase() === 'chat')
+    ) {
+      lastEmployee = ''
+    }
+  }
+
+  const byCode = (code: string): string => {
+    const lc = String(code || '').trim().toLowerCase()
+    if (!lc) return ''
+    let best = ''
+    let bestUpdated = -1
+    for (const row of mergedSessions) {
+      const sk = String(row?.sessionKey || '').trim()
+      if (!isRestorableSessionKey(sk) || !isProactiveSessionKey(sk)) continue
+      const rowCode = proactiveAgentCodeFromSessionKey(sk).toLowerCase()
+      if (rowCode !== lc) continue
+      const updated = Number(row?.updatedAt || 0)
+      if (updated >= bestUpdated) {
+        bestUpdated = updated
+        best = sk
+      }
+    }
+    return best
+  }
+
+  const empCode = isProactiveSessionKey(lastEmployee)
+    ? proactiveAgentCodeFromSessionKey(lastEmployee)
+    : ''
+  const focusLc = focusedEmployee.toLowerCase()
+
+  // 员工面：钉 last_employee；若侧栏「只看此人」与 last_employee 岗位不一致，
+  // 以 focused 为准（防 first-selectable 只污染了 session 键、焦点码仍在）。
+  if (surface === 'employee') {
+    if (focusLc && empCode && focusLc !== empCode.toLowerCase()) {
+      const hit = byCode(focusedEmployee)
+      if (hit) return hit
+      // 列表尚未就绪时不要退回可能被污染的 last_employee
+    } else if (isRestorableSessionKey(lastEmployee)) {
+      return lastEmployee
+    }
+    if (focusLc) {
+      const hit = byCode(focusedEmployee)
+      if (hit) return hit
+    }
+    if (isRestorableSessionKey(lastEmployee)) return lastEmployee
+  }
+
+  if (isRestorableSessionKey(lastSelected)) {
+    // last_selected 与 last_employee 岗位不一致且表面是员工 → 信 last_employee
+    if (
+      surface === 'employee' &&
+      isRestorableSessionKey(lastEmployee) &&
+      isProactiveSessionKey(lastSelected) &&
+      empCode
+    ) {
+      const a = proactiveAgentCodeFromSessionKey(lastSelected).toLowerCase()
+      if (a && a !== empCode.toLowerCase()) return lastEmployee
+    }
+    return lastSelected
+  }
+
+  if (isRestorableSessionKey(lastEmployee)) return lastEmployee
+
+  if (focusedEmployee) {
+    const hit = byCode(focusedEmployee)
+    if (hit) return hit
+  }
+
+  // last_employee 键已不在列表时，按岗位码找最近一条
+  if (empCode) {
+    const hit = byCode(empCode)
+    if (hit) return hit
+  }
+
+  return ''
 }
 
 export function stripDefaultMainSessionRows(rows: ChatSessionRow[]): ChatSessionRow[] {
@@ -511,35 +624,27 @@ export function resolveSessionReselectAfterRefresh(opts: {
     return { type: 'select', sessionKey: pendingSession, reason: 'pending-shell-session' }
   }
 
-  // 空选中时优先恢复 localStorage 里的上次会话；部门群聊不当自动落地目标
-  // （否则会稳定落到「第一个群聊」，员工对话刷新后对不上）。
-  try {
-    const lastSelected = String(
-      localStorage.getItem('evopanel_last_selected_session') || '',
-    ).trim()
-    const lastEmployee = String(
-      localStorage.getItem('evopanel_last_employee_session') || '',
-    ).trim()
-    const prefer =
-      (lastSelected &&
-        !isDefaultMainSessionKey(lastSelected) &&
-        !isDeptChatSessionKey(lastSelected) &&
-        lastSelected) ||
-      (lastEmployee &&
-        !isDefaultMainSessionKey(lastEmployee) &&
-        !isDeptChatSessionKey(lastEmployee) &&
-        lastEmployee) ||
-      ''
-    if (prefer) {
-      ssLog('refresh.reselect', {
-        refreshId,
-        reason: 'last-selected-storage',
-        to: skTail(prefer),
-      })
-      return { type: 'select', sessionKey: prefer, reason: 'last-selected-storage' }
+  // 空选中时优先恢复 localStorage；员工面钉 last_employee / focused 岗位，
+  // 禁止 first-selectable 落到同部门花名册第一个。
+  const prefer = resolvePreferredSessionKeyFromStorage(mergedSessions)
+  if (prefer) {
+    ssLog('refresh.reselect', {
+      refreshId,
+      reason: 'last-selected-storage',
+      to: skTail(prefer),
+    })
+    try {
+      void import('../../chat-app/utils/storage.js').then((m) =>
+        m.logSessionRestore?.('refresh_reselect', {
+          reason: 'last-selected-storage',
+          sessionKey: prefer.slice(0, 160),
+          refreshId,
+        }),
+      )
+    } catch {
+      /* ignore */
     }
-  } catch {
-    /* ignore */
+    return { type: 'select', sessionKey: prefer, reason: 'last-selected-storage' }
   }
 
   const firstSelectable = mergedSessions.find((s) => {
@@ -552,6 +657,17 @@ export function resolveSessionReselectAfterRefresh(opts: {
   if (firstSelectable) {
     const sk = String(firstSelectable.sessionKey || '').trim()
     ssLog('refresh.reselect', { refreshId, reason: 'first-selectable', to: skTail(sk) })
+    try {
+      void import('../../chat-app/utils/storage.js').then((m) =>
+        m.logSessionRestore?.('refresh_reselect', {
+          reason: 'first-selectable',
+          sessionKey: sk.slice(0, 160),
+          refreshId,
+        }),
+      )
+    } catch {
+      /* ignore */
+    }
     return { type: 'select', sessionKey: sk, reason: 'first-selectable' }
   }
 

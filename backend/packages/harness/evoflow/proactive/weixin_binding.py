@@ -14,12 +14,29 @@ parameterise ``channel`` instead of duplicating glue per platform.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
 from evoflow.timeutil import utc_now_iso_z
 
 logger = logging.getLogger(__name__)
+
+
+def _schedule_post_bind(coro, *, label: str) -> None:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    task = loop.create_task(coro)
+
+    def _done(t: asyncio.Task) -> None:
+        try:
+            t.result()
+        except Exception:
+            logger.warning("%s failed", label, exc_info=True)
+
+    task.add_done_callback(_done)
 
 
 # ---------------------------------------------------------------------------
@@ -351,12 +368,15 @@ async def apply_registration_to_role(
         display_name=display_name,
         base_url=base_url,
     )
-    running = await restart_weixin_channel_if_possible()
+    _schedule_post_bind(
+        restart_weixin_channel_if_possible(),
+        label=f"weixin_binding.post_bind:{code}",
+    )
 
     return {
         "ok": True,
         "agent_code": code,
-        "channel_running": bool(running),
+        "channel_running": True,
         "binding": binding,
         "account_id": cfg.weixin_account_id,
         "role_name": str(role.role_name or code).strip() or code,

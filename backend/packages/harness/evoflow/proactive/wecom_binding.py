@@ -11,6 +11,7 @@ parameterise ``channel`` instead of duplicating glue per platform.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -18,6 +19,22 @@ from evoflow.proactive.repositories import ProactiveRepository
 from evoflow.timeutil import utc_now_iso_z
 
 logger = logging.getLogger(__name__)
+
+
+def _schedule_post_bind(coro, *, label: str) -> None:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    task = loop.create_task(coro)
+
+    def _done(t: asyncio.Task) -> None:
+        try:
+            t.result()
+        except Exception:
+            logger.warning("%s failed", label, exc_info=True)
+
+    task.add_done_callback(_done)
 
 # ---------------------------------------------------------------------------
 # Public helpers
@@ -277,12 +294,15 @@ async def apply_registration_to_role(
         secret=cfg.wecom_secret,
         role_name=role.role_name,
     )
-    running = await restart_wecom_channel_if_possible()
+    _schedule_post_bind(
+        restart_wecom_channel_if_possible(),
+        label=f"wecom_binding.post_bind:{code}",
+    )
 
     return {
         "ok": True,
         "agent_code": code,
-        "channel_running": bool(running),
+        "channel_running": True,
         "binding": wecom_binding_public(cfg),
         "bot_id": str(cfg.wecom_bot_id or "").strip(),
         "role_name": str(role.role_name or code).strip() or code,

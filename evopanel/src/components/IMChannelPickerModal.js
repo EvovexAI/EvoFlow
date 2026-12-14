@@ -2,7 +2,7 @@
  * Channel picker modal for employee IM binding.
  *
  * Pure DOM modal (no framework). Surfaces 4 chips — 飞书 / 企业微信 / 钉钉 /
- * 微信公众号 — with a "this employee already bound X" affordance and a
+ * 普通微信 ClawBot — with a "this employee already bound X" affordance and a
  * "coming soon" toast for channels whose backend glue is not yet wired.
  *
  * Returns the chosen channel id ('feishu' | 'wecom' | 'dingtalk' | 'weixin')
@@ -12,15 +12,15 @@ import { IM_CHANNELS, IM_CHANNEL_LABELS, IM_CHANNEL_ICONS } from '../lib/im-empl
 import { imBindingOf } from '../lib/im-employee-bind.js'
 import { toast } from './toast.js'
 
-/** Channels whose apply-to-role backend is implemented in this PR. */
-const ENABLED_CHANNELS = new Set(['feishu', 'wecom'])
+/** Channels with working employee QR-bind backend. */
+const ENABLED_CHANNELS = new Set(['feishu', 'wecom', 'weixin'])
 
 /** Per-channel one-liner used as the chip description. */
 const CHANNEL_BLURBS = {
   feishu: '飞书 App 扫码，给该员工建专属机器人',
   wecom: '企业微信 App 扫码，给该员工建专属 AI 机器人',
   dingtalk: '钉钉 App 扫码，给该员工建专属机器人',
-  weixin: '微信扫一扫，给该员工建一个客服账号（不支持群 @）',
+  weixin: '手机微信扫一扫，绑定本岗 ClawBot（私聊；不支持群）',
 }
 
 let _modalEl = null
@@ -72,6 +72,11 @@ function _dismiss(value) {
   }
 }
 
+/** Close picker if open (e.g. before opening 编辑岗位 so a leftover layer cannot block). */
+export function dismissIMChannelPicker() {
+  _dismiss(null)
+}
+
 function _renderChips(host, { roleName, currentBindings }) {
   host.innerHTML = ''
   for (const ch of IM_CHANNELS) {
@@ -99,7 +104,7 @@ function _renderChips(host, { roleName, currentBindings }) {
     `
     chip.addEventListener('click', () => {
       if (!enabled) {
-        toast(`「${IM_CHANNEL_LABELS[ch]}」扫码绑员工功能即将上线；当前仅飞书 / 企业微信可用`, 'info')
+        toast(`「${IM_CHANNEL_LABELS[ch]}」扫码绑员工即将开放`, 'info')
         return
       }
       _dismiss(ch)

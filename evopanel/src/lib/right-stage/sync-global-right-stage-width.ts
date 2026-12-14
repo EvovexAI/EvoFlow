@@ -37,14 +37,11 @@ export function resolveSharedRightPanelWidthPx(mainColWidth?: number): number {
   return defaultNarrowRightPanelWidth(bodyW)
 }
 
-/**
- * 把共用宽度写到 `#main-col`（以及 host），供 `#global-right-stage-host` 的
- * `var(--chat-right-panel-width)` 命中与主对话相同的像素。
- */
-export function syncGlobalRightStageWidth(opts?: { persistSeed?: boolean }): number {
+/** 把右栏像素宽写到 `#main-col` / host / html（拖宽与 sync 共用）。 */
+export function applyGlobalRightStageWidthPx(px: number): number {
   const bodyW = measureMainColWidth()
-  const px = resolveSharedRightPanelWidthPx(bodyW)
-  const value = `${px}px`
+  const next = clampRightPanelWidth(px, bodyW)
+  const value = `${next}px`
   try {
     const mainCol = document.getElementById('main-col')
     if (mainCol) mainCol.style.setProperty(STYLE_PROP, value)
@@ -54,6 +51,17 @@ export function syncGlobalRightStageWidth(opts?: { persistSeed?: boolean }): num
   } catch {
     /* ignore */
   }
+  return next
+}
+
+/**
+ * 把共用宽度写到 `#main-col`（以及 host），供 `#global-right-stage-host` 的
+ * `var(--chat-right-panel-width)` 命中与主对话相同的像素。
+ */
+export function syncGlobalRightStageWidth(opts?: { persistSeed?: boolean }): number {
+  const bodyW = measureMainColWidth()
+  const px = resolveSharedRightPanelWidthPx(bodyW)
+  applyGlobalRightStageWidthPx(px)
   if (opts?.persistSeed) {
     const prefs = loadChatLayoutPrefs()
     if (prefs.rightPanelWidthPx == null) {

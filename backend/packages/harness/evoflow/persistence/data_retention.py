@@ -1144,20 +1144,15 @@ def _vacuum_paths(paths: list[Path]) -> list[str]:
         if not p.is_file():
             continue
         if _skip_vacuum_due_to_size(p):
-            # Multi-GB DBs: reclaim via VACUUM INTO (in-place VACUUM is gated).
-            if "observability" in p.name.lower():
-                ok = _vacuum_observability_rebuild(p)
-            else:
-                try:
-                    from evoflow.persistence.db import reset_db_for_tests, resolve_evolflow_db_path
-
-                    if p.resolve() == resolve_evolflow_db_path().resolve():
-                        reset_db_for_tests()
-                except Exception:
-                    logger.debug("app db quiesce before rebuild failed", exc_info=True)
-                ok = _vacuum_sqlite_rebuild_file(p, label=p.name)
-            if ok:
-                done.append(str(p))
+            # 大库禁止在 Gateway 热路径做 VACUUM / VACUUM INTO：
+            # 2026-12-14 11:16 对话+开应用中心/资产中心时对 3.9GB evoflow.db
+            # VACUUM INTO 写出 3.43GB .rebuild，磁盘占满、WinError 32 换文件失败，
+            # 整机表现为「页面打不开」。观测库仍可由 size-cap 路径在空闲时重建。
+            logger.warning(
+                "data retention: skip VACUUM/VACUUM INTO for oversized %s "
+                "(compact offline or set EVOFLOW_VACUUM_MAX_BYTES=0 to force)",
+                p.name,
+            )
             continue
         try:
             conn = sqlite3.connect(str(p), timeout=120.0)

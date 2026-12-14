@@ -32,6 +32,57 @@ export const LS_LAST_CHAT_SURFACE = 'evopanel_last_chat_surface'
 
 export type LastChatSurface = 'employee' | 'dept' | 'task'
 
+/** ``proactive:{code}:chat:…``；拒绝残缺 ``proactive:news-analyst`` 这类写脏值。 */
+export function isFullProactiveEmployeeSessionKey(sessionKey: string | null | undefined): boolean {
+  const sk = String(sessionKey || '').trim()
+  if (!sk.startsWith('proactive:')) return false
+  const parts = sk.split(':')
+  // proactive / code / chat / suffix…
+  return parts.length >= 4 && String(parts[2] || '').toLowerCase() === 'chat' && Boolean(parts[1])
+}
+
+function purgeViewportTapQuotaJunk(): void {
+  try {
+    const doomed: string[] = []
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const k = localStorage.key(i)
+      if (k && k.startsWith('EVOFLOW_V4_VIEWPORT_TAP:')) doomed.push(k)
+    }
+    for (const k of doomed) localStorage.removeItem(k)
+  } catch {
+    /* ignore */
+  }
+}
+
+function setLocalStorageResilient(key: string, value: string): boolean {
+  try {
+    localStorage.setItem(key, value)
+    return true
+  } catch {
+    purgeViewportTapQuotaJunk()
+    try {
+      localStorage.setItem(key, value)
+      return true
+    } catch {
+      return false
+    }
+  }
+}
+
+/** 始终落盘 frontend 日志，便于对「刷新前/后钉在谁」追溯（不依赖 debug flag）。 */
+export function logSessionRestore(event: string, detail: Record<string, unknown> = {}): void {
+  try {
+    const payload = JSON.stringify({ event, ...detail })
+    void import('../../../lib/tauri-api.js')
+      .then((m) => {
+        m.appendFrontendLog?.('info', `[session-restore] ${payload}`)
+      })
+      .catch(() => {})
+  } catch {
+    /* ignore */
+  }
+}
+
 export function loadLastChatSurface(): LastChatSurface | null {
   try {
     const raw = String(localStorage.getItem(LS_LAST_CHAT_SURFACE) || '').trim()
@@ -43,16 +94,18 @@ export function loadLastChatSurface(): LastChatSurface | null {
 }
 
 export function saveLastChatSurface(surface: LastChatSurface): void {
-  try {
-    localStorage.setItem(LS_LAST_CHAT_SURFACE, surface)
-  } catch {
-    /* ignore */
-  }
+  const ok = setLocalStorageResilient(LS_LAST_CHAT_SURFACE, surface)
+  if (!ok) logSessionRestore('save_surface_failed', { surface })
 }
 
 export function loadLastEmployeeSession(): string {
   try {
-    return String(localStorage.getItem(LS_LAST_EMPLOYEE_SESSION) || '').trim()
+    const sk = String(localStorage.getItem(LS_LAST_EMPLOYEE_SESSION) || '').trim()
+    if (sk && !isFullProactiveEmployeeSessionKey(sk)) {
+      // 残缺键（曾配额失败/写脏）不可用于恢复
+      return ''
+    }
+    return sk
   } catch {
     return ''
   }
@@ -61,11 +114,20 @@ export function loadLastEmployeeSession(): string {
 export function saveLastEmployeeSession(sessionKey: string): void {
   const sk = String(sessionKey || '').trim()
   if (!sk) return
-  try {
-    localStorage.setItem(LS_LAST_EMPLOYEE_SESSION, sk)
-  } catch {
-    /* ignore */
+  if (!isFullProactiveEmployeeSessionKey(sk)) {
+    logSessionRestore('save_employee_rejected', { sessionKey: sk.slice(0, 120) })
+    return
   }
+  const ok = setLocalStorageResilient(LS_LAST_EMPLOYEE_SESSION, sk)
+  if (!ok) logSessionRestore('save_employee_failed', { sessionKey: sk.slice(0, 120) })
+}
+
+export function saveLastSelectedSession(sessionKey: string): boolean {
+  const sk = String(sessionKey || '').trim()
+  if (!sk) return false
+  const ok = setLocalStorageResilient(LS_LAST_SELECTED_SESSION, sk)
+  if (!ok) logSessionRestore('save_selected_failed', { sessionKey: sk.slice(0, 120) })
+  return ok
 }
 
 /** 模型切换分隔线持久化标记前缀(存为 user 消息,回放时识别并转成 system 分隔行)。 */

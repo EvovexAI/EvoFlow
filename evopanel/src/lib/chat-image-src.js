@@ -4,7 +4,7 @@
  * Bare host paths are never returned as <img> src (browsers cannot load them).
  */
 
-import { apiUrl } from './api-client.js'
+import { apiUrl, apiUrlAsync } from './api-client.js'
 import { getChatWorkspaceRoot } from './chat-workspace-context.js'
 
 /**
@@ -114,43 +114,115 @@ export function inferWorkspaceRootFromFilePath(filePath) {
   return _parentDir(norm)
 }
 
+/**
+ * 短命临时图（抖音登录二维码等写在 %TEMP%）优先走 Gateway serve-file。
+ * convertFileSrc/asset 协议对这些路径偶发打不开，右栏会直接「截图加载失败」。
+ */
+export function isEphemeralHostImagePath(absPath) {
+  const n = String(absPath || '')
+    .trim()
+    .replace(/\\/g, '/')
+    .toLowerCase()
+  if (!n) return false
+  return (
+    n.includes('/appdata/local/temp/') ||
+    n.includes('/appdata/local/tmp/') ||
+    /\/temp\//.test(n) ||
+    /\/tmp\//.test(n) ||
+    n.includes('/douyin-login')
+  )
+}
+
+function _pickServeRootForAbs(u) {
+  const chatRoot = String(getChatWorkspaceRoot() || '').trim()
+  const inferred = inferWorkspaceRootFromFilePath(u)
+  if (chatRoot && _pathUnderRoot(chatRoot, u)) return chatRoot
+  if (inferred) return inferred
+  if (chatRoot) return chatRoot
+  return _parentDir(u) || ''
+}
+
+function _isAbsLocalPath(u) {
+  return _isWindowsAbs(u) || _isUnixAbs(u) || /^[a-zA-Z]:\//.test(String(u || '').replace(/\\/g, '/'))
+}
+
+/** Absolute local path → Gateway serve-file URL only（跳过 Tauri asset）。同步版。 */
+export function resolveLocalImageServeFileSrc(absPath) {
+  const u = normalizeLocalImagePath(absPath)
+  if (!u || !_isAbsLocalPath(u)) return ''
+  const serveRoot = _pickServeRootForAbs(u)
+  if (!serveRoot) return ''
+  return _serveFileUrl(serveRoot, u) || ''
+}
+
+/**
+ * 异步版：Tauri 下先等 Gateway base，避免同步 apiUrl 在缓存未热时拼出相对 /api
+ * （webview 会吃到 SPA HTML → 右栏「截图加载失败」）。
+ */
+export async function resolveLocalImageServeFileSrcAsync(absPath) {
+  const u = normalizeLocalImagePath(absPath)
+  if (!u || !_isAbsLocalPath(u)) return ''
+  const serveRoot = _pickServeRootForAbs(u)
+  if (!serveRoot) return ''
+  const rel = `/workspaces/serve-file?root=${encodeURIComponent(serveRoot)}&path=${encodeURIComponent(u)}`
+  try {
+    return await apiUrlAsync(rel)
+  } catch {
+    return _serveFileUrl(serveRoot, u) || ''
+  }
+}
+
 /** Pick local media URL: Tauri asset first (keeps Gateway event loop free), serve-file fallback. */
 function _resolveAbsoluteLocalSrc(absPath) {
   const u = String(absPath || '').trim()
   if (!u) return ''
+
+  // 临时目录图：跳过 convertFileSrc，直接 serve-file（见 isEphemeralHostImagePath）。
+  if (isEphemeralHostImagePath(u)) {
+    return resolveLocalImageServeFileSrc(u)
+  }
 
   // Desktop: never pull large local mp4/png through Gateway serve-file while a
   // chat stream is running — that was wedging :8070 (hang dumps 40–70s).
   const tauriFirst = _tryConvertFileSrc(u)
   if (tauriFirst) return tauriFirst
 
-  const chatRoot = String(getChatWorkspaceRoot() || '').trim()
-  const inferred = inferWorkspaceRootFromFilePath(u)
+  return resolveLocalImageServeFileSrc(u)
+}
 
-  let serveRoot = ''
-  if (chatRoot && _pathUnderRoot(chatRoot, u)) serveRoot = chatRoot
-  else if (inferred) serveRoot = inferred
-  else if (chatRoot) serveRoot = chatRoot
-
-  if (serveRoot) {
-    const url = _serveFileUrl(serveRoot, u)
-    if (url) return url
+/**
+ * Strip ``file:`` / ``file://`` / ``file:///`` so host FS APIs get a real path.
+ * Agent ``right_stage`` for Temp QR often emits ``file:///C:/Users/…/douyin-login-….png``;
+ * leaving the scheme makes serve-file / Tauri read / convertFileSrc all miss → 截图加载失败.
+ */
+export function stripFileUrlToHostPath(raw) {
+  const s = String(raw || '').trim()
+  if (!s || !/^file:/i.test(s)) return s
+  // file:///C:/… → C:/… ; file://localhost/C:/… → C:/… ; file:/C:/… → C:/…
+  let rest = s.replace(/^file:\/\//i, '').replace(/^file:/i, '')
+  rest = rest.replace(/^\/{0,2}localhost/i, '')
+  // Windows: file:///C:/x → /C:/x after strip → drop one leading slash before drive
+  if (/^\/[a-zA-Z]:[\\/]/.test(rest)) rest = rest.slice(1)
+  // POSIX absolute still needs leading /
+  else if (rest.startsWith('//')) rest = rest.replace(/^\/+/, '/')
+  try {
+    rest = decodeURIComponent(rest)
+  } catch {
+    /* keep raw */
   }
-
-  // Last resort: parent dir as root (never return bare host path as img src).
-  const parent = _parentDir(u)
-  if (parent) return _serveFileUrl(parent, u) || ''
-  return ''
+  return rest.replace(/\\/g, '/')
 }
 
 /**
  * Normalize local paths for markdown / img src.
+ * - ``file:///C:/foo.png`` → ``C:/foo.png``
  * - ``D:\foo\bar.png`` → ``D:/foo/bar.png`` (markdown eats ``\``)
  * - ``D:githubEvoFlowoutputsfile.png`` → recover slashes before ``outputs/``
  */
 export function normalizeLocalImagePath(raw) {
-  const s = String(raw || '').trim()
+  let s = String(raw || '').trim()
   if (!s || /^https?:\/\//i.test(s) || s.startsWith('data:')) return s
+  s = stripFileUrlToHostPath(s)
 
   if (_isWindowsAbs(s)) {
     return s.replace(/\\/g, '/')

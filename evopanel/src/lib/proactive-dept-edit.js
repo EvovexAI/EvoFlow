@@ -75,7 +75,8 @@ function avatarSrc(baseUrl, avatar, deptId, rev, objectUrl) {
   }
   let id = raw.toLowerCase().replace(/^preset:/, '')
   if (!PRESET_ID_RE.test(id)) return ''
-  return `${base}/api/proactive/departments/avatar-presets/${encodeURIComponent(id)}`
+  // 与 agent-avatar-meta DEPT_AVATAR_PRESET_ASSET_REV 对齐，避免旧粉紫图被强缓存
+  return `${base}/api/proactive/departments/avatar-presets/${encodeURIComponent(id)}?v=cool-slate-v1`
 }
 
 function paintPreviewEl(el, src, name) {

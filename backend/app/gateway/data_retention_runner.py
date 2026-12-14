@@ -121,6 +121,19 @@ def _vacuum_busy_guard() -> bool:
     if active > 0:
         logger.info("vacuum guard: %d active stream proxy(ies) — skipping VACUUM this pass", active)
         return False
+    # V4 / panel SSE 不一定进 langgraph stream proxy；有 live-run 心跳就视为在聊。
+    try:
+        from evoflow.persistence.live_run_repositories import count_recent_live_runs
+
+        live_n = int(count_recent_live_runs(within_seconds=30) or 0)
+    except Exception:
+        live_n = 0
+    if live_n > 0:
+        logger.info(
+            "vacuum guard: %d recent live-run(s) — skipping VACUUM this pass",
+            live_n,
+        )
+        return False
     try:
         from app.gateway.hang_diagnostics import (
             get_event_loop_lag_seconds,

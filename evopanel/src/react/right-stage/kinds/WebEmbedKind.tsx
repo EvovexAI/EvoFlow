@@ -460,6 +460,13 @@ export const WebEmbedKind = memo(function WebEmbedKind({
                     .catch(() => {})
                   return
                 }
+                // http(s) 内嵌（如 127.0.0.1:8765 工作台）：about:blank → 首屏空 body → SPA 再画，
+                // 旧逻辑把空 body 当成 X-Frame 拒绝并拆掉 iframe，侧栏只剩空白。
+                // 真·禁嵌是跨域读不到 document（走 catch）；不要用空 HTML 误判。
+                const srcHint = String(embedSrc || pageUrl || '')
+                if (/^https?:\/\//i.test(srcHint) || srcHint.startsWith('blob:')) {
+                  return
+                }
                 try {
                   const doc = frameRef.current?.contentDocument
                   if (doc && (!doc.body || !String(doc.body.innerHTML || '').trim())) {
@@ -471,6 +478,9 @@ export const WebEmbedKind = memo(function WebEmbedKind({
               }}
               onError={() => {
                 setLoading(false)
+                // 网络/导航错误不等于 X-Frame；http(s) 保留 iframe，避免侧栏整片空白。
+                const srcHint = String(embedSrc || pageUrl || '')
+                if (/^https?:\/\//i.test(srcHint) || srcHint.startsWith('blob:')) return
                 if (!extId) setBlocked(true)
               }}
             />

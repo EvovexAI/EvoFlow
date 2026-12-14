@@ -111,6 +111,7 @@ function enableSectionHtml() {
 function accessSectionHtml() {
   if (!_status?.enabled) return ''
   const urls = _status?.access_urls || []
+  const staticReady = _status?.static_ready !== false
   const urlList = urls.map((u) => {
     const isLocal = u.includes('localhost') || u.includes('127.0.0.1')
     return `
@@ -121,6 +122,13 @@ function accessSectionHtml() {
       </div>`
   }).join('')
 
+  const missingDistWarn = staticReady
+    ? ''
+    : `<div style="margin:10px 0 0;padding:10px 12px;border:1px solid var(--warning,#ca8a04);border-radius:8px;background:rgba(202,138,4,0.08);font-size:13px;color:var(--warning,#ca8a04)">
+        端口正确，但本机缺少 EvoPanel 前端产物（<code>evopanel/dist</code>），浏览器打开会失败。
+        开发环境请先执行 <code>cd evopanel &amp;&amp; npm run build</code>，再重启 Gateway / 重开远程访问。
+      </div>`
+
   return `
   <div class="config-section" id="remote-access-section">
     <div class="config-section-title">
@@ -128,6 +136,7 @@ function accessSectionHtml() {
       访问地址
     </div>
     <p class="form-hint">通过以下地址在手机或远程浏览器中访问 EvoPanel（桌面安装版为 Gateway 端口，与开发环境 Vite 端口不同）。启用后会自动重启后端并监听局域网。</p>
+    ${missingDistWarn}
     <div id="remote-url-list" style="margin-top:8px">${urlList || '<p style="color:var(--text-muted,#888)">未检测到可用地址</p>'}</div>
   </div>`
 }

@@ -754,11 +754,17 @@ html[data-scifi-ui='1'] .react-chat-aside-ws-trigger-ic {
 }
 
 html[data-scifi-ui='1'] .react-chat-aside-ws-trigger:hover,
-html[data-scifi-ui='1'] .react-chat-aside-ws-trigger.is-open,
-html[data-scifi-ui='1'] .react-chat-aside-ws-trigger.has-filter {
+html[data-scifi-ui='1'] .react-chat-aside-ws-trigger.is-open {
   background: color-mix(in srgb, var(--text-primary) 10%, transparent) !important;
   border-color: color-mix(in srgb, var(--text-primary) 22%, transparent) !important;
   color: var(--text-primary) !important;
+}
+
+/* 已选筛选：保持与默认 trigger 同底，避免选中后整条发黑 */
+html[data-scifi-ui='1'] .react-chat-aside-ws-trigger.has-filter {
+  background: color-mix(in srgb, var(--text-primary) 5%, rgba(255, 255, 255, 0.02)) !important;
+  border-color: color-mix(in srgb, var(--text-primary) 14%, rgba(255, 255, 255, 0.08)) !important;
+  color: var(--shell-text-body) !important;
 }
 
 html[data-scifi-ui='1'] .react-chat-aside-ws-menu-item {

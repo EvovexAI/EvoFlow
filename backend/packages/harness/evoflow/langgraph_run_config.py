@@ -195,3 +195,70 @@ def apply_interactive_chat_multitask_strategy(
     meta["after"] = _INTERACTIVE_MULTITASK
     meta["reason"] = "ui_stream" if ui_stream else "employee_talk"
     return out, meta
+
+
+def ensure_minimum_run_recursion_limit(
+    body: dict[str, Any] | None,
+    *,
+    floor: int | None = None,
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """Bump ``config.recursion_limit`` when below the lead_agent middleware budget.
+
+    LangGraph counts each middleware hook as a super-step. lead_agent's stack needs
+    ~94 steps for one model→tools→model cycle; clients that pass 25/60 leave a
+    ToolMessage but never a final assistant reply (GraphRecursionError).
+
+    Returns ``(body, meta)`` with ``changed`` / ``before`` / ``after`` / ``reason``.
+    """
+    from evoflow.runtime.long_run_limits import MIN_LEAD_RECURSION_LIMIT
+
+    min_floor = int(MIN_LEAD_RECURSION_LIMIT if floor is None else floor)
+    meta: dict[str, Any] = {
+        "changed": False,
+        "before": None,
+        "after": None,
+        "reason": "skip",
+        "floor": min_floor,
+    }
+    if not isinstance(body, dict) or min_floor <= 0:
+        return body, meta
+
+    assistant = str(body.get("assistant_id") or body.get("assistantId") or "").strip()
+    # Only clamp main lead graph (and unset → lead_agent default on this gateway).
+    if assistant and assistant not in {"lead_agent", "lead"}:
+        meta["reason"] = "non_lead"
+        return body, meta
+
+    cfg = body.get("config")
+    if cfg is None:
+        cfg = {}
+    if not isinstance(cfg, dict):
+        meta["reason"] = "bad_config"
+        return body, meta
+
+    raw = cfg.get("recursion_limit")
+    before: int | None
+    if raw is None or raw == "":
+        before = None
+    else:
+        try:
+            before = int(raw)
+        except (TypeError, ValueError):
+            meta["reason"] = "bad_limit"
+            meta["before"] = raw
+            return body, meta
+
+    meta["before"] = before
+    if before is not None and before >= min_floor:
+        meta["reason"] = "ok"
+        meta["after"] = before
+        return body, meta
+
+    out = dict(body)
+    new_cfg = dict(cfg)
+    new_cfg["recursion_limit"] = min_floor
+    out["config"] = new_cfg
+    meta["changed"] = True
+    meta["after"] = min_floor
+    meta["reason"] = "missing" if before is None else "below_floor"
+    return out, meta

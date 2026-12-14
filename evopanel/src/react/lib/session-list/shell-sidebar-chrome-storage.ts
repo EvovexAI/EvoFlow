@@ -36,11 +36,37 @@ export function loadFocusedEmployeeCode(): string | null {
   }
 }
 
+function purgeViewportTapQuotaJunk(): void {
+  try {
+    const doomed: string[] = []
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const k = localStorage.key(i)
+      if (k && k.startsWith('EVOFLOW_V4_VIEWPORT_TAP:')) doomed.push(k)
+    }
+    for (const k of doomed) localStorage.removeItem(k)
+  } catch {
+    /* ignore */
+  }
+}
+
+function setLocalStorageResilient(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    purgeViewportTapQuotaJunk()
+    try {
+      localStorage.setItem(key, value)
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 export function saveFocusedEmployeeCode(code: string | null): void {
   try {
     const v = String(code || '').trim()
     if (!v) localStorage.removeItem(LS_SHELL_FOCUSED_EMPLOYEE)
-    else localStorage.setItem(LS_SHELL_FOCUSED_EMPLOYEE, v)
+    else setLocalStorageResilient(LS_SHELL_FOCUSED_EMPLOYEE, v)
   } catch {
     /* ignore */
   }
@@ -62,7 +88,7 @@ export function saveFocusedBotDeptKey(key: string | null): void {
   try {
     const v = String(key || '').trim()
     if (!v) localStorage.removeItem(LS_SHELL_FOCUSED_BOT_DEPT)
-    else localStorage.setItem(LS_SHELL_FOCUSED_BOT_DEPT, v)
+    else setLocalStorageResilient(LS_SHELL_FOCUSED_BOT_DEPT, v)
   } catch {
     /* ignore */
   }

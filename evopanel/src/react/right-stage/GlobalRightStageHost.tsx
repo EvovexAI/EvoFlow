@@ -4,13 +4,25 @@
  * Chat 工作台可见时不渲染（由 ChatApp 挂载）。
  *
  * 只展示小V 等功能页白名单 kind——对话会话签不得串台到知识库/工作流页。
+ * 左缘拖宽与主对话共用 chat-layout 偏好（此前功能页只 sync 宽度、无把手）。
  */
-import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react'
 import {
   RightStagePanel,
   buildDefaultRightStageLauncherItems,
   type RightStageEmployeeChatOption,
 } from '../components/RightStagePanel.js'
+import { PanelResizeHandle } from '../components/PanelResizeHandle.js'
+import { useDragResize } from '../hooks/useDragResize.js'
 import { rightStageStore } from '../../lib/right-stage/right-stage-store.js'
 import { getRightStageKind } from '../../lib/right-stage/right-stage-registry.js'
 import { normalizeRightStageKind, type RightStageSurface } from '../../lib/right-stage/right-stage-types.js'
@@ -24,9 +36,17 @@ import {
   subscribeChatHostVisible,
 } from '../../lib/chat-host-visibility.js'
 import {
+  applyGlobalRightStageWidthPx,
   clearGlobalRightStageWidthInline,
+  resolveSharedRightPanelWidthPx,
   syncGlobalRightStageWidth,
 } from '../../lib/right-stage/sync-global-right-stage-width.js'
+import {
+  clampRightPanelWidth,
+  loadChatLayoutPrefs,
+  saveChatLayoutPrefs,
+} from '../../lib/chat-layout-storage.js'
+import { notifyLayoutChromeChanged } from '../../lib/layout-chrome.js'
 import { useProactiveRoles } from '../hooks/useProactiveRoles.js'
 import { ensureRightStageKindsRegistered } from './register-kinds.js'
 
@@ -120,11 +140,29 @@ export function GlobalRightStageHost() {
   const open = !snap.collapsed && visibleTabs.length > 0
   const show = !chatVisible && open
 
+  const [layoutResizeEnabled, setLayoutResizeEnabled] = useState(
+    () => typeof window === 'undefined' || !window.matchMedia('(max-width: 768px)').matches,
+  )
+  const widthPrefRef = useRef<number | null>(loadChatLayoutPrefs().rightPanelWidthPx)
+  const [widthPx, setWidthPx] = useState<number | null>(() =>
+    typeof window === 'undefined' ? null : resolveSharedRightPanelWidthPx(),
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const mq = window.matchMedia('(max-width: 768px)')
+    const onChange = () => setLayoutResizeEnabled(!mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
   useLayoutEffect(() => {
     syncShellSplit(show)
     if (show) {
       // 与主对话右栏共用布局偏好，避免功能页小V 掉进另一套 CSS fallback
-      syncGlobalRightStageWidth({ persistSeed: true })
+      const px = syncGlobalRightStageWidth({ persistSeed: true })
+      widthPrefRef.current = loadChatLayoutPrefs().rightPanelWidthPx ?? px
+      setWidthPx(px)
     } else {
       clearGlobalRightStageWidthInline()
     }
@@ -135,6 +173,70 @@ export function GlobalRightStageHost() {
       }
     }
   }, [show])
+
+  // 主列 / 窗口变宽变窄时按「用户意图」重算显示宽（与 useChatLayoutResize 同思路）
+  useEffect(() => {
+    if (!show || !layoutResizeEnabled || typeof window === 'undefined') return
+    const mainCol = document.getElementById('main-col')
+    let raf = 0
+    const recompute = () => {
+      const pref = widthPrefRef.current
+      if (pref == null || !Number.isFinite(pref) || pref <= 0) return
+      const next = applyGlobalRightStageWidthPx(pref)
+      setWidthPx((prev) => (prev == null || Math.abs(prev - next) >= 1 ? next : prev))
+    }
+    const onResize = () => {
+      if (raf) window.cancelAnimationFrame(raf)
+      raf = window.requestAnimationFrame(() => {
+        raf = 0
+        recompute()
+      })
+    }
+    window.addEventListener('resize', onResize)
+    let ro: ResizeObserver | null = null
+    if (mainCol && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(onResize)
+      ro.observe(mainCol)
+    }
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf)
+      window.removeEventListener('resize', onResize)
+      ro?.disconnect()
+    }
+  }, [show, layoutResizeEnabled])
+
+  const onRightPanelDragDelta = useCallback((delta: number) => {
+    setWidthPx((prev) => {
+      const bodyW =
+        document.getElementById('main-col')?.clientWidth ||
+        Math.max(320, window.innerWidth || 1280)
+      const current = prev ?? resolveSharedRightPanelWidthPx(bodyW)
+      const next = clampRightPanelWidth(current - delta, bodyW)
+      widthPrefRef.current = next
+      applyGlobalRightStageWidthPx(next)
+      return next
+    })
+  }, [])
+
+  const persistWidth = useCallback(() => {
+    const prefs = loadChatLayoutPrefs()
+    const next = widthPrefRef.current ?? widthPx
+    if (next != null && Number.isFinite(next) && next > 0) {
+      saveChatLayoutPrefs({ ...prefs, rightPanelWidthPx: next })
+    }
+    notifyLayoutChromeChanged('global-rs-layout-persist')
+    window.setTimeout(() => notifyLayoutChromeChanged('global-rs-layout-settle'), 100)
+  }, [widthPx])
+
+  const {
+    onPointerDown: onRightPanelResizePointerDown,
+    dragging: rightPanelResizeDragging,
+  } = useDragResize({
+    axis: 'x',
+    enabled: show && layoutResizeEnabled,
+    onDragDelta: onRightPanelDragDelta,
+    onDragEnd: persistWidth,
+  })
 
   const launcherItems = useMemo(
     () =>
@@ -261,21 +363,31 @@ export function GlobalRightStageHost() {
   if (!show) return null
 
   return (
-    <RightStagePanel
-      tabs={visibleTabs}
-      activeKey={visibleActiveKey}
-      recentClosed={visibleRecentClosed}
-      onActivateTab={onActivateTab}
-      onCloseTab={onCloseTab}
-      onCloseOtherTabs={onCloseOtherTabs}
-      onCloseAllTabs={onCloseAllTabs}
-      onReorderTab={onReorderTab}
-      onReopenClosedTab={onReopenClosedTab}
-      onCollapse={onCollapse}
-      launcherItems={launcherItems}
-      employeeChatRoles={employeeChatRoles}
-      onPickEmployeeChat={onPickEmployeeChat}
-      renderContent={renderContent}
-    />
+    <>
+      {layoutResizeEnabled ? (
+        <PanelResizeHandle
+          direction="vertical"
+          label="拖动调整右侧面板宽度"
+          dragging={rightPanelResizeDragging}
+          onPointerDown={onRightPanelResizePointerDown}
+        />
+      ) : null}
+      <RightStagePanel
+        tabs={visibleTabs}
+        activeKey={visibleActiveKey}
+        recentClosed={visibleRecentClosed}
+        onActivateTab={onActivateTab}
+        onCloseTab={onCloseTab}
+        onCloseOtherTabs={onCloseOtherTabs}
+        onCloseAllTabs={onCloseAllTabs}
+        onReorderTab={onReorderTab}
+        onReopenClosedTab={onReopenClosedTab}
+        onCollapse={onCollapse}
+        launcherItems={launcherItems}
+        employeeChatRoles={employeeChatRoles}
+        onPickEmployeeChat={onPickEmployeeChat}
+        renderContent={renderContent}
+      />
+    </>
   )
 }
