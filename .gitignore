@@ -76,6 +76,23 @@ scripts/_*.txt
 scripts/_*.js
 scripts/windows/_*.ps1
 
+# Machine-local ops helpers (not product; keep on disk, never ship)
+scripts/daily_brief_pipeline.py
+scripts/feishu_creds.py
+scripts/send_poster_feishu.py
+backend/scripts/douyin-comments.sh
+backend/.tmp_latency_utf8.txt
+backend/.tmp_*.txt
+
+
+# Machine-local ops helpers (daily brief / Feishu poster / Douyin comments) — keep on disk, never ship
+scripts/daily_brief_pipeline.py
+scripts/feishu_creds.py
+scripts/send_poster_feishu.py
+backend/scripts/douyin-comments.sh
+backend/.tmp_latency_utf8.txt
+backend/.tmp_*.txt
+
 # Configuration files
 config.yaml
 mcp_config.json
