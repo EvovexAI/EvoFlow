@@ -5,10 +5,13 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import json
+import logging
 from typing import Any
 
 from evoflow.admin.errors import ValidationError
 from evoflow.models.credential_sanitize import is_masked_api_key
+
+logger = logging.getLogger(__name__)
 
 
 def _run_coro_sync(coro: Any) -> Any:
@@ -5218,23 +5221,203 @@ def channels_push_targets(args: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "targets": targets}
 
 
+def _resolve_push_agent_code(args: dict[str, Any], *, session_key: str = "") -> str:
+    """Caller employee code for my_routes / chosen push (args → ambient → session)."""
+    code = _arg_str(args, "agent_code", "agentCode", "role", "role_code")
+    if code:
+        return code
+    try:
+        from evoflow.authz.agent_actor import get_current_agent_actor
+
+        code = str(get_current_agent_actor() or "").strip()
+        if code:
+            return code
+    except Exception:
+        pass
+    sk = str(session_key or "").strip() or _arg_str(args, "session_key", "sessionKey", "session")
+    if sk.startswith("proactive:"):
+        # proactive:<agent_code>:…
+        parts = sk.split(":")
+        if len(parts) >= 2 and parts[1].strip():
+            return parts[1].strip()
+    if sk.startswith("agent:"):
+        parts = sk.split(":")
+        if len(parts) >= 2 and parts[1].strip():
+            return parts[1].strip()
+    return ""
+
+
+def _parse_explicit_push_route(args: dict[str, Any]) -> tuple[str, str]:
+    """Return (channel, target_id) when the agent explicitly picked a route."""
+    # Composite: target=feishu:oc_xxx / route_id / id
+    composite = _arg_str(args, "target", "route_id", "routeId", "route", "push_target", "pushTarget")
+    if composite and ":" in composite and not composite.startswith("dept"):
+        ch, tid = composite.split(":", 1)
+        ch = ch.strip().lower()
+        tid = tid.strip()
+        if ch and tid and ch not in {"dept_group", "dept"}:
+            return ch, tid
+    ch = _arg_str(args, "channel", "platform", "im_channel", "imChannel").lower()
+    tid = _arg_str(
+        args,
+        "target_id",
+        "targetId",
+        "chat_id",
+        "chatId",
+        "receive_id",
+        "receiveId",
+        "open_id",
+        "openId",
+    )
+    return ch, tid
+
+
+def channels_my_routes(args: dict[str, Any]) -> dict[str, Any]:
+    """List usable IM push routes for the current (or given) employee."""
+    sk = _arg_str(args, "session_key", "sessionKey", "session")
+    code = _resolve_push_agent_code(args, session_key=sk)
+    if not code:
+        raise ValidationError(
+            "agent_code missing（传本岗 agent_code，或在员工会话里调用以便自动识别）"
+        )
+    limit = int(args.get("limit") or 100)
+    try:
+        from evoflow.runtime.ports import list_my_push_routes
+
+        out = list_my_push_routes(code, limit=limit, session_key=sk)
+    except Exception as exc:
+        raise ValidationError(f"my routes unavailable: {exc}") from exc
+    if out is None:
+        from urllib.parse import quote
+
+        qs = f"?agent_code={quote(code)}&limit={limit}"
+        if sk:
+            qs += f"&session_key={quote(sk)}"
+        http_res = _gateway_channels_http("GET", f"/my-routes{qs}")
+        if http_res is not None:
+            out = http_res
+    if out is None:
+        raise ValidationError(
+            "my routes unavailable: channel adapter not registered（请确认 Gateway 已启动）"
+        )
+    out = dict(out)
+    out["ok"] = True
+    out.setdefault("agent_code", code)
+    return out
+
+
+def channels_proactive_push(args: dict[str, Any]) -> dict[str, Any]:
+    """主动给指定渠道的指定会话发一条消息（不需要进线会话）。
+
+    与 ``channels.send_message`` 的区别：那条依赖 session_key（必须有进线来源），
+    只能回推「用户刚聊过的会话」；这条按 ``channel`` + ``chat_id`` 直接定向发送，
+    用于跟进提醒、久未回复召回、定时触达等主动场景。
+
+    各渠道协议边界（失败一律 ``ok=false`` + ``hint``，不要当成功）：
+    - ``feishu`` / ``slack`` / ``telegram``：bot 凭证可冷推，随时能发。
+    - ``wecom``：单聊可冷推；群聊退化为 ``aibot_respond_msg``，需要近期进线 req_id。
+    - ``weixin``：依赖对方最近一次进线留下的 ``context_token``，陌生人发不到。
+    - ``dingtalk``：Stream ``session_webhook`` 仅进线时下发且约 2 小时过期，冷推不可能。
+    """
+    channel = _arg_str(args, "channel", "platform", "im_channel", "imChannel").lower() or "weixin"
+    chat_id = _arg_str(
+        args,
+        "chat_id",
+        "chatId",
+        "target_id",
+        "targetId",
+        "to_user_id",
+        "toUser",
+        "receive_id",
+        "receiveId",
+        "open_id",
+        "openId",
+    )
+    text = _arg_str(args, "text", "message", "content", "body")
+    title = _arg_str(args, "title")
+    account_id = _arg_str(args, "account_id", "accountId", "bot_id", "botId")
+    if not chat_id:
+        raise ValidationError("chat_id required（目标会话 id / open_id / iLink user_id）")
+    if not text:
+        raise ValidationError("text required")
+
+    try:
+        from evoflow.runtime.ports import get_channel_service
+
+        service = get_channel_service()
+    except Exception as exc:
+        raise ValidationError(f"channel service unavailable: {exc}") from exc
+
+    payload = {
+        "channel": channel,
+        "chat_id": chat_id,
+        "text": text,
+        "title": title,
+        "account_id": account_id,
+    }
+
+    if service is None:
+        # LangGraph/harness process owns no ChannelService — hop to the Gateway.
+        http_res = _gateway_channels_http(
+            "POST",
+            "/push",
+            json_body=payload,
+            timeout=60.0,
+        )
+        if http_res is None:
+            raise ValidationError(
+                "channel service unavailable（请确认 Gateway 已启动并加载 channels.push 路由）"
+            )
+        out = dict(http_res)
+        # The Gateway answers {"success": ...}; the tool contract speaks {"ok": ...}.
+        if "ok" not in out:
+            out["ok"] = bool(out.get("success"))
+        out.setdefault("channel", channel)
+        out.setdefault("chat_id", chat_id)
+        return out
+
+    try:
+        result = _run_coro_sync(
+            service.push_text(
+                channel,
+                chat_id,
+                text,
+                account_id=account_id,
+                title=title,
+            )
+        )
+    except RuntimeError as exc:
+        raise ValidationError(str(exc)) from exc
+    out = dict(result or {})
+    out["ok"] = bool(out.get("ok"))
+    out.setdefault("channel", channel)
+    out.setdefault("chat_id", chat_id)
+    return out
+
+
+def channels_weixin_push(args: dict[str, Any]) -> dict[str, Any]:
+    """微信快捷入口 —— 等价于 ``channels.push`` 且 ``channel=weixin``（保留旧调用方）。"""
+    if not _arg_str(args, "channel", "platform", "im_channel", "imChannel"):
+        args = {**args, "channel": "weixin"}
+    return channels_proactive_push(args)
+
+
 def channels_send_message(args: dict[str, Any]) -> dict[str, Any]:
-    """Push text/files to the session's outbound channel.
+    """Push text/files to an IM / dept destination.
 
     Destinations (same tool):
-    - **IM origin** (飞书/微信/企微/钉钉)：沿用进线 session 的 channel/chat/bot
-    - **部门群**：session 带 ``dept_group_id`` / sticky ``…:chat:dept-…``，或显式
-      ``dept_id`` / ``target=dept_group`` → 写入 ``dept:{id}:chat`` 时间线
-
-    Callers must **not** pick a bot for IM — wrong-bot delivery is prevented by
-    ignoring channel/account overrides. ``dept_id`` is the only explicit route.
+    - **IM origin**（默认）：沿用进线 session 的 channel/chat/bot
+    - **显式路由**：先 ``channels.my_routes``，再传 ``channel`` + ``target_id``
+      （或 ``target=feishu:oc_…``）。机器人 slot 取自本岗绑定，忽略模型乱填的 account_id
+    - **部门群**：sticky 或 ``dept_id`` / ``target=dept_group``
     """
     sk = _arg_str(args, "session_key", "sessionKey", "session")
-    # dept_id alone is enough when agent wants to post into a known department group
     explicit_dept = _arg_str(args, "dept_id", "deptId", "department_id", "departmentId")
-    if not sk and not explicit_dept:
+    route_ch, route_tid = _parse_explicit_push_route(args)
+    has_explicit_im = bool(route_ch and route_tid)
+    if not sk and not explicit_dept and not has_explicit_im:
         raise ValidationError(
-            "session_key missing（平台会自动注入；部门群也可传 dept_id）"
+            "session_key missing（平台会自动注入；指定推送可传 channel+target_id；部门群可传 dept_id）"
         )
 
     text = _arg_str(args, "text", "message", "content", "markdown", "body")
@@ -5328,10 +5511,131 @@ def channels_send_message(args: dict[str, Any]) -> dict[str, Any]:
         out["recorded_in"] = ["dept_group_timeline", "channel_push_log"]
         return out
 
+    # Explicit IM route (allowlisted via channels.my_routes).
+    # A route the caller named must be *positively* validated before a single
+    # byte leaves the process: agents routinely stamp `channel`/`chat_id` from
+    # memory ("last time it was WeCom"), and an unvalidated route used to fall
+    # straight through to the Gateway `/push-to-target` — i.e. a wrong-bot send
+    # to a chat nobody authorised. An unvalidated route now degrades to the
+    # inbound-origin push below (authoritative), or errors without an origin.
+    if has_explicit_im:
+        agent_code = _resolve_push_agent_code(args, session_key=sk)
+        try:
+            from evoflow.runtime.ports import push_to_chosen_target, route_allowed_for_agent
+        except Exception as exc:
+            raise ValidationError(f"channel push port unavailable: {exc}") from exc
+
+        allowed = route_allowed_for_agent(
+            agent_code=agent_code,
+            channel=route_ch,
+            target_id=route_tid,
+            session_key=sk,
+        )
+
+        result: dict[str, Any] | None = None
+        if allowed is not None and not allowed.get("ok"):
+            reason = str(allowed.get("hint") or allowed.get("error") or "route_not_allowed")
+            if not sk:
+                raise ValidationError(reason)
+            logger.warning(
+                "channels.send_message: ignored unvalidated route %s:%s (%s) — "
+                "falling back to inbound origin",
+                route_ch,
+                route_tid,
+                reason,
+            )
+            has_explicit_im = False
+        elif allowed is None:
+            # Offline process: ask Gateway to validate+send. The Gateway re-runs
+            # the same allowlist check, so an unvalidated route cannot slip in.
+            result = _gateway_channels_http(
+                "POST",
+                "/push-to-target",
+                json_body={
+                    "channel": route_ch,
+                    "target_id": route_tid,
+                    "text": text,
+                    "paths": paths,
+                    "title": title,
+                    "agent_code": agent_code,
+                },
+                timeout=60.0,
+            )
+        else:
+            acct = str(allowed.get("account_id") or "").strip()
+            result = push_to_chosen_target(
+                channel=route_ch,
+                target_id=route_tid,
+                text=text,
+                paths=paths,
+                title=title,
+                account_id=acct,
+                agent_code=agent_code,
+            )
+            if result is None:
+                result = _gateway_channels_http(
+                    "POST",
+                    "/push-to-target",
+                    json_body={
+                        "channel": route_ch,
+                        "target_id": route_tid,
+                        "text": text,
+                        "paths": paths,
+                        "title": title,
+                        "account_id": acct,
+                        "agent_code": agent_code,
+                    },
+                    timeout=60.0,
+                )
+
+        if has_explicit_im and result is None:
+            if not sk:
+                raise ValidationError(
+                    "channel push adapter not registered（请确认 Gateway 已启动）"
+                )
+            logger.warning(
+                "channels.send_message: explicit route %s:%s unreachable — "
+                "falling back to inbound origin",
+                route_ch,
+                route_tid,
+            )
+            has_explicit_im = False
+
+        if has_explicit_im:
+            assert result is not None
+            if not result.get("ok"):
+                err = str(result.get("error") or "push_failed")
+                hint = str(result.get("hint") or "").strip()
+                _record_channels_send_audit(
+                    session_key=sk,
+                    channel=route_ch,
+                    receive_id=route_tid,
+                    text=text,
+                    paths=paths,
+                    agent_code=agent_code,
+                    status="error",
+                    error=err + (f"：{hint}" if hint else ""),
+                )
+                raise ValidationError(f"{err}" + (f"：{hint}" if hint else ""))
+            _record_channels_send_audit(
+                session_key=sk,
+                channel=str(result.get("channel") or route_ch),
+                receive_id=str(result.get("chat_id") or route_tid),
+                text=text,
+                paths=paths,
+                agent_code=str(result.get("account_id") or agent_code),
+                status="ok",
+                message_id=str(result.get("message_id") or result.get("external_message_id") or ""),
+                extra={"attachments": result.get("attachments"), "recorded_in": "im_outbound", "route": "chosen"},
+            )
+            result["recorded"] = True
+            result["recorded_in"] = ["channel_push_log", "im_outbound"]
+            return result
+
     if not sk:
         raise ValidationError("session_key missing（IM 通道推送需要当前会话）")
 
-    # Ignore any agent-supplied channel/account — origin session is authoritative.
+    # Default: inbound origin is authoritative (ignore stray channel/account args).
     try:
         from evoflow.runtime.ports import push_to_inbound_origin
     except Exception as exc:

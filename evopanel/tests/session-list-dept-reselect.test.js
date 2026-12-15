@@ -99,4 +99,74 @@ describe('resolveSessionReselectAfterRefresh · dept chat', () => {
       reason: 'last-selected-storage',
     })
   })
+
+  it('employee surface prefers last_employee over polluted last_selected (dept head)', () => {
+    mem.set('evopanel_last_chat_surface', 'employee')
+    mem.set('evopanel_last_employee_session', 'proactive:member-b:chat:keep')
+    // first-selectable 曾把 last_selected 写成部门第一个（负责人）
+    mem.set('evopanel_last_selected_session', 'proactive:dept-head:chat:1')
+    const action = resolveSessionReselectAfterRefresh({
+      mergedSessions: [
+        { sessionKey: 'proactive:dept-head:chat:1', title: '负责人', updatedAt: 9 },
+        { sessionKey: 'proactive:member-b:chat:keep', title: '成员B', updatedAt: 8 },
+        { sessionKey: 'proactive:member-c:chat:2', title: '成员C', updatedAt: 7 },
+      ],
+      currentSessionKey: '',
+      selectedBeforeAwait: '',
+      selectedAfterAwait: '',
+      pendingNewAtStart: false,
+      preferHomeDraft: false,
+      refreshId: 'test-employee-surface',
+    })
+    expect(action).toEqual({
+      type: 'select',
+      sessionKey: 'proactive:member-b:chat:keep',
+      reason: 'last-selected-storage',
+    })
+  })
+
+  it('falls back to focused employee code when last keys missing', () => {
+    mem.set('evopanel_shell_focused_employee', 'member-b')
+    const action = resolveSessionReselectAfterRefresh({
+      mergedSessions: [
+        { sessionKey: 'proactive:dept-head:chat:1', title: '负责人', updatedAt: 9 },
+        { sessionKey: 'proactive:member-b:chat:old', title: '成员B旧', updatedAt: 5 },
+        { sessionKey: 'proactive:member-b:chat:new', title: '成员B新', updatedAt: 8 },
+      ],
+      currentSessionKey: '',
+      selectedBeforeAwait: '',
+      selectedAfterAwait: '',
+      pendingNewAtStart: false,
+      preferHomeDraft: false,
+      refreshId: 'test-focused-employee',
+    })
+    expect(action).toEqual({
+      type: 'select',
+      sessionKey: 'proactive:member-b:chat:new',
+      reason: 'last-selected-storage',
+    })
+  })
+
+  it('employee surface: focused code wins when last_employee points at another agent', () => {
+    mem.set('evopanel_last_chat_surface', 'employee')
+    mem.set('evopanel_last_employee_session', 'proactive:dept-head:chat:1')
+    mem.set('evopanel_shell_focused_employee', 'member-b')
+    const action = resolveSessionReselectAfterRefresh({
+      mergedSessions: [
+        { sessionKey: 'proactive:dept-head:chat:1', title: '负责人', updatedAt: 9 },
+        { sessionKey: 'proactive:member-b:chat:keep', title: '成员B', updatedAt: 8 },
+      ],
+      currentSessionKey: '',
+      selectedBeforeAwait: '',
+      selectedAfterAwait: '',
+      pendingNewAtStart: false,
+      preferHomeDraft: false,
+      refreshId: 'test-focused-wins',
+    })
+    expect(action).toEqual({
+      type: 'select',
+      sessionKey: 'proactive:member-b:chat:keep',
+      reason: 'last-selected-storage',
+    })
+  })
 })

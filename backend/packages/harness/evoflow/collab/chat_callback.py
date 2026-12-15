@@ -534,6 +534,34 @@ def _finish_and_deliver(
     }
 
 
+def _user_facing_collab_body(
+    summary: str,
+    *,
+    role_name: str,
+    ok: bool,
+    goal_preview: str = "",
+) -> str:
+    """Strip lifecycle noise (``session_run_ended:reconcile_clear`` …) from user-facing copy."""
+    s = str(summary or "").strip()
+    low = s.lower()
+    if (
+        not s
+        or s.startswith("session_run_ended:")
+        or s.startswith("force_end:")
+        or "reconcile_clear" in low
+        or low.startswith("session_run_")
+    ):
+        goal = str(goal_preview or "").strip()
+        if goal and not goal.lower().startswith("session_run_ended:"):
+            return goal[:240]
+        return (
+            f"{role_name} 已完成本轮协作"
+            if ok
+            else f"{role_name} 本轮协作未正常结束"
+        )
+    return s[:240]
+
+
 def _push_desktop(call: dict[str, Any]) -> bool:
     from evoflow.persistence import collab_chat_call_repositories as repo
     from evoflow.timeutil import utc_now_iso_z
@@ -554,8 +582,11 @@ def _push_desktop(call: dict[str, Any]) -> bool:
     rs = str(call.get("run_status") or "completed").strip().lower()
     ok_run = rs not in {"failed", "fail", "error", "cancelled", "canceled", "stopped"}
     title = f"{'协作完成' if ok_run else '协作异常'} · {role_name}"
-    body = str(call.get("summary") or call.get("goal_preview") or "").strip() or (
-        f"{role_name} 已结束本轮对话" if ok_run else f"{role_name} 本轮未正常结束"
+    body = _user_facing_collab_body(
+        str(call.get("summary") or ""),
+        role_name=role_name,
+        ok=ok_run,
+        goal_preview=str(call.get("goal_preview") or ""),
     )
     payload = {
         "call_id": cid,

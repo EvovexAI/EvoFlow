@@ -95,13 +95,12 @@ class TelegramChannel(Channel):
 
     async def send(self, msg: OutboundMessage, *, _max_retries: int = 3) -> None:
         if not self._application:
-            return
+            raise RuntimeError("Telegram channel is not running (no application)")
 
         try:
             chat_id = int(msg.chat_id)
-        except (ValueError, TypeError):
-            logger.error("Invalid Telegram chat_id: %s", msg.chat_id)
-            return
+        except (ValueError, TypeError) as exc:
+            raise RuntimeError(f"Invalid Telegram chat_id: {msg.chat_id}") from exc
 
         kwargs: dict[str, Any] = {"chat_id": chat_id, "text": msg.text}
 

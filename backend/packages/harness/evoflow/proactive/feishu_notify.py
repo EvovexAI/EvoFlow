@@ -177,16 +177,52 @@ def resolve_tree_receipt_notify_role(
     return None
 
 
-def _feishu_channel():
+def _feishu_channel(account_id: str = ""):
+    """Return a running Feishu instance to send through.
+
+    Multi-account installs start one instance per bot keyed
+    ``feishu:<account_id>`` and register **no** bare ``feishu`` slot, so the
+    old ``_channels.get("feishu")`` lookup returned ``None`` for every bound
+    employee and every wrap / review / running card was logged as
+    ``feishu_not_running`` even while the channel was healthy.
+
+    Resolve by account first: the instance owns that bot's credentials, and
+    handing bot A's client a request stamped ``account_id=B`` sends from the
+    wrong identity (Feishu answers ``open_id cross app``). With no account id
+    only a single running instance is accepted — never guess between several.
+    """
     from evoflow.runtime.ports import get_channel_service
 
     service = get_channel_service()
     if service is None:
         return None
+
+    aid = str(account_id or "").strip()
+    resolver = getattr(service, "get_account_channel", None)
+    if callable(resolver):
+        try:
+            channel = resolver("feishu", aid)
+        except Exception:
+            channel = None
+        if channel is not None and getattr(channel, "is_running", False):
+            return channel
+        if aid:
+            return None
+
     channel = service._channels.get("feishu")
-    if channel is None or not channel.is_running:
+    if channel is None or not getattr(channel, "is_running", False):
         return None
     return channel
+
+
+def resolve_feishu_channel(account_id: str = ""):
+    """Public alias for ``_feishu_channel`` — sibling proactive modules use this.
+
+    ``decision_gate`` / ``self_intro`` used to read the bare ``feishu`` slot and
+    therefore silently skipped every card in multi-bot installs. Route them
+    through the same account-aware resolver so the rule lives in one place.
+    """
+    return _feishu_channel(account_id)
 
 
 def _log_notify(
@@ -365,15 +401,15 @@ async def push_collab_tree_receipt(
         _record(ok=False, error="no_target")
         return ext
 
-    channel = _feishu_channel()
-    if channel is None:
-        _record(ok=False, error="feishu_not_running")
-        return None
-
     receive_id, receive_id_type = target
     if str(receive_id).startswith("ou_"):
         receive_id_type = "open_id"
     send_account = _send_account_for_target(role, receive_id, receive_id_type)
+
+    channel = _feishu_channel(send_account)
+    if channel is None:
+        _record(ok=False, error="feishu_not_running")
+        return None
 
     try:
         # Push-log audit is owned by send_proactive_markdown. _record here is
@@ -426,7 +462,11 @@ async def push_review_card(
     target = _outbound_feishu_target(role)
     if not target:
         return None
-    channel = _feishu_channel()
+    receive_id, receive_id_type = target
+    if str(receive_id).startswith("ou_"):
+        receive_id_type = "open_id"
+    send_account = _send_account_for_target(role, receive_id, receive_id_type)
+    channel = _feishu_channel(send_account)
     if channel is None:
         logger.debug("feishu_notify.review: channel unavailable (bound role)")
         _log_notify(
@@ -439,10 +479,6 @@ async def push_review_card(
             error="feishu_not_running",
         )
         return None
-    receive_id, receive_id_type = target
-    if str(receive_id).startswith("ou_"):
-        receive_id_type = "open_id"
-    send_account = _send_account_for_target(role, receive_id, receive_id_type)
     try:
         mid = await channel.send_proactive_review_card(
             receive_id,
@@ -569,7 +605,11 @@ async def push_wrap_digest_card(
     target = _outbound_feishu_target(role)
     if not target:
         return None
-    channel = _feishu_channel()
+    receive_id, receive_id_type = target
+    if str(receive_id).startswith("ou_"):
+        receive_id_type = "open_id"
+    send_account = _send_account_for_target(role, receive_id, receive_id_type)
+    channel = _feishu_channel(send_account)
     if channel is None:
         _log_notify(
             kind="wrap_digest",
@@ -580,10 +620,6 @@ async def push_wrap_digest_card(
             error="feishu_not_running",
         )
         return None
-    receive_id, receive_id_type = target
-    if str(receive_id).startswith("ou_"):
-        receive_id_type = "open_id"
-    send_account = _send_account_for_target(role, receive_id, receive_id_type)
     content_preview = think_summary[:400]
     if not content_preview and has_named_item:
         for it in items:
@@ -654,7 +690,11 @@ async def push_running_work_card(
     target = _outbound_feishu_target(role)
     if not target:
         return None
-    channel = _feishu_channel()
+    receive_id, receive_id_type = target
+    if str(receive_id).startswith("ou_"):
+        receive_id_type = "open_id"
+    send_account = _send_account_for_target(role, receive_id, receive_id_type)
+    channel = _feishu_channel(send_account)
     if channel is None:
         logger.debug("feishu_notify.running: channel unavailable (bound role)")
         _log_notify(
@@ -667,10 +707,6 @@ async def push_running_work_card(
             error="feishu_not_running",
         )
         return None
-    receive_id, receive_id_type = target
-    if str(receive_id).startswith("ou_"):
-        receive_id_type = "open_id"
-    send_account = _send_account_for_target(role, receive_id, receive_id_type)
     try:
         mid = await channel.send_proactive_running_card(
             receive_id,

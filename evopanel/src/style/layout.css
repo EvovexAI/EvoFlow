@@ -388,11 +388,23 @@ html[data-theme='dark'] .sidebar-logo img {
   min-height: 0;
   height: 100%;
   overflow: hidden;
-  flex-direction: column;
+  /* 左缘拖宽把手 + 面板横排（对齐 ChatOwnedRightStage） */
+  flex-direction: row;
+  align-items: stretch;
   align-self: stretch;
   /* 壳底色 / 左边线由内部 .react-chat-right-stage-panel 负责，避免双层边框 */
   background: transparent;
   border-left: 0;
+  position: relative;
+}
+
+/* 把手叠在宿主左缘，不额外占列宽（负 margin 与对话右栏一致） */
+#global-right-stage-host > .react-chat-panel-resize-handle--vertical {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 20;
 }
 
 #main-col.is-global-rs-open #global-right-stage-host:not([hidden]) {

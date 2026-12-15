@@ -22,7 +22,6 @@
  */
 import { api, isRegistrationSessionGone } from './tauri-api.js'
 import { toast } from '../components/toast.js'
-import { showConfirm } from '../components/modal.js'
 import { ensureQrImgFallbackHandler, qrImageHtml } from './qr-image.js'
 import { DEFAULT_NEW_DUTY_SCHEDULE } from './schedule-panel.js'
 
@@ -32,7 +31,7 @@ const CHANNEL_LABELS = {
   feishu: '飞书',
   wecom: '企业微信',
   dingtalk: '钉钉',
-  weixin: '微信公众号 (iLink)',
+  weixin: '微信 (ClawBot)',
 }
 
 const CHANNEL_ICONS = {
@@ -49,18 +48,7 @@ const CHANNEL_HOWTO = {
   wecom:
     '用企业微信 App 扫描下方二维码，为该岗位创建一个专属 AI 机器人（每个员工一个机器人）',
   dingtalk: '用钉钉 App 扫描下方二维码，为该岗位创建一个专属机器人',
-  weixin: '打开微信扫一扫下方二维码，为该岗位创建一个客服账号',
-}
-
-const CHANNEL_BIND_NEXT_HINT = {
-  feishu:
-    '拉群：飞书群 ··· → 设置 → 群机器人 → 添加「本岗专属机器人」（App ID 见渠道飞书名册，勿只加主机器人）。\n同事：@岗位名 帮我……',
-  wecom:
-    '拉群：企业微信群 ··· → 群机器人 → 添加本岗专属机器人（bot_id 后 4 位见员工详情）。\n同事：在群里 @本岗机器人 即可对话。',
-  dingtalk:
-    '拉群：钉钉群 → 群设置 → 智能群助手 → 添加机器人 → 选择本岗专属机器人。\n同事：在群里 @本岗机器人 即可对话。',
-  weixin:
-    '微信公众号不支持群 @；员工详情里能拿到客服链接 / 关注二维码，分发给同事直接对话。',
+  weixin: '打开手机微信扫一扫，绑定本岗专属 ClawBot（个人微信私聊；不支持群聊）',
 }
 
 let _pollTimer = null
@@ -95,9 +83,10 @@ function _isKnownChannel(channel) {
  */
 export function imBindingOf(role, channel) {
   const ch = String(channel || '').toLowerCase()
-  const cfg = role?.config || role || {}
+  const cfg = role?.config || {}
+  // Prefer config.*; fall back to top-level fields (_role_to_dict mirrors both).
   if (ch === 'feishu') {
-    const b = cfg.feishu_binding || {}
+    const b = cfg.feishu_binding || role?.feishu_binding || {}
     const appId = String(b.app_id || '').trim()
     return {
       bound: !!b.bound,
@@ -107,19 +96,19 @@ export function imBindingOf(role, channel) {
     }
   }
   if (ch === 'wecom') {
-    const botId = String(cfg.wecom_bot_id || '').trim()
-    const secret = String(cfg.wecom_secret || '').trim()
+    const botId = String(cfg.wecom_bot_id || role?.wecom_bot_id || '').trim()
+    const secret = String(cfg.wecom_secret || role?.wecom_secret || '').trim()
     const bound = Boolean(botId && secret)
     return {
       bound,
       bot_id_suffix: bound ? `…${botId.slice(-4)}` : '',
-      bound_at: String(cfg.wecom_bound_at || '').trim(),
+      bound_at: String(cfg.wecom_bound_at || role?.wecom_bound_at || '').trim(),
       intro_sent_at: String(cfg.wecom_intro_sent_at || '').trim(),
     }
   }
   if (ch === 'dingtalk') {
-    const cid = String(cfg.dingtalk_client_id || '').trim()
-    const sec = String(cfg.dingtalk_client_secret || '').trim()
+    const cid = String(cfg.dingtalk_client_id || role?.dingtalk_client_id || '').trim()
+    const sec = String(cfg.dingtalk_client_secret || role?.dingtalk_client_secret || '').trim()
     const bound = Boolean(cid && sec)
     return {
       bound,
@@ -129,15 +118,72 @@ export function imBindingOf(role, channel) {
     }
   }
   if (ch === 'weixin') {
-    const aid = String(cfg.weixin_account_id || '').trim()
+    const aid = String(cfg.weixin_account_id || role?.weixin_account_id || '').trim()
     return {
       bound: !!aid,
       account_id: aid,
-      bound_at: String(cfg.weixin_bound_at || '').trim(),
+      bound_at: String(cfg.weixin_bound_at || role?.weixin_bound_at || '').trim(),
       intro_sent_at: String(cfg.weixin_intro_sent_at || '').trim(),
     }
   }
   return { bound: false }
+}
+
+/**
+ * Merge apply/unbind API payload into a role object so channel chips update
+ * without waiting on GET /roles (which can 503 while channel restart runs).
+ *
+ * @param {object} role
+ * @param {string} channel
+ * @param {object} [result] apply/unbind response
+ * @returns {object}
+ */
+export function mergeImBindResultIntoRole(role, channel, result) {
+  const base = role && typeof role === 'object' ? role : {}
+  const ch = String(channel || '').toLowerCase()
+  const binding = result?.binding
+  if (ch === 'feishu' && binding && typeof binding === 'object') {
+    return {
+      ...base,
+      feishu_binding: binding,
+      config: { ...(base.config || {}), feishu_binding: binding },
+    }
+  }
+  if (ch === 'wecom') {
+    const unbound = binding && binding.bound === false
+    const botId = unbound ? '' : String(result?.bot_id || binding?.bot_id || '').trim()
+    // Public snapshot omits secret; placeholder keeps imBindingOf.bound true after apply.
+    const uiSecret = unbound ? '' : botId || (binding?.bound ? 'bound' : '')
+    const boundAt = unbound ? '' : String(binding?.bound_at || result?.bound_at || '').trim()
+    return {
+      ...base,
+      wecom_bot_id: botId,
+      wecom_secret: uiSecret,
+      wecom_bound_at: boundAt,
+      config: {
+        ...(base.config || {}),
+        wecom_bot_id: botId,
+        wecom_secret: uiSecret,
+        wecom_bound_at: boundAt,
+      },
+    }
+  }
+  if (ch === 'weixin') {
+    const unbound = binding && binding.bound === false
+    const aid = unbound ? '' : String(result?.account_id || binding?.account_id || '').trim()
+    const boundAt = unbound ? '' : String(binding?.bound_at || '').trim()
+    return {
+      ...base,
+      weixin_account_id: aid,
+      weixin_bound_at: boundAt,
+      config: {
+        ...(base.config || {}),
+        weixin_account_id: aid,
+        weixin_bound_at: boundAt,
+      },
+    }
+  }
+  return base
 }
 
 /**
@@ -239,14 +285,14 @@ function _applyRoleRegistrationApi(channel) {
  * @param {string} args.agentCode
  * @param {string} [args.roleName]
  * @param {(result: any) => void} [args.onBound]
- * @param {boolean} [args.offerNext] default true
+ * @param {boolean} [args.offerNext] default false — 单岗绑定直接完成
  */
 export async function hireAndBindIMChannel({
   channel,
   agentCode,
   roleName,
   onBound,
-  offerNext = true,
+  offerNext = false,
 }) {
   if (!_isKnownChannel(channel)) {
     toast(`暂不支持渠道 ${channel}`, 'error')
@@ -287,14 +333,14 @@ export async function hireAndBindIMChannel({
  * @param {string} args.agentCode
  * @param {string} [args.roleName]
  * @param {(result: any) => void} [args.onBound]
- * @param {boolean} [args.offerNext] default true
+ * @param {boolean} [args.offerNext] default false — 单岗绑定直接完成；批量巡绑才传 true
  */
 export async function startIMChannelScan({
   channel,
   agentCode,
   roleName,
   onBound,
-  offerNext = true,
+  offerNext = false,
 } = {}) {
   if (!_isKnownChannel(channel)) {
     toast(`暂不支持渠道 ${channel}`, 'error')
@@ -358,7 +404,7 @@ export async function startIMChannelScan({
     }
     _pollTimer = setInterval(
       () => void _pollIMChannelScan({ agentCode: code, channel: ch, onBound, offerNext, roleName }),
-      2000,
+      1000,
     )
   } catch (e) {
     if (hint) hint.textContent = '获取二维码失败'
@@ -391,34 +437,24 @@ async function _pollIMChannelScan({ agentCode, channel, onBound, offerNext, role
         cancelPoll()
         return
       }
-      // Feishu/WeCom already showed "绑定成功" on their side once registration
-      // completes. Close the QR immediately — do not keep it up through apply()
-      // and the optional "继续扫码" confirm (that lag looked like a stuck QR).
+      // Close QR immediately; apply may still restart channel / push intro.
       closeIMChannelScan()
-      toast('扫码成功，正在绑定到该员工...', 'success')
+      toast('扫码成功，正在绑定…', 'success')
       try {
         const apply = _applyRoleRegistrationApi(channel)
         const applyResult = await apply(agentCode, sessionId)
         const roleLabel = String(applyResult?.role_name || roleName || agentCode).trim()
         const idTail = channel === 'feishu'
           ? applyResult?.app_id?.slice?.(-8) || ''
-          : applyResult?.bot_id?.slice?.(-4) || ''
-        const idText = idTail ? `${channel === 'feishu' ? '（App …' + idTail + '）' : '（…' + idTail + '）'}` : ''
-        toast(
-          applyResult?.channel_running
-            ? `「${roleLabel}」专属机器人已绑定${idText}，已启动`
-            : `「${roleLabel}」专属机器人已绑定${idText}；重启 Gateway 后生效`,
-          'success',
-        )
-        if (channel === 'feishu') {
-          try {
-            const intro =
-              `「${roleLabel}」已准备好自我介绍：\n· 扫码人的飞书私聊会收到一条自动自我介绍\n· 拉进群后第一次 @ 它，也会自动自我介绍（身份 + 职责 + 能力 + 示例指令）\n\n同事用一句「@${roleLabel} 帮我……」即可开工。`
-            toast(intro, 'success', { duration: 6000 })
-          } catch {
-            /* ignore */
-          }
-        }
+          : channel === 'weixin'
+            ? applyResult?.account_id?.slice?.(-4) || applyResult?.bot_id?.slice?.(-4) || ''
+            : applyResult?.bot_id?.slice?.(-4) || ''
+        const idText = idTail
+          ? channel === 'feishu'
+            ? `（App …${idTail}）`
+            : `（…${idTail}）`
+          : ''
+        toast(`「${roleLabel}」已绑定${CHANNEL_LABELS[channel] || channel}${idText}`, 'success')
         try {
           onBound?.(applyResult)
         } catch {
@@ -478,9 +514,8 @@ async function _pollIMChannelScan({ agentCode, channel, onBound, offerNext, role
 }
 
 /**
- * After a successful bind, offer to continue with the next unbound employee
- * (skipping the one just bound). Used by the panel to walk new admins through
- * the per-employee binding loop one channel at a time.
+ * After a successful bind in batch mode (``offerNext: true``), silently start
+ * the next unbound employee QR — no confirm / no长说明弹窗.
  */
 export async function offerBindNextUnboundIMChannel(channel, justBoundCode, opts = {}) {
   if (!_isKnownChannel(channel)) return
@@ -488,7 +523,7 @@ export async function offerBindNextUnboundIMChannel(channel, justBoundCode, opts
   let roles = []
   try {
     const data = await api.proactiveListRoles()
-    roles = Array.isArray(data?.roles) ? data.roles : []
+    roles = Array.isArray(data?.roles) ? data.roles : Array.isArray(data) ? data : []
   } catch {
     roles = []
   }
@@ -499,22 +534,14 @@ export async function offerBindNextUnboundIMChannel(channel, justBoundCode, opts
     if (code === String(justBoundCode || '').trim()) return false
     return !imBindingOf(r, ch).bound
   })
-  const pullHint = CHANNEL_BIND_NEXT_HINT[ch] || ''
   if (!unbound.length) {
-    await showConfirm(`该岗位专属机器人已绑定。\n\n${pullHint}\n\n点确定关闭。`)
     opts.onDone?.()
     return
   }
   const next = unbound[0]
   const nextName = String(next.role_name || next.agent_code || '').trim()
   const label = CHANNEL_LABELS[ch] || ch
-  const go = await showConfirm(
-    `已绑定专属机器人。\n\n${pullHint}\n\n还有 ${unbound.length} 个未绑岗位（下一位：「${nextName}」），是否继续扫码？`,
-  )
-  if (!go) {
-    opts.onDone?.()
-    return
-  }
+  toast(`下一位：扫码绑定「${nextName}」的${label}（还剩 ${unbound.length}）`, 'info')
   void startIMChannelScan({
     channel: ch,
     agentCode: String(next.agent_code || '').trim(),
@@ -554,9 +581,15 @@ export async function unbindIMChannel(channel, agentCode, opts = {}) {
 /**
  * Cross-channel apply helper for one employee. Wraps channel-specific
  * ``unbindIMChannel`` callers in a single API for the detail-pane "解绑" button.
+ * Forwards ``opts`` (e.g. ``onUnbound``) — dropping them left hire/list pages
+ * stuck on 「已绑」after legacy ``unbindFeishuEmployee`` succeeded.
+ *
+ * @param {string} channel
+ * @param {string} agentCode
+ * @param {{ onUnbound?: (result: any) => void }} [opts]
  */
-export async function unbindIMChannelForRole(channel, agentCode) {
-  return unbindIMChannel(channel, agentCode, {})
+export async function unbindIMChannelForRole(channel, agentCode, opts = {}) {
+  return unbindIMChannel(channel, agentCode, opts)
 }
 
 export const IM_CHANNELS = KNOWN_CHANNELS.slice()

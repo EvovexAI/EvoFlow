@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.81] - 2026-12-15
+
+相对 **1.3.80**：IM 回推路由；浏览器驾驭锁；清理/递归/V4 冷水合与协作完成提示。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.81.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **飞书回推 / 数据清理 / 递归上限 / Gateway 假运行中 / V4 冷水合**
+
+### Changed
+
+- **IM 推送路由 / 浏览器驾驭锁 / 会话侧栏与截图右栏 / WebUI 缺 dist 提示**
+
 ## [1.3.80] - 2026-12-13
 
 相对 **1.3.79**：Agent 应用 / Web 嵌入留在应用内打开，不再误跳系统浏览器。
@@ -14,6 +27,7 @@ GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-
 ### Fixed
 
 - **Agent 应用 / 扩展嵌入**：同域链接页内跳转，桌面拦截弹窗回到扩展 iframe
+- **对话开应用卡住**：大数据库热路径跳过 `VACUUM INTO`
 
 ## [1.3.79] - 2026-12-13
 

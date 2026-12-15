@@ -370,12 +370,11 @@ async def push_employee_self_intro(
     if not text:
         return False
 
-    from evoflow.runtime.ports import get_channel_service
+    from evoflow.proactive.feishu_notify import resolve_feishu_channel
 
     for attempt in range(max(1, int(attempts))):
         try:
-            service = get_channel_service()
-            channel = service._channels.get("feishu") if service is not None else None
+            channel = resolve_feishu_channel(code)
             if channel is not None and getattr(channel, "is_running", False):
                 send = getattr(channel, "send_proactive_markdown", None)
                 if callable(send):

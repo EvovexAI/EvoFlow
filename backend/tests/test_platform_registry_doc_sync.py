@@ -24,7 +24,11 @@ from evoflow.admin.platform_actions import PLATFORM_DOMAINS, get_registry
 # + employees.set_department_head（设部门负责人；此前工具层只有只读 employees.departments，
 #   改负责人得绕前端下拉框或裸 HTTP PUT）→ 187。
 # 【self-evolution-bot · 2026-11-27】+ create/rename/delete/set_department_members → 191。
-EXPECTED_PLATFORM_ACTION_COUNT = 191
+# 【2026-12-14】渠道主动推送从「只有飞书能冷推」扩到六渠道统一入口：
+#   + channels.my_routes（查本岗可用推送路由）→ 192；
+#   + channels.weixin_push（微信快捷入口，等价 channels.push + channel=weixin）→ 193；
+#   + channels.push（六渠道统一主动推送，按 chat_id 直发，无需进线会话）→ 194。
+EXPECTED_PLATFORM_ACTION_COUNT = 194
 
 
 def test_assets_in_platform_domains() -> None:

@@ -49,11 +49,15 @@ export function agentAvatarPresetUrl(baseUrl: string, presetId: string, version?
   return `${baseUrl.replace(/\/$/, '')}${path}`
 }
 
+/** Bump when replacing shipped ``assets/dept_avatars/*.png`` so browsers drop stale pink cutouts. */
+export const DEPT_AVATAR_PRESET_ASSET_REV = 'cool-slate-v1'
+
 /** Department cutout: ``GET /api/proactive/departments/avatar-presets/{id}``. */
 export function deptAvatarPresetUrl(baseUrl: string, presetId: string, version?: string | number): string {
   const id = String(presetId || '').trim().toLowerCase()
   if (!id) return ''
-  const v = version != null ? `?v=${encodeURIComponent(String(version))}` : ''
+  const rev = version != null ? version : DEPT_AVATAR_PRESET_ASSET_REV
+  const v = `?v=${encodeURIComponent(String(rev))}`
   const path = `/api/proactive/departments/avatar-presets/${encodeURIComponent(id)}${v}`
   if (!baseUrl) return path
   return `${baseUrl.replace(/\/$/, '')}${path}`

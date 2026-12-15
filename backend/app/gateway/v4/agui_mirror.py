@@ -3361,6 +3361,26 @@ class V4Mirror:
                 if self._turn_has_visible_user_input(tid, str(st.turn_id or ""))
                 else "goalContinuation"
             )
+            # 工具循环中间误发 RUN_FINISHED 后会续跑再 FINISHED。若某次把
+            # startedAt 写成 now（turn_started 已被 reset），「已工作」会塌成 0–1 秒，
+            # 即使后面又跑了几分钟并带上 fileChanges（2026-12-15 09:32 现场）。
+            # 取最早非零 startedAt；endedAt 取更晚的一次收尾。
+            started_candidates = [
+                int(st.turn_started_at_ms or 0),
+                int(existing_header.get("startedAt") or 0)
+                if isinstance(existing_header, dict)
+                else 0,
+                int(existing_header.get("createdAt") or 0)
+                if isinstance(existing_header, dict)
+                else 0,
+            ]
+            started_at = min((t for t in started_candidates if t > 0), default=now_ms)
+            prev_ended = (
+                int(existing_header.get("endedAt") or 0)
+                if isinstance(existing_header, dict)
+                else 0
+            )
+            turn_finished_at = max(turn_finished_at, prev_ended, started_at)
             if isinstance(existing_header, dict):
                 prev_origin = str(existing_header.get("origin") or "").strip()
                 # 仅允许从 userInput 降到 goalContinuation，不把 continuation 抬回 userInput。
@@ -3377,9 +3397,9 @@ class V4Mirror:
                     "kind": "turnHeader",
                     "origin": header_origin,
                     "state": v4_state,
-                    "startedAt": st.turn_started_at_ms or now_ms,
+                    "startedAt": started_at,
                     "endedAt": turn_finished_at,
-                    "createdAt": st.turn_started_at_ms or now_ms,
+                    "createdAt": started_at,
                     "createdAtSeq": self._seq_now(tid),
                     **({"fileChanges": file_changes} if file_changes else {}),
                 },
@@ -3661,6 +3681,30 @@ def mirror_note_user_input(
     except Exception as exc:
         logger.exception("[v4-mirror] note_user_input failed thread=%s", thread_id)
         _diag_log("note_error", tid=str(thread_id or "")[:24], error=f"{type(exc).__name__}: {exc}")
+
+
+async def mirror_cold_hydrate(thread_id: str) -> int:
+    """发消息写入投影前的冷会话水合；已有投影行时同步快速返回，返回水合行数。
+
+    Gateway 重启后内存投影为空。此时首条消息若直接写入，会在空会话上从 rowId=1
+    起写：新轮与持久历史 1…N 撞号（页面上新回复不显示），且重启前遗留的 running
+    轮次头等不到尾差重放封口（页面表现为「工作中」永久计时）。先走与 subscribe
+    冷开同一条水合路径即可同时解决两者。水合在 to_thread 里做，不阻塞事件循环。
+    """
+    tid = str(thread_id or "").strip()
+    if not tid or tid.startswith("v4-") or _MIRROR_DISABLED:
+        return 0
+    from app.gateway.v4.conversation import HUB
+
+    sess = HUB.get_session(tid)
+    if sess is not None and sess.rows:
+        return 0
+    try:
+        _elapsed_ms, rows = await HUB.cold_hydrate(tid)
+    except Exception:
+        logger.exception("[v4-mirror] cold hydrate before author failed thread=%s", tid)
+        return 0
+    return int(rows or 0)
 
 
 def mirror_ensure_transcript_user_input(
@@ -4456,6 +4500,7 @@ __all__ = [
     "mirror_feed_agui_events",
     "mirror_reset_thread",
     "mirror_thread_is_live",
+    "mirror_cold_hydrate",
     "mirror_heal_orphan_user_input_headers",
     "mirror_heal_stale_inflight_rows",
     "mirror_seal_user_stop",

@@ -204,6 +204,23 @@ def test_inject_does_not_write_visible_user_receipt(_schema_ready, monkeypatch):
     assert pending == []
 
 
+def test_user_facing_collab_body_strips_lifecycle_noise():
+    from evoflow.collab.chat_callback import _user_facing_collab_body
+
+    out = _user_facing_collab_body(
+        "session_run_ended:reconcile_clear",
+        role_name="发版工程师BOT",
+        ok=True,
+    )
+    assert "session_run_ended" not in out
+    assert "reconcile_clear" not in out
+    assert "发版工程师BOT" in out
+    assert (
+        _user_facing_collab_body("已推送到 main", role_name="发版工程师BOT", ok=True)
+        == "已推送到 main"
+    )
+
+
 def test_finish_matches_unbound_task_create_call(_schema_ready, monkeypatch):
     """task_create registers before duty_run_id/session exist — still deliver on finish."""
     from evoflow.collab import chat_callback as cb

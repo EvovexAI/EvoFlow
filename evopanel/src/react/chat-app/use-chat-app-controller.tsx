@@ -832,8 +832,10 @@ import {
   LS_LAST_SELECTED_SESSION,
   loadLastChatSurface,
   loadLastEmployeeSession,
+  logSessionRestore,
   saveLastChatSurface,
   saveLastEmployeeSession,
+  saveLastSelectedSession,
   THINKING_LEVEL_OPTIONS,
   type ThinkingLevel,
 } from './utils/storage.js'
@@ -961,6 +963,41 @@ export function useChatAppController() {
       const lastSelected = String(localStorage.getItem(LS_LAST_SELECTED_SESSION) || '').trim()
       const lastEmployee = loadLastEmployeeSession()
       const surface = loadLastChatSurface()
+      let focused = ''
+      try {
+        focused = String(localStorage.getItem('evopanel_shell_focused_employee') || '').trim()
+      } catch {
+        /* ignore */
+      }
+      const pick = (sk: string, reason: string) => {
+        logSessionRestore('boot_pick', {
+          reason,
+          sessionKey: sk.slice(0, 160),
+          surface,
+          lastSelected: lastSelected.slice(0, 120),
+          lastEmployee: lastEmployee.slice(0, 120),
+          focused,
+        })
+        return sk
+      }
+      // 员工面：优先 last_employee；若与侧栏「只看此人」岗位不一致，先空着交给
+      // refresh 按 focused 码重选（避免 first-selectable 污染后的负责人会话钉死）。
+      if (lastEmployee && surface === 'employee') {
+        if (focused) {
+          const empCode = String(lastEmployee).split(':')[1] || ''
+          if (empCode && focused.toLowerCase() !== empCode.toLowerCase()) {
+            logSessionRestore('boot_defer_focused_mismatch', {
+              lastEmployee: lastEmployee.slice(0, 120),
+              focused,
+            })
+            // leave empty → resolvePreferredSessionKeyFromStorage(focused)
+          } else {
+            return pick(lastEmployee, 'employee-surface-last-employee')
+          }
+        } else {
+          return pick(lastEmployee, 'employee-surface-last-employee')
+        }
+      }
       // 用户最近主动面是员工，或 last_selected 被部门群聊占住且并未显式进过群
       // （first-selectable 误选第一个群的常见残留）→ 优先恢复员工会话。
       if (
@@ -968,10 +1005,17 @@ export function useChatAppController() {
         (!lastSelected || isDeptChatSessionKey(lastSelected)) &&
         surface !== 'dept'
       ) {
-        return lastEmployee
+        return pick(lastEmployee, 'prefer-last-employee')
       }
-      if (lastSelected) return lastSelected
-      if (lastEmployee) return lastEmployee
+      if (lastSelected) return pick(lastSelected, 'last-selected')
+      if (lastEmployee) return pick(lastEmployee, 'fallback-last-employee')
+      logSessionRestore('boot_pick', {
+        reason: 'empty',
+        surface,
+        lastSelected: lastSelected.slice(0, 120),
+        lastEmployee: lastEmployee.slice(0, 120),
+        focused,
+      })
     } catch (e) {
       console.error('[ChatApp] 读取上次选中会话失败:', e)
     }
@@ -3925,19 +3969,23 @@ export function useChatAppController() {
     sessionRef.current = selectedSessionKey
     // Persist selected session to localStorage for cross-refresh restore
     if (sk) {
-      try {
-        localStorage.setItem(LS_LAST_SELECTED_SESSION, sk)
-        if (isDeptChatSessionKey(sk)) {
-          saveLastChatSurface('dept')
-        } else if (isProactiveSessionKey(sk)) {
-          saveLastEmployeeSession(sk)
-          saveLastChatSurface('employee')
-        } else {
-          saveLastChatSurface('task')
-        }
-      } catch {
-        /* ignore */
+      saveLastSelectedSession(sk)
+      if (isDeptChatSessionKey(sk)) {
+        saveLastChatSurface('dept')
+      } else if (isProactiveSessionKey(sk)) {
+        saveLastEmployeeSession(sk)
+        saveLastChatSurface('employee')
+      } else {
+        saveLastChatSurface('task')
       }
+      logSessionRestore('persist_selected', {
+        sessionKey: sk.slice(0, 160),
+        surface: isDeptChatSessionKey(sk)
+          ? 'dept'
+          : isProactiveSessionKey(sk)
+            ? 'employee'
+            : 'task',
+      })
     }
     sessionTasksFetchSeqRef.current += 1
   }, [selectedSessionKey, newChatButtonActive])

@@ -573,15 +573,16 @@ class DecisionGate:
     ) -> None:
         """Push a plain markdown notice that the handoff approval expired."""
         try:
-            from evoflow.proactive.feishu_notify import resolve_role_feishu_target
-            from evoflow.runtime.ports import get_channel_service
+            from evoflow.proactive.feishu_notify import (
+                resolve_feishu_channel,
+                resolve_role_feishu_target,
+            )
 
             target = resolve_role_feishu_target(role)
             if not target:
                 return
             target_id, receive_id_type = target
-            service = get_channel_service()
-            channel = service._channels.get("feishu") if service is not None else None
+            channel = resolve_feishu_channel(str(role.agent_code or "").strip())
             if channel is None or not getattr(channel, "is_running", False):
                 return
             tid = str(task.get("id") or task.get("task_id") or "").strip()
@@ -743,7 +744,10 @@ class DecisionGate:
         fallback — that path was notifying people the employee was never bound to.
         """
         from evoflow.persistence.channel_push_repositories import safe_record_push
-        from evoflow.proactive.feishu_notify import resolve_role_feishu_target
+        from evoflow.proactive.feishu_notify import (
+            resolve_feishu_channel,
+            resolve_role_feishu_target,
+        )
 
         target = resolve_role_feishu_target(role)
         if not target:
@@ -777,8 +781,15 @@ class DecisionGate:
                 )
                 return
 
-            channel = service._channels.get("feishu")
-            if channel is None or not channel.is_running:
+            # 1:1 — always send as the bound role's own bot. Do not borrow a
+            # learned automation account (another employee) for this card.
+            send_account = str(role.agent_code or "").strip()
+
+            # Resolve by account: multi-bot installs register only
+            # ``feishu:<agent_code>`` instances, so a bare ``feishu`` slot read
+            # made every approval card log ``feishu_not_running``.
+            channel = resolve_feishu_channel(send_account)
+            if channel is None or not getattr(channel, "is_running", False):
                 logger.warning("proactive.feishu.push: feishu channel not running")
                 safe_record_push(
                     direction="outbound",
@@ -843,10 +854,6 @@ class DecisionGate:
                 description = initiative.description
                 if summary and summary not in description:
                     description = f"{description}\n\n交付摘要：{summary}".strip() if description else summary
-
-            # 1:1 — always send as the bound role's own bot. Do not borrow a
-            # learned automation account (another employee) for this card.
-            send_account = str(role.agent_code or "").strip()
 
             # Normalize Feishu id type (ou_ = user open_id).
             tid_s = str(target_id or "").strip()

@@ -79,7 +79,7 @@ class SlackChannel(Channel):
 
     async def send(self, msg: OutboundMessage, *, _max_retries: int = 3) -> None:
         if not self._web_client:
-            return
+            raise RuntimeError("Slack channel is not running (no WebClient)")
 
         if not msg.is_final:
             return

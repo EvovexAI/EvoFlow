@@ -40,6 +40,10 @@ import {
   saveShellSidebarViewMode,
 } from '../lib/session-list/shell-sidebar-chrome-storage.js'
 import {
+  saveLastChatSurface,
+  saveLastEmployeeSession,
+} from '../chat-app/utils/storage.js'
+import {
   UNASSIGNED_BOT_DEPT_KEY,
   buildBotDeptSections,
   filterBotDeptSections,
@@ -1304,8 +1308,9 @@ export function ShellSessionList({
       try {
         sessionStorage.setItem(SS_PENDING_SHELL_SESSION, sk)
         // 提前写下员工面，避免进聊前 refresh 先把主区填成部门群聊
-        localStorage.setItem('evopanel_last_employee_session', sk)
-        localStorage.setItem('evopanel_last_chat_surface', 'employee')
+        // （配额满时 resilient 会清 V4 viewport tap 垃圾后再写）
+        saveLastEmployeeSession(sk)
+        saveLastChatSurface('employee')
       } catch {
         /* ignore */
       }
@@ -1516,16 +1521,79 @@ export function ShellSessionList({
     return key
   }, [focusedBotDeptKey, deptRows])
 
-  const botDeptMenuOptions = useMemo(() => {
+  type BotDeptMenuBot = { agentCode: string; label: string }
+  type BotDeptMenuEntry = {
+    id: string
+    name: string
+    avatar?: string
+    avatar_rev?: string
+    memberCount: number
+    /** 有搜索词时在部门下展开匹配 BOT；空搜不展开 */
+    bots: BotDeptMenuBot[]
+  }
+
+  const botDeptMenuEntries = useMemo((): BotDeptMenuEntry[] => {
     const q = String(botDeptMenuQuery || '').trim().toLowerCase()
-    const base = deptRows
-    if (!q) return base
-    return base.filter(
-      (d) =>
-        d.name.toLowerCase().includes(q) ||
-        d.members.some((m) => m.role_name.toLowerCase().includes(q)),
-    )
+    const memberHit = (m: { role_name?: string; agent_code?: string }) => {
+      const role = String(m.role_name || '').toLowerCase()
+      const code = String(m.agent_code || '').toLowerCase()
+      return role.includes(q) || code.includes(q)
+    }
+    const toBot = (m: { role_name?: string; agent_code?: string }): BotDeptMenuBot => ({
+      agentCode: String(m.agent_code || '').trim(),
+      label: String(m.role_name || m.agent_code || '').trim() || String(m.agent_code || ''),
+    })
+
+    if (!q) {
+      return deptRows.map((d) => ({
+        id: d.id,
+        name: d.name,
+        avatar: d.avatar,
+        avatar_rev: d.avatar_rev,
+        memberCount: d.members.length,
+        bots: [],
+      }))
+    }
+
+    const entries: BotDeptMenuEntry[] = []
+    for (const d of deptRows) {
+      const deptNameHit = d.name.toLowerCase().includes(q)
+      const matched = d.members.filter(memberHit)
+      // 部门名命中 → 展开全部成员；否则只展开命中的 BOT
+      const bots = (deptNameHit ? d.members : matched).map(toBot).filter((b) => b.agentCode)
+      if (!deptNameHit && matched.length === 0) continue
+      entries.push({
+        id: d.id,
+        name: d.name,
+        avatar: d.avatar,
+        avatar_rev: d.avatar_rev,
+        memberCount: d.members.length,
+        bots,
+      })
+    }
+    return entries
   }, [deptRows, botDeptMenuQuery])
+
+  const botDeptMenuUnassignedBots = useMemo((): BotDeptMenuBot[] => {
+    const q = String(botDeptMenuQuery || '').trim().toLowerCase()
+    if (!q) return []
+    const assigned = new Set(
+      deptRows.flatMap((d) =>
+        d.members.map((m) => String(m.agent_code || '').trim().toLowerCase()).filter(Boolean),
+      ),
+    )
+    return employeeGroups
+      .filter((g) => {
+        const code = String(g.agentCode || '').trim()
+        if (!code || assigned.has(code.toLowerCase())) return false
+        const label = String(g.label || code)
+        return label.toLowerCase().includes(q) || code.toLowerCase().includes(q)
+      })
+      .map((g) => ({
+        agentCode: g.agentCode,
+        label: g.label || g.agentCode,
+      }))
+  }, [botDeptMenuQuery, deptRows, employeeGroups])
 
   /** BOT「+」选人：按花名册（有会话与否都可开聊） */
   const botNewMenuOptions = useMemo(() => {
@@ -1631,6 +1699,15 @@ export function ShellSessionList({
     setDutyFoldOpen(false)
     setDutyFoldOpenKeys(new Set())
   }, [])
+
+  /** 部门下拉里点到具体 BOT：锁定该员工并关菜单 */
+  const pickBotFromDeptMenu = useCallback((agentCode: string) => {
+    const code = String(agentCode || '').trim()
+    if (!code) return
+    selectEmployeeFilter(code)
+    setBotDeptMenuQuery('')
+    setBotDeptMenuOpen(false)
+  }, [selectEmployeeFilter])
 
   const toggleBotDeptCollapsed = useCallback((deptKey: string) => {
     const key = String(deptKey || '').trim()
@@ -2762,8 +2839,8 @@ export function ShellSessionList({
                     ref={botDeptMenuSearchRef}
                     type="search"
                     className="react-chat-aside-ws-menu-search-input"
-                    placeholder="搜索部门…"
-                    aria-label="搜索部门"
+                    placeholder="搜索 BOT…"
+                    aria-label="搜索 BOT"
                     value={botDeptMenuQuery}
                     onChange={(e) => setBotDeptMenuQuery(e.target.value)}
                     onKeyDown={(e) => {
@@ -2774,53 +2851,136 @@ export function ShellSessionList({
                     }}
                   />
                 </div>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={!focusedBotDeptKey}
-                  className={`react-chat-aside-ws-menu-item${!focusedBotDeptKey ? ' is-active' : ''}`}
-                  onClick={() => selectBotDeptFilter(null)}
-                >
-                  <span className="react-chat-aside-ws-menu-item-label">全部部门</span>
-                </button>
-                {botDeptMenuOptions.map((d) => {
-                  const active = focusedBotDeptKey === d.id
+                {!String(botDeptMenuQuery || '').trim() ? (
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={!focusedBotDeptKey}
+                    className={`react-chat-aside-ws-menu-item${!focusedBotDeptKey ? ' is-active' : ''}`}
+                    onClick={() => selectBotDeptFilter(null)}
+                  >
+                    <span className="react-chat-aside-ws-menu-item-label">全部部门</span>
+                  </button>
+                ) : null}
+                {botDeptMenuEntries.map((d) => {
+                  const active = focusedBotDeptKey === d.id && !focusedEmployeeCode
+                  const searching = d.bots.length > 0
                   return (
-                    <button
-                      key={d.id}
-                      type="button"
-                      role="option"
-                      aria-selected={active}
-                      className={`react-chat-aside-ws-menu-item${active ? ' is-active' : ''}`}
-                      title={`${d.members.length} 人`}
-                      onClick={() => selectBotDeptFilter(d.id)}
-                    >
-                      <DeptAvatar
-                        avatar={d.avatar}
-                        deptId={d.id}
-                        avatarRev={d.avatar_rev}
-                        name={d.name}
-                        size={16}
-                        className="react-chat-aside-ws-menu-item-avatar"
-                      />
-                      <span className="react-chat-aside-ws-menu-item-label">{d.name}</span>
-                      <span className="react-chat-aside-ws-menu-item-count">{d.members.length}</span>
-                    </button>
+                    <Fragment key={d.id}>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        className={`react-chat-aside-ws-menu-item${active ? ' is-active' : ''}${
+                          searching ? ' is-group' : ''
+                        }`}
+                        title={`${d.memberCount} 人`}
+                        onClick={() => selectBotDeptFilter(d.id)}
+                      >
+                        <DeptAvatar
+                          avatar={d.avatar}
+                          deptId={d.id}
+                          avatarRev={d.avatar_rev}
+                          name={d.name}
+                          size={16}
+                          className="react-chat-aside-ws-menu-item-avatar"
+                        />
+                        <span className="react-chat-aside-ws-menu-item-label">{d.name}</span>
+                        <span className="react-chat-aside-ws-menu-item-count">
+                          {searching ? d.bots.length : d.memberCount}
+                        </span>
+                      </button>
+                      {d.bots.map((bot) => {
+                        const botActive =
+                          !!focusedEmployeeCode &&
+                          focusedEmployeeCode.toLowerCase() === bot.agentCode.toLowerCase()
+                        return (
+                          <button
+                            key={`${d.id}:${bot.agentCode}`}
+                            type="button"
+                            role="option"
+                            aria-selected={botActive}
+                            className={`react-chat-aside-ws-menu-item is-nested${
+                              botActive ? ' is-active' : ''
+                            }`}
+                            title={bot.agentCode}
+                            onClick={() => pickBotFromDeptMenu(bot.agentCode)}
+                          >
+                            <AssignedAgentAvatar
+                              agentCode={bot.agentCode}
+                              agents={agents}
+                              size={16}
+                            />
+                            <span className="react-chat-aside-ws-menu-item-label">{bot.label}</span>
+                          </button>
+                        )
+                      })}
+                    </Fragment>
                   )
                 })}
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={focusedBotDeptKey === UNASSIGNED_BOT_DEPT_KEY}
-                  className={`react-chat-aside-ws-menu-item${
-                    focusedBotDeptKey === UNASSIGNED_BOT_DEPT_KEY ? ' is-active' : ''
-                  }`}
-                  onClick={() => selectBotDeptFilter(UNASSIGNED_BOT_DEPT_KEY)}
-                >
-                  <span className="react-chat-aside-ws-menu-item-label">未分部门</span>
-                </button>
-                {String(botDeptMenuQuery || '').trim() && botDeptMenuOptions.length === 0 ? (
-                  <div className="react-chat-aside-ws-menu-empty">无匹配部门</div>
+                {!String(botDeptMenuQuery || '').trim() ? (
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={focusedBotDeptKey === UNASSIGNED_BOT_DEPT_KEY}
+                    className={`react-chat-aside-ws-menu-item${
+                      focusedBotDeptKey === UNASSIGNED_BOT_DEPT_KEY ? ' is-active' : ''
+                    }`}
+                    onClick={() => selectBotDeptFilter(UNASSIGNED_BOT_DEPT_KEY)}
+                  >
+                    <span className="react-chat-aside-ws-menu-item-label">未分部门</span>
+                  </button>
+                ) : botDeptMenuUnassignedBots.length > 0 ? (
+                  <Fragment>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={
+                        focusedBotDeptKey === UNASSIGNED_BOT_DEPT_KEY && !focusedEmployeeCode
+                      }
+                      className={`react-chat-aside-ws-menu-item is-group${
+                        focusedBotDeptKey === UNASSIGNED_BOT_DEPT_KEY && !focusedEmployeeCode
+                          ? ' is-active'
+                          : ''
+                      }`}
+                      onClick={() => selectBotDeptFilter(UNASSIGNED_BOT_DEPT_KEY)}
+                    >
+                      <span className="react-chat-aside-ws-menu-item-label">未分部门</span>
+                      <span className="react-chat-aside-ws-menu-item-count">
+                        {botDeptMenuUnassignedBots.length}
+                      </span>
+                    </button>
+                    {botDeptMenuUnassignedBots.map((bot) => {
+                      const botActive =
+                        !!focusedEmployeeCode &&
+                        focusedEmployeeCode.toLowerCase() === bot.agentCode.toLowerCase()
+                      return (
+                        <button
+                          key={`unassigned:${bot.agentCode}`}
+                          type="button"
+                          role="option"
+                          aria-selected={botActive}
+                          className={`react-chat-aside-ws-menu-item is-nested${
+                            botActive ? ' is-active' : ''
+                          }`}
+                          title={bot.agentCode}
+                          onClick={() => pickBotFromDeptMenu(bot.agentCode)}
+                        >
+                          <AssignedAgentAvatar
+                            agentCode={bot.agentCode}
+                            agents={agents}
+                            size={16}
+                          />
+                          <span className="react-chat-aside-ws-menu-item-label">{bot.label}</span>
+                        </button>
+                      )
+                    })}
+                  </Fragment>
+                ) : null}
+                {String(botDeptMenuQuery || '').trim() &&
+                botDeptMenuEntries.length === 0 &&
+                botDeptMenuUnassignedBots.length === 0 ? (
+                  <div className="react-chat-aside-ws-menu-empty">无匹配 BOT</div>
                 ) : null}
               </div>
             ) : null}

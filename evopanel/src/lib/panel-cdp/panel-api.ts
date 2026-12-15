@@ -531,6 +531,61 @@ export async function dispatch(
         if (!dump.ok) return dump
         return ok({ action: act, detail: dump.result })
       }
+      case 'browserPaneVisibility': {
+        // Agent capabilities.visibility.set(true) → gateway → panel CDP.
+        // Show/hide the right-stage browser tab (HWND present gate follows activeKey).
+        const raw =
+          params.visible ?? params.value ?? params.show ?? params.open
+        const hide =
+          raw === false ||
+          raw === 0 ||
+          raw === '0' ||
+          String(raw || '').trim().toLowerCase() === 'false' ||
+          String(raw || '').trim().toLowerCase() === 'hide'
+        const visible = !hide
+        try {
+          if (visible) {
+            const { ensureBrowserStage } = await import('../browser-panel-store.js')
+            const { markBrowserDriveActive } = await import(
+              '../right-stage/browser-drive-lock.js'
+            )
+            const { logRightStage } = await import('../right-stage/panel-set-debug-log.js')
+            markBrowserDriveActive('panel-cdp:visibility')
+            logRightStage(
+              'browserPaneVisibility show',
+              { visible: true, via: 'panel-cdp' },
+              { cat: 'panel' },
+            )
+            ensureBrowserStage({ id: 'primary', skipHwndNav: true })
+          } else {
+            const { rightStageStore } = await import('../right-stage/right-stage-store.js')
+            const { clearBrowserDriveLock } = await import(
+              '../right-stage/browser-drive-lock.js'
+            )
+            const { logRightStage } = await import('../right-stage/panel-set-debug-log.js')
+            clearBrowserDriveLock('panel-cdp:visibility-hide')
+            const snap = rightStageStore.getSnapshot()
+            logRightStage(
+              'browserPaneVisibility hide',
+              {
+                visible: false,
+                activeKey: snap.activeKey,
+                willCollapse: String(snap.activeKey || '').startsWith('browser:'),
+              },
+              { cat: 'panel', store: rightStageStore },
+            )
+            if (String(snap.activeKey || '').startsWith('browser:')) {
+              rightStageStore.collapse()
+            }
+          }
+          return ok({ action: act, detail: { visible } })
+        } catch (e: unknown) {
+          return err(
+            'execution_error',
+            String((e as Error)?.message || e || 'browserPaneVisibility failed'),
+          )
+        }
+      }
       default:
         return err('capability_unsupported', `unknown action '${act}'`)
     }

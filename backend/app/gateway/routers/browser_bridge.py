@@ -143,3 +143,39 @@ async def list_tabs() -> dict[str, Any]:
         "active": True,
     }
     return {"tabs": [tab], "activeTabId": "primary"}
+
+
+class BrowserUiVisibilityRequest(BaseModel):
+    visible: bool = Field(default=True, description="Show (true) or hide (false) the browser pane")
+
+
+@router.post(
+    "/ui-visibility",
+    dependencies=[Depends(_bridge_token_guard)],
+)
+async def set_ui_visibility(payload: BrowserUiVisibilityRequest) -> dict[str, Any]:
+    """Show/hide the desktop right-stage browser tab via main-panel CDP.
+
+    Implements the advertised ``visibility`` browser capability for node_repl
+    (``capabilities.get('visibility').set(true)``). Without this, agents hit
+    "Browser capability 'visibility' is unavailable" while the page still runs
+    parked behind employeeProcess.
+    """
+    from evoflow.tools.builtins.panel_engine import panel_request
+
+    visible = bool(payload.visible)
+    result = await asyncio.to_thread(
+        panel_request,
+        "POST",
+        "action",
+        body={
+            "action": "browserPaneVisibility",
+            "params": {"visible": visible},
+        },
+        timeout=15.0,
+    )
+    if not isinstance(result, dict):
+        return {"ok": False, "error": "panel_request returned non-dict", "visible": visible}
+    out = dict(result)
+    out.setdefault("visible", visible)
+    return out

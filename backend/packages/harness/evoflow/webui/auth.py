@@ -688,6 +688,14 @@ def get_webui_status(gateway_port: int = 8001) -> dict[str, Any]:
     access_urls = get_lan_access_urls(webui_port)
     lan_ip = access_urls[1] if len(access_urls) > 1 else None
 
+    static_ready = False
+    try:
+        from evoflow.webui.static import evopanel_static_ready
+
+        static_ready = bool(evopanel_static_ready())
+    except Exception:
+        static_ready = False
+
     return {
         "enabled": is_webui_enabled(),
         "running": is_webui_enabled(),
@@ -697,6 +705,7 @@ def get_webui_status(gateway_port: int = 8001) -> dict[str, Any]:
         "webui_http_port": webui_port,
         "gateway_port": gateway_port,
         "lan_ip": lan_ip,
+        "static_ready": static_ready,
         **_oidc_status_fields(),
     }
 

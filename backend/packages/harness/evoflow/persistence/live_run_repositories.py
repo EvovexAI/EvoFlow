@@ -448,6 +448,39 @@ def check_run_completed(thread_id: str, *, conn: Any | None = None) -> dict[str,
 # 只是没在流」，于是一直等着接续一条早已死掉的 run，表现就是重启后卡住、叫不醒。
 # 为什么不直接 DELETE：标 `completed_error` 才能让 `/live-run/check` 返回 completed=True，
 # 前端据此刷新消息并自行清快照；直接删会让它退化成「没有快照」的旧分支，仍要等超时。
+def count_recent_live_runs(*, within_seconds: float = 30.0, conn: Any | None = None) -> int:
+    """How many ``running`` live-run rows have a heartbeat within *within_seconds*.
+
+    Used by Gateway data-retention VACUUM guard: V4 chat may have no langgraph
+    stream proxy registered, but live-run heartbeats still mean the user is mid-chat
+    (2026-12-14: VACUUM INTO during open apps/assets + live conversation).
+    """
+    import time as _time
+
+    window = max(1.0, float(within_seconds or 30.0))
+    cutoff_ms = (_time.time() - window) * 1000.0
+    db = conn or get_db()
+    try:
+        rows = db.execute(
+            """
+            SELECT last_event_at, updated_at
+            FROM evoflow_chat_live_runs
+            WHERE lower(status) = 'running'
+            """
+        ).fetchall()
+    except Exception:
+        return 0
+    n = 0
+    for row in rows or []:
+        d = dict(row)
+        for key in ("last_event_at", "updated_at"):
+            ms = iso_z_to_ms(str(d.get(key) or ""))
+            if ms and ms >= cutoff_ms:
+                n += 1
+                break
+    return n
+
+
 def sweep_stale_running_snapshots(*, max_age_s: float, conn: Any | None = None) -> dict[str, int]:
     """Mark ``running`` snapshots whose heartbeat is older than ``max_age_s`` as terminal.
 

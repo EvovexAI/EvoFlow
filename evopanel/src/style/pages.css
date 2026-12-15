@@ -11610,12 +11610,19 @@ html.dark .settings-modal-root .settings-layout--hub .settings-hub-main {
 .im-scan-modal {
   position: fixed;
   inset: 0;
-  z-index: 9999;
+  /* Above .modal-overlay / .hire-overlay (1000020)：编辑员工里点「扫码绑定」时
+     渠道选择 + QR 必须盖在编辑 sheet 之上，否则要先关掉编辑才能看见扫码。 */
+  z-index: 1000032;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.im-scan-modal[hidden] { display: none; }
+/* !important：压过 .im-scan-modal { display:flex }，避免 hidden 失效后整屏挡点击、
+   编辑岗位看起来「点了没弹」（扫码层仍盖在 hire-overlay 上）。 */
+.im-scan-modal[hidden] {
+  display: none !important;
+  pointer-events: none !important;
+}
 
 .im-scan-overlay {
   position: absolute;

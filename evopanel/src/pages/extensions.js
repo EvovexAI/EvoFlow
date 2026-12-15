@@ -737,27 +737,27 @@ function paint(statusMap) {
       data-openable="${openable ? '1' : '0'}"
       tabindex="${openable ? '0' : '-1'}"
     >
+      <span
+        class="uiext-status-lamp"
+        data-bucket="${esc(bucket)}"
+        data-state="${esc(statusState)}"
+        title="${esc(statusTitle)}"
+        aria-label="${esc(statusTitle)}"
+      ></span>
       <div class="uiext-app-top">
         <div class="uiext-app-icon ${icon.isImg ? '' : iconToneClass(row.id)}" aria-hidden="true">${icon.html}</div>
         <div class="uiext-app-idblock">
-          <h3 class="uiext-app-name" title="${esc(title)}">${esc(title)}</h3>
-          <div class="uiext-app-sub">
+          <div class="uiext-app-name-row">
+            <h3 class="uiext-app-name" title="${esc(title)}">${esc(title)}</h3>
             ${version ? `<span class="uiext-app-version">v${esc(version)}</span>` : ''}
-            ${enabled ? '' : '<span class="uiext-app-off-tag">已禁用</span>'}
           </div>
+          <p class="uiext-app-desc" title="${esc(desc || '点击打开应用')}">${esc(desc || '点击打开应用')}</p>
         </div>
         <button type="button" class="uiext-app-more" data-id="${esc(row.id)}" aria-label="管理 ${esc(title)}" title="管理">
           <span aria-hidden="true">···</span>
         </button>
       </div>
-      <p class="uiext-app-desc">${esc(desc || '点击打开应用')}</p>
-      <div class="uiext-app-foot">
-        <span class="uiext-status-pill" data-bucket="${esc(bucket)}" data-state="${esc(statusState)}" title="${esc(statusTitle)}">
-          <span class="uiext-status-dot" aria-hidden="true"></span>
-          ${esc(statusTitle)}
-        </span>
-        ${openable ? `<span class="uiext-app-open" aria-hidden="true">${ICONS.arrow}</span>` : ''}
-      </div>
+      ${openable ? `<span class="uiext-app-open" aria-hidden="true">${ICONS.arrow}</span>` : ''}
       <div class="uiext-app-menu" hidden data-menu-for="${esc(row.id)}" role="menu">
         <button type="button" class="uiext-app-menu-item" data-act="rename" data-id="${esc(row.id)}" data-title="${esc(title)}">重命名</button>
         <button type="button" class="uiext-app-menu-item" data-act="toggle" data-id="${esc(row.id)}" data-enabled="${enabled ? '1' : '0'}">${enabled ? '禁用应用' : '启用应用'}</button>

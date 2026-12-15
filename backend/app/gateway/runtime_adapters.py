@@ -186,13 +186,19 @@ def register_runtime_adapters() -> None:
 
     try:
         from app.gateway.channel_result_push import (
+            list_my_push_routes,
             list_push_targets,
             push_automation_run_terminal,
+            push_to_chosen_target,
             push_to_inbound_origin,
+            route_allowed_for_agent,
         )
 
         ports.register("channels.list_push_targets", list_push_targets)
+        ports.register("channels.list_my_push_routes", list_my_push_routes)
         ports.register("channels.push_to_inbound_origin", push_to_inbound_origin)
+        ports.register("channels.push_to_chosen_target", push_to_chosen_target)
+        ports.register("channels.route_allowed_for_agent", route_allowed_for_agent)
         ports.register("channels.push_automation_run_terminal", push_automation_run_terminal)
     except Exception:
         logger.debug("register channels.list_push_targets failed", exc_info=True)

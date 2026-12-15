@@ -9,13 +9,46 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from starlette.responses import FileResponse
+from starlette.responses import FileResponse, HTMLResponse, Response
 
 from evoflow.webui.auth import is_webui_enabled
 
 logger = logging.getLogger(__name__)
 
 _STATIC_MOUNTED = False
+
+_MISSING_DIST_HTML = """\
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>EvoPanel — WebUI 静态资源缺失</title>
+  <style>
+    body{font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1.25rem;
+      line-height:1.5;color:#1a1a1a;background:#f6f6f7}
+    code{background:#eee;padding:0.1em 0.35em;border-radius:4px;font-size:0.92em}
+    .box{background:#fff;border:1px solid #ddd;border-radius:10px;padding:1.25rem 1.4rem}
+    h1{font-size:1.2rem;margin:0 0 0.75rem}
+    ol{margin:0.5rem 0 0;padding-left:1.25rem}
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>远程访问端口正常，但前端产物未找到</h1>
+    <p>Gateway 已在监听（桌面版访问地址里的端口就是 Gateway 端口，例如
+      <code>:8382</code>），但本机没有可用的 EvoPanel <code>dist</code>，因此无法渲染页面。</p>
+    <p>开发环境请在仓库根执行：</p>
+    <ol>
+      <li><code>cd evopanel &amp;&amp; npm run build</code></li>
+      <li>重启 Gateway（设置里关掉再开「WebUI 远程访问」，或重启桌面端）</li>
+    </ol>
+    <p>也可设置环境变量 <code>EVOFLOW_EVOPANEL_DIST</code> 指向含
+      <code>index.html</code> 的目录。安装包内置 <code>evopanel-dist</code>，一般无需手动构建。</p>
+  </div>
+</body>
+</html>
+"""
 
 
 def _frozen_base_dir() -> Path | None:
@@ -74,14 +107,44 @@ def resolve_evopanel_dist_dir() -> Path | None:
     return None
 
 
+def evopanel_static_ready() -> bool:
+    """True when a usable EvoPanel ``index.html`` is on disk for remote WebUI."""
+    return resolve_evopanel_dist_dir() is not None
+
+
+def _spa_missing_response() -> HTMLResponse:
+    return HTMLResponse(_MISSING_DIST_HTML, status_code=503)
+
+
+async def _spa_index() -> Response:
+    """Serve SPA entry; re-resolve dist each request so a late build is picked up."""
+    dist = resolve_evopanel_dist_dir()
+    if dist is None:
+        return _spa_missing_response()
+    index = dist / "index.html"
+    if not index.is_file():
+        return _spa_missing_response()
+    return FileResponse(str(index))
+
+
+def reset_evopanel_static_mount_state() -> None:
+    """Test helper: allow ``mount_evopanel_static`` to run again."""
+    global _STATIC_MOUNTED
+    _STATIC_MOUNTED = False
+
+
 def mount_evopanel_static(app: FastAPI) -> bool:
     """Mount EvoPanel SPA static files at ``/`` when WebUI is enabled.
 
     API routes registered earlier take precedence. Unmatched GET requests fall
     back to ``index.html`` for hash-router SPA navigation.
 
+    When WebUI is enabled but ``dist`` is missing, still registers SPA entry
+    routes that return a clear 503 HTML page (instead of FastAPI 500 from a
+    stale FileResponse path).
+
     Returns:
-        ``True`` if static files were mounted.
+        ``True`` if SPA entry routes were registered (``dist`` may still be absent).
     """
     global _STATIC_MOUNTED
     if _STATIC_MOUNTED:
@@ -94,41 +157,39 @@ def mount_evopanel_static(app: FastAPI) -> bool:
     if dist is None:
         logger.warning(
             "WebUI is enabled but EvoPanel dist was not found — build evopanel "
-            "(npm run build) or set EVOFLOW_EVOPANEL_DIST"
+            "(npm run build) or set EVOFLOW_EVOPANEL_DIST; SPA routes will return 503 until then"
         )
-        return False
-
-    dist_str = str(dist)
-    logger.info("Mounting EvoPanel static files from %s", dist_str)
-
-    # Assets with real files on disk (js/css/images).
-    # Vite emits hashed bundles under dist/assets/, so the StaticFiles mount
-    # root must be the "assets" subdirectory. Mounting dist/ itself would make
-    # /assets/main-xxx.js resolve to <dist>/main-xxx.js (which doesn't exist),
-    # causing every hashed chunk to 404 on remote WebUI access.
-    assets_dir = dist / "assets"
-    if assets_dir.is_dir():
-        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="evopanel-assets")
     else:
-        logger.warning("EvoPanel dist/assets not found under %s — hashed JS/CSS will 404", dist_str)
+        dist_str = str(dist)
+        logger.info("Mounting EvoPanel static files from %s", dist_str)
 
-    icons_dir = dist / "icons"
-    if icons_dir.is_dir():
-        app.mount("/icons", StaticFiles(directory=str(icons_dir)), name="evopanel-icons")
+        # Assets with real files on disk (js/css/images).
+        # Vite emits hashed bundles under dist/assets/, so the StaticFiles mount
+        # root must be the "assets" subdirectory. Mounting dist/ itself would make
+        # /assets/main-xxx.js resolve to <dist>/main-xxx.js (which doesn't exist),
+        # causing every hashed chunk to 404 on remote WebUI access.
+        assets_dir = dist / "assets"
+        if assets_dir.is_dir():
+            app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="evopanel-assets")
+        else:
+            logger.warning(
+                "EvoPanel dist/assets not found under %s — hashed JS/CSS will 404",
+                dist_str,
+            )
 
-    images_dir = dist / "images"
-    if images_dir.is_dir():
-        app.mount("/images", StaticFiles(directory=str(images_dir)), name="evopanel-images")
+        icons_dir = dist / "icons"
+        if icons_dir.is_dir():
+            app.mount("/icons", StaticFiles(directory=str(icons_dir)), name="evopanel-icons")
 
-    index_html = str(dist / "index.html")
+        images_dir = dist / "images"
+        if images_dir.is_dir():
+            app.mount("/images", StaticFiles(directory=str(images_dir)), name="evopanel-images")
 
     # Explicit SPA entry routes only — never ``/{full_path:path}``.
     # A catch-all registered during deferred WebUI load was matching
     # ``/api/webui/*`` first and breaking remote login/status.
     # Hash-router navigation stays on ``/`` / ``/login`` after first paint.
-    async def _spa_index() -> FileResponse:
-        return FileResponse(index_html)
-
+    # Resolve dist on each request so deleting/rebuilding dist cannot 500.
     for spa_path in ("/", "/login", "/qr-login", "/index.html"):
         app.add_api_route(
             spa_path,

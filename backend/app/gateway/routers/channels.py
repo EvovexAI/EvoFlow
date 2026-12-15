@@ -365,6 +365,23 @@ async def list_channel_push_targets(request: Request, limit: int = 200) -> dict[
     return {"targets": list_push_targets(limit=limit)}
 
 
+@router.get("/my-routes")
+async def list_my_channel_push_routes(
+    request: Request,
+    agent_code: str = "",
+    session_key: str = "",
+    limit: int = 100,
+) -> dict[str, Any]:
+    """Usable IM routes for one employee (bindings + targets + channel health)."""
+    from app.gateway.channel_result_push import list_my_push_routes
+
+    return list_my_push_routes(
+        str(agent_code or "").strip(),
+        limit=limit,
+        session_key=str(session_key or "").strip(),
+    )
+
+
 class _PushToOriginRequest(BaseModel):
     """Body for ``POST /api/channels/push-to-origin``."""
 
@@ -372,6 +389,19 @@ class _PushToOriginRequest(BaseModel):
     text: str = Field(default="", description="Markdown body")
     paths: list[str] = Field(default_factory=list, description="Local files/images to attach")
     title: str = Field(default="", description="Optional bold title prepended to the body")
+
+
+class _PushToTargetRequest(BaseModel):
+    """Body for ``POST /api/channels/push-to-target`` (explicit route)."""
+
+    channel: str = Field(..., min_length=1)
+    target_id: str = Field(..., min_length=1)
+    text: str = Field(default="")
+    paths: list[str] = Field(default_factory=list)
+    title: str = Field(default="")
+    account_id: str = Field(default="")
+    agent_code: str = Field(default="")
+    thread_id: str = Field(default="")
 
 
 @router.post("/push-to-origin")
@@ -384,8 +414,7 @@ async def push_to_origin(body: _PushToOriginRequest) -> dict[str, Any]:
     the tool answered "channel push adapter not registered" and nothing was sent,
     even with Feishu healthy.
 
-    Routing stays authoritative on the Gateway: the session index written on
-    inbound decides chat + bot, so callers still cannot pick a bot.
+    Default routing stays origin-based; explicit targets use ``/push-to-target``.
     """
     from app.gateway.channel_result_push import push_to_inbound_origin
 
@@ -394,6 +423,35 @@ async def push_to_origin(body: _PushToOriginRequest) -> dict[str, Any]:
         text=body.text,
         paths=list(body.paths or []),
         title=body.title,
+    )
+    return result if isinstance(result, dict) else {"ok": False, "error": "push_failed"}
+
+
+@router.post("/push-to-target")
+async def push_to_target(body: _PushToTargetRequest) -> dict[str, Any]:
+    """Bridge: push to an allowlisted channel+target for an employee bot."""
+    from app.gateway.channel_result_push import push_to_chosen_target, route_allowed_for_agent
+
+    allowed = route_allowed_for_agent(
+        agent_code=str(body.agent_code or "").strip(),
+        channel=str(body.channel or "").strip(),
+        target_id=str(body.target_id or "").strip(),
+    )
+    if not allowed.get("ok"):
+        return {
+            "ok": False,
+            "error": str(allowed.get("error") or "route_not_allowed"),
+            "hint": str(allowed.get("hint") or ""),
+        }
+    result = await push_to_chosen_target(
+        channel=str(body.channel or "").strip(),
+        target_id=str(body.target_id or "").strip(),
+        text=body.text,
+        paths=list(body.paths or []),
+        title=body.title,
+        account_id=str(allowed.get("account_id") or body.account_id or "").strip(),
+        agent_code=str(body.agent_code or "").strip(),
+        thread_id=str(body.thread_id or "").strip(),
     )
     return result if isinstance(result, dict) else {"ok": False, "error": "push_failed"}
 
@@ -551,6 +609,162 @@ async def feishu_push(request: Request, body: FeishuPushRequest) -> FeishuPushRe
         raise HTTPException(status_code=500, detail=str(e) or type(e).__name__) from e
 
     return FeishuPushResponse(success=True, message="Message sent.")
+
+
+class WeixinPushRequest(BaseModel):
+    """Body for proactive WeChat (iLink) DM push."""
+
+    chat_id: str = Field(..., min_length=1, max_length=256, description="iLink 好友 id（to_user_id）")
+    text: str = Field(..., min_length=1, max_length=49_000, description="纯文本（iLink 无卡片/富文本）")
+    account_id: str = Field(
+        default="",
+        max_length=128,
+        description="发信号（iLink account_id）。多号必填，单号留空走主实例。",
+    )
+
+
+class WeixinPushResponse(BaseModel):
+    success: bool
+    message: str
+    chat_id: str = ""
+    account_id: str = ""
+    had_context_token: bool = False
+    sent_chunks: int = 0
+    total_chunks: int = 0
+    hint: str = ""
+
+
+@router.post("/weixin/push", response_model=WeixinPushResponse)
+async def weixin_push(request: Request, body: WeixinPushRequest) -> WeixinPushResponse:
+    """主动给微信好友发一条消息（iLink 个人号 bot）。
+
+    与飞书 push 不同，iLink 主动下发**依赖对方最近一次给这个 bot 发消息**留下的
+    ``context_token``（按账号落盘缓存）。从未互动的陌生好友、或凭证已过期的会话
+    发不出去 —— 这不是鉴权问题，是 iLink 协议本身没有"随时群发"能力。
+    失败时回 ``success=false`` 并带 ``hint`` 说明原因，调用方不要当成功处理。
+    """
+    require_org_admin(request)
+
+    from app.channels.service import get_channel_service
+
+    service = get_channel_service()
+    if service is None or not service.get_status().get("service_running"):
+        raise HTTPException(status_code=503, detail="Channel service is not running.")
+
+    try:
+        result = await service.weixin_push_text(
+            body.chat_id,
+            body.text,
+            account_id=body.account_id,
+        )
+    except RuntimeError as e:
+        msg = str(e)
+        status = 503 if "not running" in msg or "not support" in msg else 400
+        raise HTTPException(status_code=status, detail=msg) from e
+    except Exception as e:
+        logger.exception("Weixin proactive push failed")
+        raise HTTPException(status_code=500, detail=str(e) or type(e).__name__) from e
+
+    ok = bool(result.get("ok"))
+    return WeixinPushResponse(
+        success=ok,
+        message="Message sent." if ok else str(result.get("error") or "send failed"),
+        chat_id=str(result.get("chat_id") or body.chat_id),
+        account_id=str(result.get("account_id") or body.account_id),
+        had_context_token=bool(result.get("had_context_token")),
+        sent_chunks=int(result.get("sent_chunks") or 0),
+        total_chunks=int(result.get("total_chunks") or 0),
+        hint=str(result.get("hint") or ""),
+    )
+
+
+class ChannelPushRequest(BaseModel):
+    """Body for the channel-agnostic proactive push.
+
+    一条路由覆盖六个渠道：调用方只给 ``channel`` + ``chat_id``，各渠道
+    协议差异由服务层负责，并把失败原因如实回传（``success=false`` + ``hint``）。
+    """
+
+    channel: str = Field(..., min_length=1, max_length=32, description="feishu / weixin / wecom / dingtalk / slack / telegram")
+    chat_id: str = Field(..., min_length=1, max_length=256, description="目标会话 id（群 chat_id 或用户 open_id / iLink user_id）")
+    text: str = Field(..., min_length=1, max_length=49_000, description="正文（飞书/企微/钉钉按 markdown 卡片下发）")
+    title: str = Field(default="", max_length=256, description="可选加粗标题")
+    account_id: str = Field(
+        default="",
+        max_length=128,
+        description="多账号渠道必填（员工 bot / 第二个机器人），单实例留空走主实例。",
+    )
+
+
+class ChannelPushResponse(BaseModel):
+    success: bool
+    message: str
+    channel: str = ""
+    chat_id: str = ""
+    account_id: str = ""
+    hint: str = ""
+    delivery: str = ""
+
+
+@router.post("/push", response_model=ChannelPushResponse)
+async def push_to_explicit_chat(request: Request, body: ChannelPushRequest) -> ChannelPushResponse:
+    """主动向指定渠道的指定会话发一条消息（无需有进线会话）。
+
+    平台此前只有微信一条渠道能"冷启动"推送，其余渠道只能回推进线会话；
+    这条路由把所有渠道统一到同一个出口，并明确各渠道的协议边界：
+
+    - ``feishu``：App 凭证直发，无需进线 —— 真正可随时推送。
+    - ``slack`` / ``telegram``：bot token 直发，无需进线。
+    - ``wecom``：单聊可冷推；群聊需近期进线的 req_id。
+    - ``weixin``：依赖对方最近一次进线留下的 ``context_token``，陌生人发不到。
+    - ``dingtalk``：Stream ``session_webhook`` 仅在进线时下发且约 2 小时过期。
+
+    失败一律回 ``success=false`` + ``hint``；网关不再把"没发出去"当成功。
+    """
+    require_org_admin(request)
+
+    from app.channels.service import (
+        ChannelAccountAmbiguous,
+        ChannelAccountNotRunning,
+        get_channel_service,
+    )
+
+    service = get_channel_service()
+    if service is None or not service.get_status().get("service_running"):
+        raise HTTPException(status_code=503, detail="Channel service is not running.")
+
+    try:
+        result = await service.push_text(
+            body.channel,
+            body.chat_id,
+            body.text,
+            account_id=body.account_id,
+            title=body.title,
+        )
+    except ChannelAccountAmbiguous as e:
+        # Channel healthy, several bots online, none named: 409 (caller must pick).
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except ChannelAccountNotRunning as e:
+        # Caller named a bot that is not online: 400, retrying it is pointless.
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except RuntimeError as e:
+        msg = str(e)
+        status = 503 if "not running" in msg else 400
+        raise HTTPException(status_code=status, detail=msg) from e
+    except Exception as e:
+        logger.exception("Channel proactive push failed")
+        raise HTTPException(status_code=500, detail=str(e) or type(e).__name__) from e
+
+    ok = bool(result.get("ok"))
+    return ChannelPushResponse(
+        success=ok,
+        message="Message sent." if ok else str(result.get("error") or "send failed"),
+        channel=str(result.get("channel") or body.channel),
+        chat_id=str(result.get("chat_id") or body.chat_id),
+        account_id=str(result.get("account_id") or body.account_id),
+        hint=str(result.get("hint") or ""),
+        delivery=str(result.get("delivery") or ""),
+    )
 
 
 # -- Feishu QR code registration endpoints ---------------------------------

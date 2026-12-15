@@ -16,6 +16,16 @@ LONG_RUN_STREAM_READ_SECONDS = float(os.getenv("EVOFLOW_LONG_RUN_STREAM_READ_SEC
 # Override down via EVOFLOW_LONG_RUN_RECURSION_LIMIT if needed.
 LONG_RUN_RECURSION_LIMIT = max(500, int(os.getenv("EVOFLOW_LONG_RUN_RECURSION_LIMIT", "100000")))
 
+# Floor for client-supplied ``config.recursion_limit`` on lead_agent runs.
+# create_agent mounts ~60+ middlewares; each hook is a LangGraph super-step
+# (~47 steps/model round, ~94 for model→tools→model). Values like LangGraph's
+# default 25 or a "reasonable" 60 die after ToolMessage with no final reply.
+# Override via EVOFLOW_MIN_LEAD_RECURSION_LIMIT (must stay >= one tool round).
+MIN_LEAD_RECURSION_LIMIT = max(
+    200,
+    int(os.getenv("EVOFLOW_MIN_LEAD_RECURSION_LIMIT", "500")),
+)
+
 # Subagent graphs: derived from max_turns unless explicit; ceiling for long project roles.
 MAX_SUBAGENT_RECURSION_LIMIT = max(
     1500,

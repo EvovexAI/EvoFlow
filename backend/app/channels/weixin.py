@@ -295,6 +295,20 @@ class _ContextTokenStore:
         self._cache[self._key(account_id, user_id)] = token
         self._persist(account_id)
 
+    def cached_peers(self, account_id: str) -> list[str]:
+        """Peer ids with a cached token for ``account_id`` (proactive candidates)."""
+        prefix = f"{account_id}:"
+        return sorted(
+            key[len(prefix):]
+            for key in list(self._cache.keys())
+            if key.startswith(prefix) and key[len(prefix):]
+        )
+
+    def delete(self, account_id: str, user_id: str) -> None:
+        """Forget a token iLink has rejected, so later pushes do not replay it."""
+        if self._cache.pop(self._key(account_id, user_id), None) is not None:
+            self._persist(account_id)
+
     def _persist(self, account_id: str) -> None:
         prefix = f"{account_id}:"
         payload = {key[len(prefix) :]: value for key, value in self._cache.items() if key.startswith(prefix)}
@@ -959,6 +973,29 @@ class WeixinChannel(Channel):
             logger.debug("[Weixin] typing start failed for %s: %s", _safe_id(chat_id), exc)
 
     @staticmethod
+    def _is_rate_limited(resp: dict[str, Any] | None) -> bool:
+        """Whether a ``ret=-2`` really means "slow down" and is worth retrying.
+
+        iLink overloads ``-2``: real throttling (``errmsg`` mentions rate/freq/
+        频繁) and plain delivery failures both report it. Retrying "prepare
+        failed" five times burned 15s per push while never succeeding, so the
+        error text decides. Empty ``errmsg`` keeps the legacy retry behaviour.
+        """
+        if not resp:
+            return False
+        ret = resp.get("ret")
+        errcode = resp.get("errcode")
+        if ret != RATE_LIMIT_ERRCODE and errcode != RATE_LIMIT_ERRCODE:
+            return False
+        errmsg = str(resp.get("errmsg") or resp.get("msg") or "").lower()
+        if not errmsg.strip():
+            return True
+        return any(
+            kw in errmsg
+            for kw in ("rate", "freq", "limit", "too many", "busy", "throttle", "频繁", "稍后", "过快")
+        )
+
+    @staticmethod
     def _api_response_ok(resp: dict[str, Any] | None) -> bool:
         if not resp:
             return False
@@ -969,6 +1006,124 @@ class WeixinChannel(Channel):
         return True
 
     # -- outbound messaging ------------------------------------------------
+
+    async def send_proactive_text(self, chat_id: str, text: str) -> dict[str, Any]:
+        """Send a text DM without an inbound message to inherit a thread from.
+
+        Reuses the same iLink ``sendmessage`` payload as :meth:`send`, but skips
+        the thread-scoped duplicate fingerprint (there is no thread to key on)
+        and returns a structured result instead of raising, so callers can
+        report *why* a push failed. ``context_token`` comes from the per-account
+        on-disk cache filled by the peer's last inbound message.
+        """
+        if not self._session or not self._token:
+            raise RuntimeError("Weixin channel not connected")
+
+        cid = str(chat_id or "").strip()
+        body = str(text or "").strip()
+        if not cid or not body:
+            raise RuntimeError("chat_id and text are required")
+
+        chunks = self._split_text(body)
+        if not chunks:
+            return {"ok": False, "chat_id": cid, "error": "empty_text"}
+
+        context_token = self._token_store.get(self._account_id, cid) if self._token_store else None
+        had_token = bool(context_token)
+        client_id = f"evoflow-weixin-proactive-{uuid.uuid4().hex}"
+
+        sent_chunks = 0
+        last_error = ""
+        idx = 0
+        while idx < len(chunks):
+            chunk = chunks[idx]
+            sent_ok = False
+            for _attempt in range(MAX_SEND_RETRIES):
+                try:
+                    resp = await _api_post(
+                        self._session,
+                        base_url=self._base_url,
+                        endpoint=EP_SEND_MESSAGE,
+                        payload={
+                            "msg": {
+                                "from_user_id": "",
+                                "to_user_id": cid,
+                                "client_id": f"{client_id}-{idx}",
+                                "message_type": MSG_TYPE_BOT,
+                                "message_state": MSG_STATE_FINISH,
+                                "item_list": [{"type": ITEM_TEXT, "text_item": {"text": chunk}}],
+                                **({"context_token": context_token} if context_token else {}),
+                            }
+                        },
+                        token=self._token,
+                        timeout_ms=API_TIMEOUT_MS,
+                    )
+                    if self._api_response_ok(resp):
+                        sent_ok = True
+                        break
+                    ret = (resp or {}).get("ret")
+                    errcode = (resp or {}).get("errcode")
+                    last_error = f"ret={ret} errcode={errcode} errmsg={(resp or {}).get('errmsg') or (resp or {}).get('msg') or ''}".strip()
+                    is_expired = ret == SESSION_EXPIRED_ERRCODE or errcode == SESSION_EXPIRED_ERRCODE
+                    if is_expired:
+                        # A stale token poisons every retry; drop it and try fresh.
+                        if context_token:
+                            context_token = None
+                            try:
+                                self._token_store.delete(self._account_id, cid)
+                            except Exception:
+                                logger.debug("[Weixin] dropping stale token failed", exc_info=True)
+                            logger.warning(
+                                "[Weixin] proactive send: stale context_token for %s, retrying without token",
+                                _safe_id(cid),
+                            )
+                            continue
+                        last_error = last_error or "session_expired"
+                        break
+                    if self._is_rate_limited(resp):
+                        await asyncio.sleep(3)
+                        continue
+                    break
+                except Exception as exc:
+                    last_error = str(exc)[:200]
+                    logger.warning("[Weixin] proactive send chunk failed: %s", exc)
+                    break
+            if sent_ok:
+                sent_chunks += 1
+                if idx < len(chunks) - 1:
+                    await asyncio.sleep(0.3)
+            idx += 1
+
+        ok = sent_chunks > 0
+        out: dict[str, Any] = {
+            "ok": ok,
+            "chat_id": cid,
+            "account_id": self._account_id,
+            "sent_chunks": sent_chunks,
+            "total_chunks": len(chunks),
+            "had_context_token": had_token,
+        }
+        if not ok:
+            out["error"] = last_error or "send_failed"
+            # Most common real-world cause: the peer never messaged this bot
+            # (or their token aged out), so iLink has no session to deliver into.
+            err_low = out["error"].lower()
+            if not had_token:
+                out["hint"] = (
+                    "该 peer 从未给这个 bot 发过消息，iLink 没有可用的 context_token，"
+                    "主动下发无法送达 —— 需要对方先发一条消息。"
+                )
+            elif any(k in err_low for k in ("session", "expired", "prepare failed", "-14")):
+                out["hint"] = (
+                    "缓存的 context_token 已被 iLink 拒绝（通常已过期），已从缓存删除；"
+                    "需要对方重新发一条消息换取新 token 后再推送。"
+                )
+            else:
+                out["hint"] = (
+                    "iLink 拒绝了本次下发；确认 bot 在线、peer 有效，稍后重试，"
+                    "必要时让对方先发一条消息刷新 context_token。"
+                )
+        return out
 
     async def send(self, msg: OutboundMessage) -> None:
         if not self._session or not self._token:
@@ -1043,7 +1198,7 @@ class WeixinChannel(Channel):
                             _safe_id(msg.chat_id),
                         )
                         continue
-                    if ret == RATE_LIMIT_ERRCODE or errcode == RATE_LIMIT_ERRCODE:
+                    if self._is_rate_limited(resp):
                         await asyncio.sleep(3)
                         continue
                     errmsg = (resp or {}).get("errmsg") or (resp or {}).get("msg") or "unknown error"
@@ -1225,7 +1380,7 @@ class WeixinChannel(Channel):
                         _safe_id(msg.chat_id),
                     )
                     continue
-                if ret == RATE_LIMIT_ERRCODE or errcode == RATE_LIMIT_ERRCODE:
+                if self._is_rate_limited(resp):
                     await asyncio.sleep(3)
                     continue
                 errmsg = resp.get("errmsg") or resp.get("msg") or "unknown error"

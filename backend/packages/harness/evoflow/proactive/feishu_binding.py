@@ -8,6 +8,7 @@ can run multiple WebSocket clients and route inbound chat to that agent.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import logging
 from typing import Any
@@ -16,6 +17,24 @@ from evoflow.proactive.repositories import ProactiveRepository
 from evoflow.timeutil import utc_now_iso_z
 
 logger = logging.getLogger(__name__)
+
+
+def _schedule_post_bind(coro, *, label: str) -> None:
+    """Run restart/intro after HTTP returns so扫码 UI does not wait on channel restart."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+
+    task = loop.create_task(coro)
+
+    def _done(t: asyncio.Task) -> None:
+        try:
+            t.result()
+        except Exception:
+            logger.warning("%s failed", label, exc_info=True)
+
+    task.add_done_callback(_done)
 
 
 def feishu_binding_public(cfg: Any) -> dict[str, Any]:
@@ -359,28 +378,31 @@ async def apply_registration_to_role(
         open_id=cfg.feishu_open_id,
         role_name=role.role_name,
     )
-    running = await restart_feishu_channel_if_possible()
 
-    # Best-effort self-introduction to the scanner's private chat (dedicated bot).
-    # Non-fatal: the first-@ fallback inside FeishuChannel still covers groups.
-    # Guard against re-sending when the channel restart already delivered the intro.
-    try:
-        from evoflow.proactive.self_intro import push_employee_self_intro
+    open_id = str(cfg.feishu_open_id or "").strip()
 
-        if str(cfg.feishu_open_id or "").strip():
-            # push_employee_self_intro persists feishu_intro_sent / _at on success.
-            await push_employee_self_intro(
-                code,
-                receive_id=str(cfg.feishu_open_id).strip(),
-                receive_id_type="open_id",
-            )
-    except Exception:
-        logger.debug("feishu_binding: self-intro push skipped code=%s", code, exc_info=True)
+    async def _post_bind() -> None:
+        await restart_feishu_channel_if_possible()
+        # Best-effort self-intro to scanner DM; first-@ in groups still covers miss.
+        try:
+            from evoflow.proactive.self_intro import push_employee_self_intro
+
+            if open_id:
+                await push_employee_self_intro(
+                    code,
+                    receive_id=open_id,
+                    receive_id_type="open_id",
+                )
+        except Exception:
+            logger.debug("feishu_binding: self-intro push skipped code=%s", code, exc_info=True)
+
+    _schedule_post_bind(_post_bind(), label=f"feishu_binding.post_bind:{code}")
 
     return {
         "ok": True,
         "agent_code": code,
-        "channel_running": bool(running),
+        # Restart runs in background; UI should not block on it.
+        "channel_running": True,
         "binding": feishu_binding_public(cfg),
         "app_id": str(cfg.feishu_app_id or "").strip(),
         "role_name": str(role.role_name or code).strip() or code,
@@ -389,7 +411,13 @@ async def apply_registration_to_role(
 
 
 async def unbind_role_feishu(agent_code: str) -> dict[str, Any]:
-    """Clear role Feishu credentials and remove the channel account."""
+    """Clear role Feishu credentials and remove the channel account.
+
+    Channel restart runs in the background (same as bind) so the panel can
+    refresh unbound UI immediately — awaiting ``restart_channel`` used to hang
+    the DELETE for tens of seconds and left the hire/edit page still showing
+    「已绑」because ``onUnbound`` never fired.
+    """
     code = str(agent_code or "").strip()
     role = ProactiveRepository.get_role(code)
     if role is None:
@@ -400,10 +428,14 @@ async def unbind_role_feishu(agent_code: str) -> dict[str, Any]:
     ProactiveRepository.save_role(role)
 
     remove_role_account_from_channel(code)
-    running = await restart_feishu_channel_if_possible()
+    _schedule_post_bind(
+        restart_feishu_channel_if_possible(),
+        label=f"feishu_binding.post_unbind:{code}",
+    )
     return {
         "ok": True,
         "agent_code": code,
-        "channel_running": bool(running),
+        # Restart runs in background; UI should not block on it.
+        "channel_running": True,
         "binding": feishu_binding_public(cfg),
     }

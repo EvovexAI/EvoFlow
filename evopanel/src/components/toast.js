@@ -140,11 +140,22 @@ function scheduleToastRemove(el, duration, key) {
  * @param {'info'|'success'|'warning'|'warn'|'error'} [type]
  *   `warn` 是 `warning` 的别名：全仓 pages/*.js 有十余处写 `'warn'`，而下面判样式
  *   只认 `warning`，传 warn 会落到默认样式（看着不黄）。入口归一化，一处修全部。
- * @param {{ duration?: number, action?: HTMLElement, key?: string, position?: 'top-center'|'top-right', force?: boolean, avatar?: { text: string, color?: string } }} [options]
+ * @param {{
+ *   duration?: number,
+ *   action?: HTMLElement,
+ *   key?: string,
+ *   position?: 'top-center'|'top-right',
+ *   force?: boolean,
+ *   variant?: 'default'|'collab',
+ *   body?: string,
+ *   avatar?: { text?: string, color?: string, src?: string },
+ * }} [options]
  *   key: 相同 key 只保留一条（更新文案并重置计时），避免写入过程刷屏
  *   position: 默认 top-center；唤醒等旁路提示用 top-right，避免挡屏幕正中
  *   force: 强制弹出（默认会吞掉「服务连接异常」类连通性噪声，只写日志）
- *   avatar: 圆形字母头像（协作完成通知用，显示对方是谁）
+ *   variant: ``collab`` = 头像卡片（中性字色，不整条刷 info 蓝）
+ *   body: 副文案（仅 collab）
+ *   avatar: 圆形头像（text 字母底 / src 真图）
  */
 export function toast(message, type = 'info', options = {}) {
   const text = String(message ?? '').trim()
@@ -153,6 +164,7 @@ export function toast(message, type = 'info', options = {}) {
   // `warn` → `warning` 归一化。此前判样式只认 'warning'，十余处 JS 调用点传 'warn'，
   // 结果警告提示显示成 info 灰样式（静默错型），且 TS 调用点被 tsc 判红。
   const t = type === 'warn' ? 'warning' : type
+  const variant = options.variant === 'collab' ? 'collab' : 'default'
 
   // 服务连不上 / 启动中一类文案：用户看着难受，且 boot banner 已覆盖冷启动；
   // 默认只写 frontend 日志 + DevTools，不弹顶部通知。需要显示时传 force: true。
@@ -165,6 +177,7 @@ export function toast(message, type = 'info', options = {}) {
   const action = options.action // 可选的操作按钮（DOM 元素）
   const key = typeof options.key === 'string' && options.key ? options.key : ''
   const position = options.position === 'top-right' ? 'top-right' : 'top-center'
+  const bodyText = String(options.body || '').trim()
 
   // 确保默认容器也存在，便于统一抬升层级
   ensureContainer('top-center')
@@ -172,42 +185,89 @@ export function toast(message, type = 'info', options = {}) {
   syncToastLayer()
 
   if ((t === 'error' || t === 'warning') && isSettingsModalOpen()) {
-    showSettingsErrorBanner(text)
+    showSettingsErrorBanner(bodyText ? `${text} ${bodyText}` : text)
   }
 
   if (key) {
     const existing = _toastsByKey.get(key)
     if (existing && existing.isConnected) {
-      existing.className = `toast ${t}`
-      const textSpan = existing.querySelector('span')
-      if (textSpan) textSpan.textContent = text
-      else existing.textContent = text
+      existing.className = `toast ${t}${variant === 'collab' ? ' toast--collab' : ''}`
+      const titleEl = existing.querySelector('.toast-title')
+      const bodyEl = existing.querySelector('.toast-body')
+      if (titleEl) {
+        titleEl.textContent = text
+        if (bodyEl) bodyEl.textContent = bodyText
+        else if (bodyText) {
+          const b = document.createElement('span')
+          b.className = 'toast-body'
+          b.textContent = bodyText
+          titleEl.parentElement?.appendChild(b)
+        }
+      } else {
+        const textSpan = existing.querySelector('span:not(.toast-avatar)')
+        if (textSpan) textSpan.textContent = text
+        else existing.textContent = text
+      }
       scheduleToastRemove(existing, duration, key)
       return
     }
   }
 
   const el = document.createElement('div')
-  el.className = `toast ${t}`
+  el.className = `toast ${t}${variant === 'collab' ? ' toast--collab' : ''}`
   if (key) {
     el.dataset.toastKey = key
     _toastsByKey.set(key, el)
   }
 
-  // 【self-evolution-bot · 2026-12-05 · 第145轮 · 模型:Xing4.1-Preview】
-  // 协作完成通知加圆形字母头像，显示对方是谁。
   const avatar = options.avatar
-  if (avatar && avatar.text) {
+  if (avatar && (avatar.text || avatar.src)) {
     const av = document.createElement('span')
     av.className = 'toast-avatar'
-    av.textContent = String(avatar.text).slice(0, 2)
-    av.style.background = avatar.color || 'var(--info)'
+    av.setAttribute('aria-hidden', 'true')
+    const src = String(avatar.src || '').trim()
+    const rawLabel = String(avatar.text || '?').trim() || '?'
+    // Emoji avatars: keep the full glyph; name initials stay 1–2 chars.
+    const isEmojiOnly = avatar.color === 'transparent' || /^(?:\p{Extended_Pictographic}|\p{Emoji_Presentation})/u.test(rawLabel)
+    const label = isEmojiOnly ? rawLabel.slice(0, 8) : rawLabel.replace(/\s+/g, '').slice(0, 2) || '?'
+    if (src) {
+      const img = document.createElement('img')
+      img.src = src
+      img.alt = ''
+      img.decoding = 'async'
+      img.addEventListener('error', () => {
+        img.remove()
+        av.textContent = label
+        av.style.background = avatar.color || 'var(--shell-brand, #4b5563)'
+      })
+      av.appendChild(img)
+    } else {
+      av.textContent = label
+      av.style.background = avatar.color || 'var(--shell-brand, #4b5563)'
+      if (isEmojiOnly) av.classList.add('toast-avatar--emoji')
+    }
     el.appendChild(av)
   }
 
-  const textSpan = document.createElement('span')
-  textSpan.textContent = text
-  el.appendChild(textSpan)
+  if (variant === 'collab') {
+    const meta = document.createElement('div')
+    meta.className = 'toast-meta'
+    const titleEl = document.createElement('span')
+    titleEl.className = 'toast-title'
+    titleEl.textContent = text
+    meta.appendChild(titleEl)
+    if (bodyText) {
+      const bodyEl = document.createElement('span')
+      bodyEl.className = 'toast-body'
+      bodyEl.textContent = bodyText
+      meta.appendChild(bodyEl)
+    }
+    el.appendChild(meta)
+  } else {
+    const textSpan = document.createElement('span')
+    textSpan.textContent = text
+    el.appendChild(textSpan)
+  }
 
   // 如果有操作按钮，添加到 toast 中
   if (action instanceof HTMLElement) {

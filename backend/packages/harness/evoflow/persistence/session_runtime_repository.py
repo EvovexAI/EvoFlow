@@ -509,6 +509,55 @@ def safe_complete_child_work(**kwargs: Any) -> dict[str, Any] | None:
         return None
 
 
+def drop_orphan_warm_bash_works(*, started_before: float) -> int:
+    """Mark still-active ``warm_bash`` works started before *started_before* (epoch s) as dropped.
+
+    The warm shell pool is process-local: after a Gateway restart the shell
+    process is gone, but its child-work row stays ``running`` and keeps the
+    session's ``openChildWorkCount`` (「N 个任务运行中」) non-zero forever.
+    Rows started at or after *started_before* belong to this process and are kept.
+    """
+    from datetime import datetime
+
+    cutoff = float(started_before or 0)
+    if cutoff <= 0:
+        return 0
+    db = get_db()
+    rows = db.execute(
+        f"""
+        SELECT work_id, started_at FROM evoflow_session_child_works
+        WHERE kind = ? AND status IN ({",".join("?" * len(_ACTIVE_STATUSES))})
+        """,
+        (KIND_WARM_BASH, *_ACTIVE_STATUSES),
+    ).fetchall()
+    orphans: list[str] = []
+    for row in rows or []:
+        raw = str(row["started_at"] or "").strip()
+        try:
+            started = datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+        except Exception:
+            continue  # unknown start time — cannot prove it is an orphan
+        if started < cutoff:
+            orphans.append(str(row["work_id"]))
+    if not orphans:
+        return 0
+    now = now_iso_z()
+
+    def _tx(tx_db: Any) -> None:
+        for work_id in orphans:
+            tx_db.execute(
+                """
+                UPDATE evoflow_session_child_works
+                SET status = ?, updated_at = ?, ended_at = ?
+                WHERE work_id = ? AND status IN ({active})
+                """.format(active=",".join("?" * len(_ACTIVE_STATUSES))),
+                ("dropped", now, now, work_id, *_ACTIVE_STATUSES),
+            )
+
+    run_db_transaction(_tx)
+    return len(orphans)
+
+
 def safe_record_inject_receipt(**kwargs: Any) -> dict[str, Any] | None:
     try:
         return record_inject_receipt(**kwargs)

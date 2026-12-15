@@ -1192,6 +1192,135 @@ class V4ConversationHub:
 
     # -- 订阅 ---------------------------------------------------------------
 
+    async def cold_hydrate(
+        self,
+        session_id: str,
+        *,
+        high_priority: bool = True,
+    ) -> tuple[float, int]:
+        """冷会话水合：transcript → durable 尾差 → 指纹裁尾。已有投影行则直接返回。
+
+        ``subscribe`` 首帧与「冷会话先收到 author 写入」共用。后者指发消息时的
+        ``mirror_ensure_transcript_user_input``：Gateway 重启后内存投影为空，若不先
+        水合就在空会话上写入，行号会从 1 重数、与持久历史 1…N 撞号（新轮回复在页面
+        上不显示），且重启前遗留的 running 轮次头永远等不到尾差重放封口
+        （页面表现为「工作中」永久计时）。
+
+        返回 ``(耗时 ms, 行数)``。失败只记日志不抛——水合缺席只影响历史显示。
+        """
+        sess = self._get_or_create_session(session_id)
+        if sess.rows:
+            return 0.0, len(sess.rows)
+        hydrate_ms = 0.0
+        hydrate_rows = 0
+        async with self._cold_hydrate_lock(sess.session_id):
+            if sess.rows:
+                return 0.0, len(sess.rows)
+            try:
+                from app.gateway.v4.hydration import hydrate_session_from_transcript
+
+                # durable 纪元接续（对齐 ZCode durable 语义）：档案里已有该会话的
+                # (epoch, seq) 血统——冷启动续接而不是归位 "1"/0，否则新事件与旧档案
+                # (sid, epoch, seq) 撞键被 INSERT OR IGNORE 静默丢弃，档案跨重启断代。
+                try:
+                    from app.gateway.v4.durable_replay import read_durable_head
+
+                    head = await asyncio.to_thread(
+                        read_durable_head, self, sess.session_id
+                    )
+                    if head:
+                        if int(head.get("seq") or 0) > sess.seq:
+                            sess.seq = int(head.get("seq") or 0)
+                        if str(head.get("epoch") or "") > str(sess.log_epoch or ""):
+                            sess.log_epoch = str(head.get("epoch"))
+                except Exception:
+                    logger.debug(
+                        "[v4.durable-replay] head seed skipped session=%s",
+                        sess.session_id,
+                        exc_info=True,
+                    )
+
+                hydrate_started = time.perf_counter()
+                async with _hydrate_slot(high_priority=high_priority):
+                    loaded = await asyncio.to_thread(
+                        hydrate_session_from_transcript, self, sess.session_id
+                    )
+                hydrate_ms = round((time.perf_counter() - hydrate_started) * 1000, 1)
+                hydrate_rows = int(loaded or 0)
+                if loaded:
+                    logger.info(
+                        "[v4.hydration] resubscribe recovered history session=%s rows=%s",
+                        sess.session_id,
+                        loaded,
+                    )
+                else:
+                    logger.info(
+                        "[v4.hydration] subscribe hydrate produced no rows session=%s in %.1fms",
+                        sess.session_id,
+                        hydrate_ms,
+                    )
+                # durable 尾差补齐（对齐 ZCode durable 语义的读回侧）：水合只覆盖
+                # transcript 落库过的消息；镜像 authored 的行（空流占位修正、迟到正文、
+                # 断流瞬态、下一轮开头）从 evoflow_v4_event_log 按 seq 补放，
+                # 网关重启/清投影后显示无损。镜像活写/已有内存投影（resume/热会话）不进这里。
+                try:
+                    from app.gateway.v4.durable_replay import replay_durable_tail
+
+                    replayed = await asyncio.to_thread(
+                        replay_durable_tail, self, sess.session_id
+                    )
+                    if replayed:
+                        hydrate_rows += replayed
+                        logger.info(
+                            "[v4.durable-replay] subscribe tail replayed session=%s rows=%s",
+                            sess.session_id,
+                            replayed,
+                        )
+                except Exception:
+                    logger.exception(
+                        "[v4.durable-replay] subscribe replay failed session=%s",
+                        sess.session_id,
+                    )
+                # durable 尾差若把更早 live 轮追加到库尾之后（394bc37f：
+                # hydrate=630 → replay+2528 → tip=run-07cc…），按 fingerprint 裁掉。
+                try:
+                    from app.gateway.v4.hydration import (
+                        transcript_fingerprint_for_thread,
+                    )
+
+                    fp_now = await asyncio.to_thread(
+                        transcript_fingerprint_for_thread, sess.session_id
+                    )
+                    if fp_now and sess.rows and not self._projection_tip_matches_fingerprint(
+                        sess, fp_now
+                    ):
+                        trimmed = self._trim_projection_after_fingerprint_tip(
+                            sess, fp_now
+                        )
+                        if trimmed:
+                            hydrate_rows = len(sess.rows)
+                            sess.catchup_fp = fp_now
+                            logger.warning(
+                                "[v4.durable-replay] trimmed tip-after-transcript "
+                                "session=%s removed=%s rows_now=%s fp=%s",
+                                sess.session_id,
+                                trimmed,
+                                hydrate_rows,
+                                fp_now,
+                            )
+                except Exception:
+                    logger.exception(
+                        "[v4.durable-replay] tip trim failed session=%s",
+                        sess.session_id,
+                    )
+            except Exception:
+                logger.exception(
+                    "[v4.hydration] subscribe hydration failed session=%s",
+                    sess.session_id,
+                )
+        return hydrate_ms, hydrate_rows
+
+
     async def subscribe(
         self,
         *,
@@ -1238,114 +1367,9 @@ class V4ConversationHub:
         hydrate_rows = 0
         prebuilt_snapshot: dict[str, Any] | None = None
         if not resume_ok and not sess.rows:
-            # 同会话双订阅串行冷开；进锁后再看 rows，避免并行 durable 双份尾差。
-            async with self._cold_hydrate_lock(sess.session_id):
-                if sess.rows:
-                    hydrate_ms = 0.0
-                    hydrate_rows = len(sess.rows)
-                else:
-                    try:
-                        from app.gateway.v4.hydration import hydrate_session_from_transcript
-
-                        # durable 纪元接续（对齐 ZCode durable 语义）：档案里已有该会话的
-                        # (epoch, seq) 血统——冷启动续接而不是归位 "1"/0，否则新事件与旧档案
-                        # (sid, epoch, seq) 撞键被 INSERT OR IGNORE 静默丢弃，档案跨重启断代。
-                        try:
-                            from app.gateway.v4.durable_replay import read_durable_head
-
-                            head = await asyncio.to_thread(
-                                read_durable_head, self, sess.session_id
-                            )
-                            if head:
-                                if int(head.get("seq") or 0) > sess.seq:
-                                    sess.seq = int(head.get("seq") or 0)
-                                if str(head.get("epoch") or "") > str(sess.log_epoch or ""):
-                                    sess.log_epoch = str(head.get("epoch"))
-                        except Exception:
-                            logger.debug(
-                                "[v4.durable-replay] head seed skipped session=%s",
-                                sess.session_id,
-                                exc_info=True,
-                            )
-
-                        hydrate_started = time.perf_counter()
-                        async with _hydrate_slot(high_priority=high_priority):
-                            loaded = await asyncio.to_thread(
-                                hydrate_session_from_transcript, self, sess.session_id
-                            )
-                        hydrate_ms = round((time.perf_counter() - hydrate_started) * 1000, 1)
-                        hydrate_rows = int(loaded or 0)
-                        if loaded:
-                            logger.info(
-                                "[v4.hydration] resubscribe recovered history session=%s rows=%s",
-                                sess.session_id,
-                                loaded,
-                            )
-                        else:
-                            logger.info(
-                                "[v4.hydration] subscribe hydrate produced no rows session=%s in %.1fms",
-                                sess.session_id,
-                                hydrate_ms,
-                            )
-                        # durable 尾差补齐（对齐 ZCode durable 语义的读回侧）：水合只覆盖
-                        # transcript 落库过的消息；镜像 authored 的行（空流占位修正、迟到正文、
-                        # 断流瞬态、下一轮开头）从 evoflow_v4_event_log 按 seq 补放，
-                        # 网关重启/清投影后显示无损。镜像活写/已有内存投影（resume/热会话）不进这里。
-                        try:
-                            from app.gateway.v4.durable_replay import replay_durable_tail
-
-                            replayed = await asyncio.to_thread(
-                                replay_durable_tail, self, sess.session_id
-                            )
-                            if replayed:
-                                hydrate_rows += replayed
-                                logger.info(
-                                    "[v4.durable-replay] subscribe tail replayed session=%s rows=%s",
-                                    sess.session_id,
-                                    replayed,
-                                )
-                        except Exception:
-                            logger.exception(
-                                "[v4.durable-replay] subscribe replay failed session=%s",
-                                sess.session_id,
-                            )
-                        # durable 尾差若把更早 live 轮追加到库尾之后（394bc37f：
-                        # hydrate=630 → replay+2528 → tip=run-07cc…），按 fingerprint 裁掉。
-                        try:
-                            from app.gateway.v4.hydration import (
-                                transcript_fingerprint_for_thread,
-                            )
-
-                            fp_now = await asyncio.to_thread(
-                                transcript_fingerprint_for_thread, sess.session_id
-                            )
-                            if fp_now and sess.rows and not self._projection_tip_matches_fingerprint(
-                                sess, fp_now
-                            ):
-                                trimmed = self._trim_projection_after_fingerprint_tip(
-                                    sess, fp_now
-                                )
-                                if trimmed:
-                                    hydrate_rows = len(sess.rows)
-                                    sess.catchup_fp = fp_now
-                                    logger.warning(
-                                        "[v4.durable-replay] trimmed tip-after-transcript "
-                                        "session=%s removed=%s rows_now=%s fp=%s",
-                                        sess.session_id,
-                                        trimmed,
-                                        hydrate_rows,
-                                        fp_now,
-                                    )
-                        except Exception:
-                            logger.exception(
-                                "[v4.durable-replay] tip trim failed session=%s",
-                                sess.session_id,
-                            )
-                    except Exception:
-                        logger.exception(
-                            "[v4.hydration] subscribe hydration failed session=%s",
-                            sess.session_id,
-                        )
+            hydrate_ms, hydrate_rows = await self.cold_hydrate(
+                sess.session_id, high_priority=high_priority
+            )
         elif not resume_ok:
             hydrate_ms = 0.0
             hydrate_rows = len(sess.rows)

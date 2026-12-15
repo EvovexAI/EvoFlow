@@ -1666,10 +1666,11 @@ class WecomChannel(Channel):
             return  # WeCom has no draft-streaming; only send complete messages.
 
         chat_id = msg.chat_id
-        if not chat_id or not self._ws:
+        if not chat_id:
+            raise RuntimeError("Wecom send requires chat_id")
+        if not self._ws:
             self._diag_log("send_skip_no_ws", account_id=self._account_id, bot_id=self._bot_id[:8] if self._bot_id else "", chat_id=chat_id, ws_state="connected" if self._ws is not None else "none", running=self._running)
-            logger.warning("[Wecom] send skipped: chat_id=%s ws=%s running=%s", chat_id, "connected" if self._ws is not None else "none", self._running)
-            return
+            raise RuntimeError("Wecom websocket is not connected (channel not running or dropped)")
 
         text = feishu_outbound_text(msg.text or "")
         if not text.strip():
@@ -1705,12 +1706,12 @@ class WecomChannel(Channel):
                         },
                     )
             self._diag_log("send_done_ok", account_id=self._account_id, bot_id=self._bot_id[:8] if self._bot_id else "", chat_id=chat_id, chunk_count=len(chunks))
-        except TimeoutError:
+        except TimeoutError as exc:
             self._diag_log("send_done_timeout", account_id=self._account_id, bot_id=self._bot_id[:8] if self._bot_id else "", chat_id=chat_id)
-            logger.warning("[Wecom] timeout sending message to %s", chat_id)
+            raise RuntimeError(f"Wecom send timeout to {str(chat_id)[:12]}") from exc
         except Exception as exc:
             self._diag_log("send_done_error", account_id=self._account_id, bot_id=self._bot_id[:8] if self._bot_id else "", chat_id=chat_id, error=str(exc))
-            logger.error("[Wecom] send failed: %s", exc)
+            raise RuntimeError(f"Wecom send failed: {exc}") from exc
 
     async def send_file(self, msg: OutboundMessage, attachment: ResolvedAttachment) -> bool:
         """Send a file/image/voice via WeCom media upload."""

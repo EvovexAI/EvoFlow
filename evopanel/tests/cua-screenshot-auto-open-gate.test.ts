@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { shouldAutoOpenCuaScreenshot } from '../src/lib/right-stage/cua-screenshot-auto-open-gate.js'
 import { isRightStageTabVisibleForSession } from '../src/lib/right-stage/right-stage-session-visibility.js'
 import type { RightStageSurface } from '../src/lib/right-stage/right-stage-types.js'
+import {
+  isEphemeralHostImagePath,
+  normalizeLocalImagePath,
+  stripFileUrlToHostPath,
+} from '../src/lib/chat-image-src.js'
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = dirname(fileURLToPath(import.meta.url))
 
 describe('cua screenshot auto-open gate', () => {
   it('only opens on the live tail turn', () => {
@@ -19,6 +29,41 @@ describe('cua screenshot auto-open gate', () => {
   it('treats missing/undefined flags as "do not open"', () => {
     expect(shouldAutoOpenCuaScreenshot(undefined, undefined)).toBe(false)
     expect(shouldAutoOpenCuaScreenshot(null, null)).toBe(false)
+  })
+})
+
+describe('ephemeral Temp QR paths prefer serve-file', () => {
+  it('detects Windows Temp douyin-login png as ephemeral', () => {
+    expect(
+      isEphemeralHostImagePath(
+        'C:\\Users\\admin\\AppData\\Local\\Temp\\douyin-login-3275989794.png',
+      ),
+    ).toBe(true)
+    expect(isEphemeralHostImagePath('D:/dev/github/EvoFlow/outputs/shot.png')).toBe(false)
+  })
+
+  it('strips file:// from agent right_stage QR uris', () => {
+    const fileUri =
+      'file:///C:/Users/admin/AppData/Local/Temp/douyin-login-2554664072.png'
+    expect(stripFileUrlToHostPath(fileUri)).toBe(
+      'C:/Users/admin/AppData/Local/Temp/douyin-login-2554664072.png',
+    )
+    expect(normalizeLocalImagePath(fileUri)).toBe(
+      'C:/Users/admin/AppData/Local/Temp/douyin-login-2554664072.png',
+    )
+    expect(isEphemeralHostImagePath(normalizeLocalImagePath(fileUri))).toBe(true)
+  })
+
+  it('ScreenshotStage loads Temp QR via async serve-file + Tauri blob fallback', () => {
+    const src = readFileSync(
+      resolve(here, '../src/react/right-stage/kinds/ScreenshotStage.tsx'),
+      'utf8',
+    )
+    expect(src).toContain('resolveLocalImageServeFileSrcAsync')
+    expect(src).toContain('isEphemeralHostImagePath')
+    expect(src).toContain('preview_read_file_range')
+    expect(src).toContain('stripFileUrlToHostPath')
+    expect(src).toContain('triedFallback')
   })
 })
 

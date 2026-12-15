@@ -377,16 +377,23 @@ class DingtalkChannel(Channel):
             return  # DingTalk webhook has no streaming patch; send once at final.
 
         chat_id = msg.chat_id
-        if not chat_id or not self._http_client:
-            return
+        if not chat_id:
+            raise RuntimeError("Dingtalk send requires chat_id")
+        if not self._http_client:
+            raise RuntimeError("Dingtalk channel is not running (no HTTP client)")
         text = feishu_outbound_text(msg.text or "")
         if not text.strip():
             return
 
         session_webhook = self._get_valid_webhook(chat_id)
         if not session_webhook:
-            logger.warning("[Dingtalk] no valid session_webhook for chat_id=%s", chat_id)
-            return
+            # Stream Mode hands us a session_webhook only inside an inbound
+            # event and it expires (~2h). Push routes must not claim success
+            # for a proactive message that has no route to the user.
+            raise RuntimeError(
+                f"no valid Dingtalk session_webhook for chat_id={str(chat_id)[:12]}"
+                "（钉钉 Stream 机器人只能回复最近进线会话，主动推送需先有人给机器人发过消息）"
+            )
 
         logger.info(
             "[Dingtalk] outbound chat_id=%s text_len=%d\n--- assistant ---\n%s\n---",
@@ -403,15 +410,14 @@ class DingtalkChannel(Channel):
         try:
             resp = await self._http_client.post(session_webhook, json=payload, timeout=15.0)
             if resp.status_code >= 300:
-                logger.warning("[Dingtalk] send failed HTTP %d: %s", resp.status_code, resp.text[:200])
-                return
+                raise RuntimeError(
+                    f"Dingtalk send failed HTTP {resp.status_code}: {resp.text[:200]}"
+                )
             data = resp.json()
             if data.get("errcode", 0) not in (0, None):
-                logger.warning("[Dingtalk] send API error: %s", data.get("errmsg", "unknown"))
-        except httpx.TimeoutException:
-            logger.warning("[Dingtalk] timeout sending to %s", chat_id)
-        except Exception as exc:
-            logger.error("[Dingtalk] send failed: %s", exc)
+                raise RuntimeError(f"Dingtalk send API error: {data.get('errmsg', 'unknown')}")
+        except httpx.TimeoutException as exc:
+            raise RuntimeError(f"Dingtalk send timeout to {str(chat_id)[:12]}") from exc
 
     async def send_typing(self, chat_id: str) -> None:
         """DingTalk does not support typing indicators."""

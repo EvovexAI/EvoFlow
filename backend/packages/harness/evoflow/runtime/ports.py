@@ -598,6 +598,86 @@ def list_push_targets(*, limit: int = 200) -> list[dict[str, Any]] | None:
         return None
 
 
+def list_my_push_routes(
+    agent_code: str,
+    *,
+    limit: int = 100,
+    session_key: str = "",
+) -> dict[str, Any] | None:
+    """Per-employee usable IM routes; None when adapter missing."""
+    impl = get("channels.list_my_push_routes")
+    if impl is None:
+        return None
+    try:
+        out = impl(agent_code, limit=limit, session_key=session_key)
+        return dict(out) if isinstance(out, dict) else None
+    except Exception:
+        return None
+
+
+def route_allowed_for_agent(
+    *,
+    agent_code: str,
+    channel: str,
+    target_id: str,
+    session_key: str = "",
+) -> dict[str, Any] | None:
+    impl = get("channels.route_allowed_for_agent")
+    if impl is None:
+        return None
+    try:
+        out = impl(
+            agent_code=agent_code,
+            channel=channel,
+            target_id=target_id,
+            session_key=session_key,
+        )
+        return dict(out) if isinstance(out, dict) else None
+    except Exception:
+        return None
+
+
+def push_to_chosen_target(
+    *,
+    channel: str,
+    target_id: str,
+    text: str = "",
+    paths: list[str] | None = None,
+    title: str = "",
+    account_id: str = "",
+    agent_code: str = "",
+    thread_id: str = "",
+) -> dict[str, Any] | None:
+    """Sync wrapper for explicit-route IM push."""
+    impl = get("channels.push_to_chosen_target")
+    if impl is None:
+        return None
+    try:
+        import asyncio
+        import concurrent.futures
+
+        coro = impl(
+            channel=channel,
+            target_id=target_id,
+            text=text,
+            paths=list(paths or []),
+            title=title,
+            account_id=account_id,
+            agent_code=agent_code,
+            thread_id=thread_id,
+        )
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is not None and running.is_running():
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                return dict(pool.submit(asyncio.run, coro).result(timeout=120))
+        return dict(asyncio.run(coro))
+    except Exception as exc:
+        return {"ok": False, "error": f"push_failed:{exc}"}
+
+
 async def push_automation_run_terminal(task: dict[str, Any] | None) -> tuple[bool, str]:
     """IM fan-out for workflow/app-run terminal status; no-op off-process."""
     impl = get("channels.push_automation_run_terminal")

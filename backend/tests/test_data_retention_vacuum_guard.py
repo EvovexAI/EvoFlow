@@ -171,6 +171,10 @@ def test_runner_guard_blocks_any_inflight(monkeypatch: pytest.MonkeyPatch) -> No
         lambda: [],
     )
     monkeypatch.setattr(
+        "evoflow.persistence.live_run_repositories.count_recent_live_runs",
+        lambda **_k: 0,
+    )
+    monkeypatch.setattr(
         "app.gateway.hang_diagnostics.get_event_loop_lag_seconds",
         lambda: 0.0,
     )
@@ -185,8 +189,28 @@ def test_runner_guard_blocks_any_inflight(monkeypatch: pytest.MonkeyPatch) -> No
     assert runner._vacuum_busy_guard() is False
 
 
-def test_vacuum_paths_rebuilds_oversized_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Oversize DBs skip in-place VACUUM but still reclaim via VACUUM INTO rebuild."""
+def test_runner_guard_blocks_recent_live_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """对话进行中（live-run 心跳）即使无 REST inflight 也跳过 VACUUM。"""
+    import app.gateway.data_retention_runner as runner
+
+    monkeypatch.setattr(
+        "app.gateway.routers.langgraph_proxy.list_active_stream_proxies",
+        lambda: [],
+    )
+    monkeypatch.setattr(
+        "evoflow.persistence.live_run_repositories.count_recent_live_runs",
+        lambda **_k: 2,
+    )
+    assert runner._vacuum_busy_guard() is False
+
+
+def test_vacuum_paths_skips_oversized_db_no_rebuild(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Oversize app DB: neither in-place VACUUM nor VACUUM INTO on hot path.
+
+    2026-12-14 11:16：对话中 VACUUM INTO 写出 3.43GB .rebuild → 页面打不开。
+    """
     big = tmp_path / "evoflow.db"
     big.write_bytes(b"x" * 1024)
     monkeypatch.setenv("EVOFLOW_VACUUM_MAX_BYTES", "512")
@@ -195,20 +219,16 @@ def test_vacuum_paths_rebuilds_oversized_db(tmp_path: Path, monkeypatch: pytest.
     class _FakeConn:
         def execute(self, sql, *_a, **_k):
             calls.append(str(sql))
-            if "VACUUM INTO" in str(sql):
-                rebuilt = big.with_suffix(big.suffix + ".rebuild")
-                rebuilt.write_bytes(b"compacted")
             return None
 
         def close(self) -> None:
             return None
 
     monkeypatch.setattr(dr.sqlite3, "connect", lambda *_a, **_k: _FakeConn())
-    monkeypatch.setattr(dr, "_replace_sqlite_file", lambda src, dest, **_k: dest.write_bytes(src.read_bytes()) or src.unlink())
     out = dr._vacuum_paths([big])
-    assert out == [str(big)]
-    assert any("VACUUM INTO" in c for c in calls)
-    assert not any(c.strip().upper() == "VACUUM" for c in calls)
+    assert out == []
+    assert calls == []
+    assert not big.with_suffix(big.suffix + ".rebuild").exists()
 
 
 def test_vacuum_paths_runs_under_size_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

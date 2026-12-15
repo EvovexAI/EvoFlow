@@ -57,7 +57,7 @@ def test_unbound_wrap_digest_does_not_record_failure(monkeypatch: pytest.MonkeyP
         lambda **kwargs: logged.append(kwargs),
     )
     channel = MagicMock()
-    monkeypatch.setattr("evoflow.proactive.feishu_notify._feishu_channel", lambda: channel)
+    monkeypatch.setattr("evoflow.proactive.feishu_notify._feishu_channel", lambda account_id="": channel)
 
     mid = asyncio.run(push_wrap_digest_card(_role(channels=["desktop", "feishu"]), _report()))
 
@@ -72,7 +72,7 @@ def test_bound_wrap_digest_records_when_channel_down(monkeypatch: pytest.MonkeyP
         "evoflow.proactive.feishu_notify._log_notify",
         lambda **kwargs: logged.append(kwargs),
     )
-    monkeypatch.setattr("evoflow.proactive.feishu_notify._feishu_channel", lambda: None)
+    monkeypatch.setattr("evoflow.proactive.feishu_notify._feishu_channel", lambda account_id="": None)
 
     mid = asyncio.run(
         push_wrap_digest_card(_role(channels=["desktop", "feishu"], open_id="ou_bound"), _report())
@@ -81,3 +81,60 @@ def test_bound_wrap_digest_records_when_channel_down(monkeypatch: pytest.MonkeyP
     assert mid is None
     assert logged and logged[0]["error"] == "feishu_not_running"
     assert logged[0]["kind"] == "wrap_digest"
+
+
+class _Svc:
+    """ChannelService stub: multi-bot installs register ``feishu:<code>`` only."""
+
+    def __init__(self, running: dict[str, bool]) -> None:
+        self._channels = {}
+        for key, is_up in running.items():
+            ch = MagicMock()
+            ch.is_running = is_up
+            self._channels[key] = ch
+
+    def get_account_channel(self, name: str, account_id: str = "") -> object | None:
+        key = f"{name}:{account_id}" if account_id else name
+        ch = self._channels.get(key)
+        return ch if ch is not None and getattr(ch, "is_running", False) else None
+
+
+def _patch_service(monkeypatch: pytest.MonkeyPatch, svc: _Svc) -> None:
+    monkeypatch.setattr("evoflow.runtime.ports.get_channel_service", lambda: svc)
+
+
+def test_feishu_channel_resolves_per_account_instance(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Seven bots online, no bare ``feishu`` slot — must not read as not-running."""
+    from evoflow.proactive.feishu_notify import _feishu_channel
+
+    _patch_service(monkeypatch, _Svc({"feishu:sales-bot": True, "feishu:xiaomi": True}))
+
+    assert _feishu_channel("sales-bot") is not None
+    assert _feishu_channel("xiaomi") is not None
+
+
+def test_feishu_channel_named_bot_not_running_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A named bot that is down must not silently borrow another bot's client."""
+    from evoflow.proactive.feishu_notify import _feishu_channel
+
+    _patch_service(monkeypatch, _Svc({"feishu:sales-bot": False, "feishu:xiaomi": True}))
+
+    assert _feishu_channel("sales-bot") is None
+
+
+def test_feishu_channel_unnamed_never_guesses_among_many(monkeypatch: pytest.MonkeyPatch) -> None:
+    from evoflow.proactive.feishu_notify import _feishu_channel
+
+    _patch_service(monkeypatch, _Svc({"feishu:sales-bot": True, "feishu:xiaomi": True}))
+
+    assert _feishu_channel() is None
+
+
+def test_feishu_channel_unnamed_ok_when_single_or_bare(monkeypatch: pytest.MonkeyPatch) -> None:
+    from evoflow.proactive.feishu_notify import _feishu_channel
+
+    _patch_service(monkeypatch, _Svc({"feishu": True}))
+    assert _feishu_channel() is not None
+
+    _patch_service(monkeypatch, _Svc({"feishu:sales-bot": True}))
+    assert _feishu_channel() is None, "single account still needs the caller to name it"

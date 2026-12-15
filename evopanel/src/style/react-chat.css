@@ -986,7 +986,8 @@ html[data-theme='dark'] .react-chat-aside-brand-logo {
   gap: 6px;
   min-height: 32px;
   min-width: 0;
-  padding: 6px 8px;
+  /* 左右 0：与下方 ws-picker / 会话列表左缘对齐（aside 已有 8px padding） */
+  padding: 6px 0;
   /* 筛选搜索框用 absolute + top:100%，必须相对本行定位；
      否则会爬到更高的定位祖先（整块 aside-history），输入框就出现在侧栏最底部。 */
   position: relative;
@@ -3268,16 +3269,11 @@ html.dark .react-chat-aside-segment-btn.is-active {
   color: var(--shell-text, #171a2b);
 }
 
+/* 已选工作空间/部门：文案本身已区分，勿再铺深色底（会看成「整条变黑」） */
 .react-chat-aside-ws-trigger.has-filter {
-  border-color: color-mix(
-    in srgb,
-    var(--shell-brand, var(--text-primary)) 28%,
-    var(--shell-border, #e8eaf1)
-  );
-  background: var(
-    --shell-brand-soft,
-    color-mix(in srgb, var(--text-primary) 6%, transparent)
-  );
+  border-color: var(--shell-border, #e8eaf1);
+  background: transparent;
+  color: var(--shell-text-body, #42475a);
 }
 
 .react-chat-aside-ws-trigger-ic {
@@ -3341,16 +3337,21 @@ html.dark .react-chat-aside-ws-menu-search {
   padding: 0 8px;
   border: 1px solid var(--shell-border, #e8eaf1);
   border-radius: 7px;
-  background: var(--shell-bg, #fff);
+  background: var(--surface-control-bg, var(--bg-card, #fff));
   color: var(--shell-text-body, #42475a);
   font-size: var(--font-size-xs, 11px);
   line-height: 1.25;
   outline: none;
+  /* 避免系统/浏览器默认搜索强调色（常见蓝绿）渗进边框 */
+  accent-color: var(--shell-text-muted, #777e92);
+  box-shadow: none;
 }
 
-.react-chat-aside-ws-menu-search-input:focus {
-  border-color: color-mix(in srgb, var(--text-primary) 28%, var(--shell-border, #e8eaf1));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--text-primary) 10%, transparent);
+.react-chat-aside-ws-menu-search-input:focus,
+.react-chat-aside-ws-menu-search-input:focus-visible {
+  border-color: var(--shell-border, #e8eaf1);
+  outline: none;
+  box-shadow: none;
 }
 
 .react-chat-aside-ws-menu-search-input::placeholder {
@@ -3400,6 +3401,18 @@ html.dark .react-chat-aside-ws-menu {
     color-mix(in srgb, var(--text-primary) 8%, transparent)
   );
   color: var(--shell-active-fg, var(--shell-text, #171a2b));
+}
+
+/* 搜索 BOT：部门为组头，下面缩进展开匹配的 BOT */
+.react-chat-aside-ws-menu-item.is-group {
+  font-weight: 500;
+  color: var(--shell-text, #171a2b);
+}
+
+.react-chat-aside-ws-menu-item.is-nested {
+  padding-left: 28px;
+  min-height: 26px;
+  color: var(--shell-text-body, #42475a);
 }
 
 .react-chat-aside-ws-menu-item-label {
@@ -3539,11 +3552,10 @@ html.dark .react-chat-aside-ws-menu {
   padding: 0;
 }
 
-/* shell-view-header 自带 8px 水平 padding；绝对定位相对 padding edge，
-   需要内缩，搜索框才和 tabs/按钮左右对齐 */
+/* header 水平 padding 已去掉；搜索框贴齐 header 左右，与 tabs / 部门条同列 */
 .shell-view-header > .react-chat-aside-history-search-wrap {
-  left: 8px;
-  right: 8px;
+  left: 0;
+  right: 0;
 }
 
 .react-chat-aside-history-head:has(.react-chat-aside-history-search-wrap:not([hidden])) {
@@ -42368,6 +42380,11 @@ html[data-theme='dark'] .react-chat-stage-tab.is-active {
   font-size: var(--ef-text-sm, 13px);
   text-align: center;
   padding: 24px 16px;
+}
+.xw-right-shot__err-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  opacity: 0.85;
 }
 html[data-theme='dark'] .react-chat-screenshot-panel,
 html.dark .react-chat-screenshot-panel {

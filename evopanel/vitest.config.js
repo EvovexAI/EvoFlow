@@ -314,6 +314,8 @@ export default defineConfig({
       // 以及截图标签必须只在自己会话可见。不登记进 include 等于没写。
       'tests/cua-screenshot-auto-open-gate.test.ts',
       'tests/browser-panel-node-repl-intent.test.js',
+      // Agent 驾驭浏览器时锁定 activeKey，防 employeeProcess forceExpand 抢栏
+      'tests/browser-drive-lock.test.ts',
       // 主窗口 __evoflowPanel snapshot/click/fill（platform ui.panel /main-cdp）
       'tests/panel-api-snapshot.test.js',
       'tests/cua-glow-agui.test.js',

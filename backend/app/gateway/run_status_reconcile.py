@@ -44,6 +44,101 @@ _STARTUP_STALE_RUN_MAX_AGE_S = float(os.getenv("EVOFLOW_STARTUP_STALE_RUN_MAX_AG
 # thread_id[:run_id] -> (monotonic_ts, active: bool | None)
 _LIVE_RUN_HEARTBEAT_STALE_S = float(os.getenv("EVOFLOW_LIVE_RUN_HEARTBEAT_STALE_S", "90") or "90")
 _RUNS_PROBE_CACHE: dict[str, tuple[float, bool | None]] = {}
+# 本 Gateway 进程的启动时刻。LangGraph 把 run 记录持久化在 sqlite 里，重启后重启前
+# status=running 的记录会被原样读回来；托管部署下这种 run 不可能还在执行（见
+# ``_run_predates_gateway``）。
+_GATEWAY_PROCESS_STARTED_AT = time.time()
+_COLAUNCHED_RUNTIME: bool | None = None
+_LOGGED_PRE_START_RUNS: set[str] = set()
+
+
+def _langgraph_runtime_is_colaunched() -> bool:
+    """True when the LangGraph runtime is started and stopped together with this Gateway.
+
+    Desktop split model: the panel spawns the runtime and the Gateway in one
+    ``ensure_backend_sidecar`` pass and sets ``EVOFLOW_LANGGRAPH_PORT`` on the
+    Gateway. In-process mount: the runtime lives inside this process. In both
+    cases no run can outlive this Gateway process.
+    """
+    global _COLAUNCHED_RUNTIME
+    if _COLAUNCHED_RUNTIME is None:
+        colaunched = bool((os.getenv("EVOFLOW_LANGGRAPH_PORT") or "").strip())
+        if not colaunched:
+            try:
+                from evoflow.langgraph_deployment import langgraph_url_points_to_gateway_self
+
+                colaunched = bool(langgraph_url_points_to_gateway_self())
+            except Exception:
+                colaunched = False
+        _COLAUNCHED_RUNTIME = colaunched
+    return _COLAUNCHED_RUNTIME
+
+
+def _run_predates_gateway(run: dict[str, Any]) -> bool:
+    """``running`` run created before this Gateway process started → not executing.
+
+    LangGraph persists run records; a run that was mid-flight when the runtime
+    was restarted comes back as ``running`` with no worker behind it, and
+    LangGraph never finalises it (``cancel`` on it is a no-op). Trusting that
+    record keeps SQLite ``run_status=running`` forever (UI stuck on stop button,
+    ``ensure_session_run_active`` heals idle→running in a loop).
+
+    Only ``running`` is filtered: ``pending`` runs are genuinely re-enqueued by
+    LangGraph on startup and do resume.
+    """
+    if not _langgraph_runtime_is_colaunched():
+        return False
+    st = str(run.get("status") or "").strip().lower()
+    if st != "running":
+        return False
+    created = _parse_ts_to_unix(str(run.get("created_at") or run.get("createdAt") or ""))
+    if created <= 0:
+        return False
+    if created >= _GATEWAY_PROCESS_STARTED_AT:
+        return False
+    rid = str(run.get("run_id") or run.get("runId") or "").strip()
+    if rid and rid not in _LOGGED_PRE_START_RUNS:
+        _LOGGED_PRE_START_RUNS.add(rid)
+        logger.info(
+            "reconcile: ignoring pre-start running run (runtime restarted with gateway) run=%s",
+            rid,
+        )
+    return True
+
+
+_CANCEL_PRE_START_ATTEMPTED: set[str] = set()
+
+
+async def _cancel_pre_start_lg_run(
+    client: httpx.AsyncClient,
+    thread_id: str,
+    run_id: str,
+) -> None:
+    """Best-effort cancel so zombie running rows stop occupying worker slots."""
+    tid = str(thread_id or "").strip()
+    rid = str(run_id or "").strip()
+    if not tid or not rid:
+        return
+    key = f"{tid}:{rid}"
+    if key in _CANCEL_PRE_START_ATTEMPTED:
+        return
+    _CANCEL_PRE_START_ATTEMPTED.add(key)
+    try:
+        url = f"{LANGGRAPH_BASE_URL}/threads/{tid}/runs/{rid}/cancel"
+        resp = await client.post(url, json={}, timeout=5.0)
+        logger.info(
+            "reconcile: cancel pre-start running run thread=%s run=%s status=%s",
+            tid,
+            rid,
+            getattr(resp, "status_code", "?"),
+        )
+    except Exception:
+        logger.debug(
+            "reconcile: cancel pre-start run failed thread=%s run=%s",
+            tid,
+            rid,
+            exc_info=True,
+        )
 
 
 def _invalidate_active_sessions_cache() -> None:
@@ -177,19 +272,26 @@ async def _langgraph_has_active_run(
     else:
         rid_pref = str(run_id or "").strip()
         result = False
+        # 托管重启后：忽略并尽力取消「启动前」的 running，腾出 max=3 的 worker 槽
+        # （2026-12-15：pickle/sqlite 复活的 running 占槽 → 新 run queue_ms≈365 天）。
+        for r in items:
+            if _run_predates_gateway(r):
+                rid_dead = str(r.get("run_id") or r.get("runId") or "").strip()
+                if rid_dead:
+                    await _cancel_pre_start_lg_run(client, thread_id, rid_dead)
         if rid_pref:
             for r in items:
                 rid = r.get("run_id") or r.get("runId")
                 if rid is None or str(rid) != rid_pref:
                     continue
                 st = str(r.get("status") or "").strip().lower()
-                if _lg_status_is_live_for_ui(st, thread_id=thread_id):
+                if _lg_status_is_live_for_ui(st, thread_id=thread_id) and not _run_predates_gateway(r):
                     result = True
                     break
         if not result:
             for r in items:
                 st = str(r.get("status") or "").strip().lower()
-                if _lg_status_is_live_for_ui(st, thread_id=thread_id):
+                if _lg_status_is_live_for_ui(st, thread_id=thread_id) and not _run_predates_gateway(r):
                     result = True
                     break
 
@@ -228,6 +330,11 @@ async def discover_active_run_id(
         st = str(r.get("status") or "").strip().lower()
         # Only executing statuses — interrupted alone must not re-heal DB.
         if st not in _LG_EXECUTING_STATUSES:
+            continue
+        if _run_predates_gateway(r):
+            rid_dead = str(r.get("run_id") or r.get("runId") or "").strip()
+            if rid_dead:
+                await _cancel_pre_start_lg_run(client, tid, rid_dead)
             continue
         rid = str(r.get("run_id") or r.get("runId") or "").strip()
         if rid:
@@ -735,6 +842,18 @@ async def wait_and_reconcile_on_startup() -> None:
     # `GET /{sk}/live-run/check` 靠 `status.startswith("completed_")` 判完成，这些行于是
     # 永远回 completed=False —— 前端一直尝试接续一条已经死掉的 run，表现为重启后卡住。
     # 顺序：先清快照再收会话，收尾里的 `_live_snapshot_is_stale` 才不会读到伪造的新鲜心跳。
+    # 会话终端（warm_bash）子任务同理：shell 进程随上一个 Gateway 进程一起没了，
+    # 行却还停在 running，会话的「N 个任务运行中」因此永远不清零。
+    try:
+        from evoflow.persistence.session_runtime_repository import drop_orphan_warm_bash_works
+
+        dropped = await asyncio.to_thread(
+            drop_orphan_warm_bash_works, started_before=_GATEWAY_PROCESS_STARTED_AT
+        )
+        if dropped:
+            logger.info("startup: dropped %d orphan warm-bash child work(s)", dropped)
+    except Exception:
+        logger.exception("orphan warm-bash child work sweep at startup failed")
     try:
         from evoflow.persistence.live_run_repositories import sweep_stale_running_snapshots
 

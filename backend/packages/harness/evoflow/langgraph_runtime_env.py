@@ -142,6 +142,11 @@ def apply_langgraph_file_persistence_policy() -> str:
     durable checkpointer is configured, turn that store off unless the operator
     sets ``EVOFLOW_KEEP_LG_FILE_PERSISTENCE=1``.
 
+    Also disable when LangGraph itself uses a durable ``DATABASE_URI``
+    (sqlite/postgres under ``.langgraph_api``): that already persists the run
+    catalog. Keeping ``.pckl`` on top restores zombie ``running`` rows across
+    restarts and can fill the worker pool (2026-12-15: queue_ms ≈ 365 days).
+
     Returns the effective ``LANGGRAPH_DISABLE_FILE_PERSISTENCE`` value.
     """
     keep_pckl = (os.getenv("EVOFLOW_KEEP_LG_FILE_PERSISTENCE") or "").strip().lower() in (
@@ -159,12 +164,16 @@ def apply_langgraph_file_persistence_policy() -> str:
     except Exception:
         logger.debug("read checkpointer.type for LG file-persistence policy failed", exc_info=True)
 
-    if cp_type in ("sqlite", "postgres") and not keep_pckl:
+    lg_db = (os.getenv("DATABASE_URI") or "").strip().lower()
+    lg_durable = lg_db.startswith("sqlite:") or lg_db.startswith("postgres")
+
+    if (cp_type in ("sqlite", "postgres") or lg_durable) and not keep_pckl:
         os.environ["LANGGRAPH_DISABLE_FILE_PERSISTENCE"] = "true"
         logger.info(
-            "LangGraph file persistence disabled (checkpointer.type=%s); "
+            "LangGraph file persistence disabled (checkpointer.type=%s lg_db=%s); "
             "set EVOFLOW_KEEP_LG_FILE_PERSISTENCE=1 to keep .pckl store",
-            cp_type,
+            cp_type or "(none)",
+            "durable" if lg_durable else "n/a",
         )
     else:
         os.environ.setdefault("LANGGRAPH_DISABLE_FILE_PERSISTENCE", "false")

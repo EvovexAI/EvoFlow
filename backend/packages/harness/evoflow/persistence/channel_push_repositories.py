@@ -507,10 +507,13 @@ def mirror_channel_push_to_chat(*, push_id: str = "", **kwargs: Any) -> None:
 
     channel = str(kwargs.get("channel") or "feishu").strip() or "feishu"
     kind = str(kwargs.get("kind") or "").strip()
-    # Normal IM turns are already written by ChannelManager transcript hooks.
-    # Mirroring final stream cards again duplicates the assistant reply under a
-    # ``[feishu·im_message]`` / ``[feishu·stream_card]`` wrapper.
-    if direction == "outbound" and kind in {"im_message", "stream_card", "stream_empty"}:
+    # Normal IM turns are already written by ChannelManager transcript hooks
+    # (``_persist_channel_user_transcript_turn`` inbound + stream finalize outbound).
+    # Mirroring ``im_message`` again duplicates every bubble: one plain row from
+    # Manager, one ``[feishu·即时消息]\\n…`` wrapper from this mirror
+    # (2026-12-14 sales-bot Feishu oc_d611… seq 43+44 empirically).
+    # Keep audit in ``evoflow_channel_push_log``; do not append a second chat row.
+    if kind in {"im_message", "stream_card", "stream_empty"}:
         return
     role_code = str(kwargs.get("role_agent_code") or "").strip()
     approval_id = str(kwargs.get("approval_id") or "").strip()

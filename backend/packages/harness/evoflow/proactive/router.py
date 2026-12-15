@@ -441,11 +441,13 @@ async def list_department_avatar_presets() -> dict[str, Any]:
     """Built-in department cutouts for the org board / dept info panel."""
     from evoflow.config.dept_avatar_presets import list_presets
 
+    # Keep in sync with evopanel DEPT_AVATAR_PRESET_ASSET_REV when replacing PNGs.
+    asset_rev = "cool-slate-v1"
     presets = [
         {
             "id": row["id"],
             "label": row["label"],
-            "url": f"/api/proactive/departments/avatar-presets/{row['id']}",
+            "url": f"/api/proactive/departments/avatar-presets/{row['id']}?v={asset_rev}",
         }
         for row in list_presets()
     ]
