@@ -108,7 +108,7 @@ def build_employee_automation_doc(role: Any) -> dict[str, Any]:
         "kind": EMPLOYEE_AUTOMATION_KIND,
         "managed_by": "proactive_role",
         "agent_code": code,
-        "description": "Shadow rule for smart-employee heartbeat (synced from role schedule).",
+        "description": "本岗自己的巡检排班（随员工排班同步，请勿在自动化里改）。到点由本岗自己开工，并记入本岗巡检记录；要调时间/频率请改本岗排班，不要在自动化里另建定时任务。",
         "created_at": now,
         "updated_at": now,
     }

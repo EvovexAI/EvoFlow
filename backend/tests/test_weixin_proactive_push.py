@@ -16,6 +16,18 @@ import pytest
 from app.channels.weixin import WeixinChannel
 
 
+@pytest.fixture(autouse=True)
+def _fast_push_retry(monkeypatch):
+    """Keep the suite fast: real backoff is (2s, 6s) per failed push.
+
+    Delivery policy itself is unchanged — this only removes the wall-clock cost
+    of exercising failure paths.
+    """
+    from app.channels import service as _svc
+
+    monkeypatch.setattr(_svc, "_PUSH_RETRY_DELAYS_S", ())
+
+
 def _make_channel(*, token: str = "bot-token", account_id: str = "acc@im.bot", cached_token: str | None = "ctx-1"):
     ch = WeixinChannel.__new__(WeixinChannel)
     ch._session = object()  # non-None ⇒ "connected"
@@ -519,3 +531,151 @@ async def test_delete_evicts_and_persists(tmp_path):
     store.delete("acc", "peer")
     assert store.get("acc", "peer") is None
     assert "peer" not in (tmp_path / "acc.context-tokens.json").read_text(encoding="utf-8")
+
+
+# ── entry-point merge regressions ──────────────────────────────────────────
+# The merge folded /feishu/push, /weixin/push and channels.send_message's
+# explicit route into ``push_text``. These pin the behaviours that the old
+# separate implementations owned, so the merge cannot silently drop them.
+
+
+@pytest.mark.asyncio
+async def test_push_text_attachment_only_is_not_a_caller_error(tmp_path, monkeypatch):
+    """A chart/PDF with no body is a legitimate push (old send path allowed it)."""
+    from app.channels import manager as mgr_mod
+    from app.channels import service as svc
+
+    png = tmp_path / "chart.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+
+    att = SimpleNamespace(filename="chart.png", actual_path=str(png), virtual_path="")
+    monkeypatch.setattr(mgr_mod, "_resolve_one_attachment", lambda _t, _p: att)
+    monkeypatch.setattr(mgr_mod, "_resolve_attachments", lambda _t, _p: [])
+
+    sent: list[object] = []
+
+    class _Bus:
+        async def publish_outbound(self, msg):
+            sent.append(msg)
+            return {"ok": True, "delivery": "ok"}
+
+    service = svc.ChannelService.__new__(svc.ChannelService)
+    service.bus = _Bus()
+    service._channels = {"slack": SimpleNamespace(is_running=True)}
+
+    out = await service.push_text("slack", "C123", "", paths=[str(png)])
+
+    assert out["ok"] is True
+    assert sent, "attachment-only push must still reach the bus"
+    assert sent[0].text.startswith("📎")
+    assert sent[0].attachments and sent[0].attachments[0].filename == "chart.png"
+
+
+@pytest.mark.asyncio
+async def test_push_text_refuses_to_send_empty_when_all_attachments_fail():
+    """Unresolvable paths + no body must fail loudly, not send an empty message."""
+    from app.channels import service as svc
+
+    sent: list[object] = []
+
+    class _Bus:
+        async def publish_outbound(self, msg):
+            sent.append(msg)
+            return {"ok": True, "delivery": "ok"}
+
+    service = svc.ChannelService.__new__(svc.ChannelService)
+    service.bus = _Bus()
+    service._channels = {"slack": SimpleNamespace(is_running=True)}
+
+    out = await service.push_text("slack", "C123", "", paths=["/nope/missing.png"])
+
+    assert out["ok"] is False
+    assert out["error"] == "no_deliverable_payload"
+    assert not sent, "nothing deliverable must not be published as a success"
+
+
+@pytest.mark.asyncio
+async def test_push_text_feishu_keeps_unnamed_bot_probe():
+    """Legacy /feishu/push has no account_id; a Feishu id belongs to one bot."""
+    from app.channels import service as svc
+
+    hits: list[str] = []
+
+    def _mk(account: str, ok: bool):
+        async def _md(receive_id, text, *, receive_id_type="chat_id", account_id="", title="", triggered_by=""):
+            hits.append(account)
+            if not ok:
+                raise RuntimeError("230002 bot is not in the chat")
+            return {"ok": True, "delivery": "ok"}
+
+        return SimpleNamespace(
+            is_running=True,
+            _instance_account_id=account,
+            send_proactive_markdown=_md,
+        )
+
+    service = svc.ChannelService.__new__(svc.ChannelService)
+    service._channels = {
+        "feishu:wrong-bot": _mk("wrong-bot", ok=False),
+        "feishu:right-bot": _mk("right-bot", ok=True),
+    }
+
+    out = await service.push_text("feishu", "ou_someone", "hi")
+
+    assert out["ok"] is True
+    assert hits == ["right-bot"], "first bot that owns the id wins; probe stops there"
+
+
+@pytest.mark.asyncio
+async def test_push_text_feishu_unnamed_probe_reports_failure_when_no_bot_owns_it():
+    from app.channels import service as svc
+
+    async def _md(*_a, **_k):
+        raise RuntimeError("230002 bot is not in the chat")
+
+    service = svc.ChannelService.__new__(svc.ChannelService)
+    service._channels = {
+        "feishu:a": SimpleNamespace(is_running=True, _instance_account_id="a", send_proactive_markdown=_md),
+        "feishu:b": SimpleNamespace(is_running=True, _instance_account_id="b", send_proactive_markdown=_md),
+    }
+
+    out = await service.push_text("feishu", "ou_nobody", "hi")
+
+    assert out["ok"] is False
+    assert "230002" in out["error"]
+    assert out["hint"]
+
+
+@pytest.mark.asyncio
+async def test_push_text_feishu_named_bot_never_switches_identity():
+    """A named account that is offline is an error, not a silent re-route."""
+    from app.channels import service as svc
+
+    async def _md(*_a, **_k):
+        raise AssertionError("must not send through another bot")
+
+    service = svc.ChannelService.__new__(svc.ChannelService)
+    service._channels = {"feishu:other": SimpleNamespace(is_running=True, send_proactive_markdown=_md)}
+
+    with pytest.raises(RuntimeError):
+        await service.push_text("feishu", "ou_someone", "hi", account_id="sales-bot")
+
+
+@pytest.mark.asyncio
+async def test_push_text_feishu_honours_explicit_receive_id_type():
+    """Legacy /feishu/push declares receive_id_type; the id prefix cannot reveal it."""
+    from app.channels import service as svc
+
+    seen: list[str] = []
+
+    async def _md(receive_id, text, *, receive_id_type="chat_id", account_id="", title="", triggered_by=""):
+        seen.append(receive_id_type)
+        return {"ok": True, "delivery": "ok"}
+
+    service = svc.ChannelService.__new__(svc.ChannelService)
+    service._channels = {"feishu": SimpleNamespace(is_running=True, send_proactive_markdown=_md)}
+
+    await service.push_text(
+        "feishu", "9434ab", "hi", extra_metadata={"receive_id_type": "user_id"}
+    )
+    assert seen == ["user_id"]

@@ -170,3 +170,71 @@ async def test_feishu_push_markdown_with_explicit_account_does_not_probe():
 
     assert svc._channels["feishu:aaa"].sent == []
     assert svc._channels["feishu:bbb"].sent == [("oc_1", "chat_id")]
+
+
+def _feishu_svc_soft(*account_ids: str, fail_ok_false: tuple[str, ...] = ()) -> ChannelService:
+    """Feishu bots whose send **returns** ``{"ok": False}`` instead of raising.
+
+    ``FeishuChannel.send_proactive_markdown`` funnels through the message bus,
+    and the bus reports an API rejection as a return value, not an exception.
+    A probe loop that only guards with ``try/except`` therefore treats the first
+    (wrong) bot's failure as success: the reminder is audited as ``error`` while
+    the automation reports ``push: ok``, and the correct bot is never tried.
+    """
+    svc = ChannelService(channels_config={})
+
+    class _Ch:
+        is_running = True
+
+        def __init__(self, aid: str) -> None:
+            self.aid = aid
+            self.sent: list[str] = []
+
+        async def send_proactive_markdown(
+            self, receive_id, text, *, receive_id_type="chat_id", account_id="", **kw
+        ):
+            if self.aid in fail_ok_false:
+                return {
+                    "ok": False,
+                    "delivery": "callback_error",
+                    "error": "Feishu message.create failed: code=99992361, msg=open_id cross app",
+                }
+            self.sent.append(receive_id)
+            return {"ok": True, "delivery": "ok", "error": ""}
+
+    for aid in account_ids:
+        svc._channels[f"feishu:{aid}"] = _Ch(aid)
+    return svc
+
+
+async def test_probe_continues_past_a_bot_that_returns_ok_false():
+    """ok=False must count as failure so the next bot still gets a turn."""
+    svc = _feishu_svc_soft("aaa", "bbb", fail_ok_false=("aaa",))
+
+    await svc.feishu_push_markdown("ou_x", "hi", receive_id_type="open_id")
+
+    assert svc._channels["feishu:aaa"].sent == []
+    assert svc._channels["feishu:bbb"].sent == ["ou_x"]
+
+
+async def test_probe_raises_when_every_bot_returns_ok_false():
+    svc = _feishu_svc_soft("aaa", "bbb", fail_ok_false=("aaa", "bbb"))
+
+    try:
+        await svc.feishu_push_markdown("ou_y", "hi", receive_id_type="open_id")
+    except RuntimeError as e:
+        assert "No running Feishu account could deliver" in str(e)
+        assert "open_id cross app" in str(e)
+    else:  # pragma: no cover
+        raise AssertionError("ok=False must not be reported as a delivered push")
+
+
+async def test_explicit_account_reports_ok_false_as_failure():
+    svc = _feishu_svc_soft("aaa", "bbb", fail_ok_false=("bbb",))
+
+    try:
+        await svc.feishu_push_markdown("oc_1", "hi", account_id="bbb")
+    except RuntimeError as e:
+        assert "open_id cross app" in str(e)
+    else:  # pragma: no cover
+        raise AssertionError("explicit-account send must not swallow ok=False")

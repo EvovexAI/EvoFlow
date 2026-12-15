@@ -28,6 +28,7 @@ PREFERRED_PRIMARY_IDS = (
     "qwen3.8-flash",
     "qwen3.8-max",
     "glm-5.4",
+    "deepseek-v4.1-flash-1214",
     "deepseek-v4.1-flash",
     "qwen3.7-plus",
 )
@@ -53,10 +54,11 @@ _SKIP_SUBSTR = (
     "realtime",
 )
 
-# Official 套餐概览 chat IDs（个人版，对齐 2026-12-09 百炼 Token Plan 个人版）
+# Official 套餐概览 chat IDs（个人版，对齐 2026-12-15 百炼 Token Plan 个人版）
 # 2026-11-21：去掉「全家 256K/65K」占位，按官方 context / max_output 写入。
-# 2026-12-09：新增 glm-5.4、decision-model；qwen4-max-preview 已下线（仍可路由到 qwen4-max）；
-# decision-model-preview 即将下线；视频能力新增 happywan。
+# 2026-12-09：新增 glm-5.4、decision-model、happywan。
+# 2026-12-15：新增 deepseek-v4.1-flash-1214；官方表已移除 qwen4-max-preview /
+# decision-model-preview（preview 调用仍可能路由，但目录不再写入）。
 TOKEN_PLAN_CHAT_MODELS: list[dict[str, Any]] = [
     {
         "id": "auto",
@@ -77,16 +79,6 @@ TOKEN_PLAN_CHAT_MODELS: list[dict[str, Any]] = [
         "vision": True,
         "reasoning": True,
         "min_tier": "lite",
-    },
-    {
-        "id": "qwen4-max-preview",
-        "label": "Qwen 4 Max Preview",
-        "context_window": _DEFAULT_CONTEXT,
-        "max_output": _DEEPSEEK_MAX_OUT,  # 393216，思考与回答共享
-        "vision": True,
-        "reasoning": True,
-        "min_tier": "lite",
-        "notes": "已下线；仍可调用并自动路由至 qwen4-max，按 qwen4-max 计费；建议改用 qwen4-max",
     },
     {
         "id": "qwen3.8-max",
@@ -134,6 +126,16 @@ TOKEN_PLAN_CHAT_MODELS: list[dict[str, Any]] = [
         "vision": True,
         "reasoning": True,
         "min_tier": "lite",
+    },
+    {
+        "id": "deepseek-v4.1-flash-1214",
+        "label": "DeepSeek V4.1 Flash 1214",
+        "context_window": _DEFAULT_CONTEXT,
+        "max_output": _DEEPSEEK_MAX_OUT,
+        "vision": True,
+        "reasoning": True,
+        "min_tier": "lite",
+        "notes": "2026-12-15 上线；夜间 5 折（22:00–08:00）",
     },
     {
         "id": "deepseek-v4.1-flash",
@@ -221,16 +223,6 @@ TOKEN_PLAN_CHAT_MODELS: list[dict[str, Any]] = [
         "reasoning": False,
         "min_tier": "lite",
         "notes": "领域决策模型；调用消耗 Credits",
-    },
-    {
-        "id": "decision-model-preview",
-        "label": "Decision Model Preview",
-        "context_window": _DEFAULT_CONTEXT,
-        "max_output": 65_536,
-        "vision": False,
-        "reasoning": False,
-        "min_tier": "lite",
-        "notes": "即将下线；限时调用不消耗 Credits；建议迁移 decision-model",
     },
 ]
 

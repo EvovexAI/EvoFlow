@@ -642,3 +642,5 @@ evopanel/src-tauri/gen/
 # Local AIGC craft drafts (not product source)
 backend/craft/
 
+
+evopanel/dist-build-logs/

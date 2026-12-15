@@ -50,16 +50,18 @@ def test_chat_models_and_media_defaults():
     assert "auto" in ids
     assert "qwen3.8-max" in ids
     assert "qwen4-max" in ids
-    assert "qwen4-max-preview" in ids
+    assert "qwen4-max-preview" not in ids
     assert "glm-5.4" in ids
     assert "decision-model" in ids
-    assert "decision-model-preview" in ids
+    assert "decision-model-preview" not in ids
     assert "deepseek-v4.1-flash" in ids
+    assert "deepseek-v4.1-flash-1214" in ids
     assert "wan2.7-image" not in ids
     by_id = {m["id"]: m for m in models}
     assert by_id["glm-5.4"]["vision"] is True
     assert by_id["decision-model"]["vision"] is True
-    assert "下线" in str(by_id["qwen4-max-preview"].get("notes") or "")
+    assert by_id["deepseek-v4.1-flash-1214"]["vision"] is True
+    assert by_id["deepseek-v4.1-flash-1214"]["max_output"] == 393_216
     media = default_media_models_for_tier("essential")
     assert media["image"]
     assert media["video"]

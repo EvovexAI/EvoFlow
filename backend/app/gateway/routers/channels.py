@@ -596,7 +596,20 @@ async def feishu_push(request: Request, body: FeishuPushRequest) -> FeishuPushRe
         raise HTTPException(status_code=503, detail="Channel service is not running.")
 
     try:
-        await service.feishu_push_markdown(body.receive_id, body.text, receive_id_type=body.receive_id_type)
+        # Thin wrapper: same unified implementation as POST /push, keeping this
+        # legacy route + its push-secret auth and response shape alive for
+        # existing schedulers.
+        result = await service.push_text(
+            "feishu",
+            body.receive_id,
+            body.text,
+            extra_metadata={"receive_id_type": body.receive_id_type},
+        )
+        if not result.get("ok"):
+            raise RuntimeError(
+                str(result.get("error") or "Feishu message.create failed")
+                + (f"：{result.get('hint')}" if result.get("hint") else "")
+            )
     except RuntimeError as e:
         msg = str(e)
         # Feishu Open Platform rejected the request (bad chat_id, bot not in group, scope, etc.)
@@ -652,11 +665,17 @@ async def weixin_push(request: Request, body: WeixinPushRequest) -> WeixinPushRe
         raise HTTPException(status_code=503, detail="Channel service is not running.")
 
     try:
-        result = await service.weixin_push_text(
+        # Thin wrapper over the unified implementation (channel=weixin). The
+        # weixin branch keeps its own cold-push primitive + diagnostics, so the
+        # extra fields this response exposes still come from the same code path.
+        result = await service.push_text(
+            "weixin",
             body.chat_id,
             body.text,
             account_id=body.account_id,
         )
+        if not result.get("ok"):
+            raise RuntimeError(str(result.get("error") or "send failed"))
     except RuntimeError as e:
         msg = str(e)
         status = 503 if "not running" in msg or "not support" in msg else 400
@@ -687,12 +706,21 @@ class ChannelPushRequest(BaseModel):
 
     channel: str = Field(..., min_length=1, max_length=32, description="feishu / weixin / wecom / dingtalk / slack / telegram")
     chat_id: str = Field(..., min_length=1, max_length=256, description="目标会话 id（群 chat_id 或用户 open_id / iLink user_id）")
-    text: str = Field(..., min_length=1, max_length=49_000, description="正文（飞书/企微/钉钉按 markdown 卡片下发）")
+    text: str = Field(
+        default="",
+        max_length=49_000,
+        description="正文（飞书/企微/钉钉按 markdown 卡片下发）。只发附件时可留空。",
+    )
     title: str = Field(default="", max_length=256, description="可选加粗标题")
     account_id: str = Field(
         default="",
         max_length=128,
         description="多账号渠道必填（员工 bot / 第二个机器人），单实例留空走主实例。",
+    )
+    paths: list[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description="可选附件（本地绝对路径或 http(s) 链接）；图文一并下发。",
     )
 
 
@@ -740,6 +768,7 @@ async def push_to_explicit_chat(request: Request, body: ChannelPushRequest) -> C
             body.text,
             account_id=body.account_id,
             title=body.title,
+            paths=list(body.paths or []),
         )
     except ChannelAccountAmbiguous as e:
         # Channel healthy, several bots online, none named: 409 (caller must pick).

@@ -42,6 +42,7 @@ def test_channels_my_routes_from_session_key(monkeypatch):
 
 
 def test_send_message_explicit_route_uses_chosen(monkeypatch):
+    """An allowlisted explicit route goes through the ONE unified sender."""
     captured: dict = {}
 
     def _allowed(*, agent_code, channel, target_id, session_key=""):
@@ -54,7 +55,7 @@ def test_send_message_explicit_route_uses_chosen(monkeypatch):
             "account_id": "content-ops",
         }
 
-    def _chosen(
+    def _unified(
         *,
         channel,
         target_id,
@@ -62,8 +63,7 @@ def test_send_message_explicit_route_uses_chosen(monkeypatch):
         paths=None,
         title="",
         account_id="",
-        agent_code="",
-        thread_id="",
+        return_none_if_unavailable=False,
     ):
         captured.update(
             {
@@ -71,7 +71,6 @@ def test_send_message_explicit_route_uses_chosen(monkeypatch):
                 "target_id": target_id,
                 "text": text,
                 "account_id": account_id,
-                "agent_code": agent_code,
             }
         )
         return {
@@ -83,7 +82,12 @@ def test_send_message_explicit_route_uses_chosen(monkeypatch):
         }
 
     monkeypatch.setattr("evoflow.runtime.ports.route_allowed_for_agent", _allowed)
-    monkeypatch.setattr("evoflow.runtime.ports.push_to_chosen_target", _chosen)
+    # Single implementation: no second sender (push_to_chosen_target) may run.
+    monkeypatch.setattr(H, "_push_via_unified_entry", _unified)
+    monkeypatch.setattr(
+        "evoflow.runtime.ports.push_to_chosen_target",
+        lambda **_k: (_ for _ in ()).throw(AssertionError("must use unified push_text")),
+    )
     monkeypatch.setattr(
         "evoflow.runtime.ports.push_to_inbound_origin",
         lambda **_k: (_ for _ in ()).throw(AssertionError("must not use origin")),

@@ -63,4 +63,4 @@
 
 改完后更新本文件顶部「上次核对」日期（建议在 PR 描述里写官方 changelog 链接）。
 
-上次核对：2026-12-09（火山 Agent：新增 minimax-m4；glm-5.4 改为多模态；kimi-k2.8-preview 最大输出 128K。火山 Coding：已列入 glm-5.4。百炼 Token：新增 glm-5.4 / decision-model / happywan；qwen4-max-preview 已下线说明；百炼 Coding 仍为 qwen3.7/3.6-plus、kimi-k2.5、glm-5、MiniMax-M2.5）
+上次核对：2026-12-15（百炼 Token：新增 deepseek-v4.1-flash-1214；目录移除 qwen4-max-preview / decision-model-preview。火山 Agent/Coding、百炼 Coding 相对 12-09 无新增对话模型）

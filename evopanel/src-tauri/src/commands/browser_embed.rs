@@ -3522,10 +3522,21 @@ fn client_origin_physical(parent: &WebviewWindow) -> Result<(i32, i32), String> 
 
 /// 工具栏刷新：对已存在的嵌入 WebView2 执行 `location.reload()`。
 ///
+/// Soft-decouple 常把 HWND 停在 boot blank，而地址栏已是真实 URL。此时
+/// ``location.reload()`` 只会重载空白页并「成功」返回 —— 用户看见右侧一直白。
+/// 若当前是占位空白且 bridge 有意图/缓存 URL，改为 navigate 到该地址。
+///
 /// 预览卡直开时 HWND 已由 upsert 导航，但 Gateway CDP 可能尚未绑定会话 thread；
 /// 走 Tauri 原生 eval 可绕过 `/browser-command` 鉴权空操作。
+/// `url`: optional chrome/address-bar page. Soft-decouple mount often never
+/// notes intent (place_only blank); FE should pass the visible page so blank
+/// reload becomes navigate instead of reloading the placeholder.
 #[tauri::command]
-pub async fn browser_embed_reload(app: tauri::AppHandle, thread_id: String) -> Result<bool, String> {
+pub async fn browser_embed_reload(
+    app: tauri::AppHandle,
+    thread_id: String,
+    url: Option<String>,
+) -> Result<bool, String> {
     let label = webview_label_for_thread(&thread_id);
     let Some(window) = app.get_webview_window(&label) else {
         browser_cdp_server::log_line(&format!(
@@ -3533,6 +3544,60 @@ pub async fn browser_embed_reload(app: tauri::AppHandle, thread_id: String) -> R
         ));
         return Ok(false);
     };
+
+    // Probe current href via guest bridge when possible; fall back to intent cache.
+    let href_now = app
+        .try_state::<super::browser_embed_bridge::EmbedBridge>()
+        .and_then(|bridge| {
+            bridge
+                .request_eval_http(
+                    &label,
+                    "try{location.href||''}catch(e){''}",
+                )
+                .ok()
+                .and_then(|v| v.as_str().map(|s| s.to_string()))
+        })
+        .unwrap_or_default();
+
+    let override_url = url
+        .as_deref()
+        .map(str::trim)
+        .filter(|u| !u.is_empty() && !is_embed_boot_placeholder(u))
+        .map(|u| u.to_string());
+    let restore = override_url.or_else(|| {
+        app.try_state::<super::browser_embed_bridge::EmbedBridge>()
+            .and_then(|b| b.cached_intent(&label).or_else(|| b.cached_url(&label)))
+            .filter(|u| !is_embed_boot_placeholder(u))
+    });
+
+    if is_embed_boot_placeholder(&href_now) {
+        if let Some(raw) = restore {
+            if let Ok(ru) = normalize_target_url(&raw) {
+                browser_cdp_server::log_line(&format!(
+                    "[browser-embed] reload blank→navigate label={label} href={href_now} -> {ru}"
+                ));
+                if let Some(bridge) =
+                    app.try_state::<super::browser_embed_bridge::EmbedBridge>()
+                {
+                    bridge.note_intent(&label, ru.as_str());
+                    bridge.note_url(&label, ru.as_str());
+                }
+                return match window.navigate(ru) {
+                    Ok(()) => Ok(true),
+                    Err(e) => {
+                        browser_cdp_server::log_line(&format!(
+                            "[browser-embed] reload blank→navigate FAILED {label}: {e}"
+                        ));
+                        Err(e.to_string())
+                    }
+                };
+            }
+        }
+        browser_cdp_server::log_line(&format!(
+            "[browser-embed] reload on blank with no restore url label={label} href={href_now}"
+        ));
+    }
+
     match window.eval("try{location.reload()}catch(e){}") {
         Ok(()) => {
             browser_cdp_server::log_line(&format!(
