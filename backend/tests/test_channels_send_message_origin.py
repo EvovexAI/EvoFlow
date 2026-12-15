@@ -38,7 +38,10 @@ def test_channels_send_message_uses_origin_not_agent_picker(monkeypatch):
     )
     # Explicit-route args must not reach a live Gateway (would send for real and
     # make the assertion depend on whether a Gateway happens to be running).
+    # The explicit route is unallowable here, so it degrades to the origin push —
+    # that is the behaviour under test.
     monkeypatch.setattr(H, "_gateway_channels_http", lambda *a, **k: None)
+    monkeypatch.setattr(H, "_push_via_unified_entry", lambda **k: None)
     monkeypatch.setattr(H, "channels_my_routes", lambda *a, **k: {"ok": True, "targets": []})
 
     out = H.channels_send_message(

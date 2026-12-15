@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.82] - 2026-12-15
+
+相对 **1.3.81**：内置浏览器空白重载；IM 推送；百炼 Token 套餐目录。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.82.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **内置浏览器刷新白屏**：软解耦占位页改为导航到地址栏真实 URL
+- **IM / 微信主动推送**：账号解析与推送重试
+
+### Changed
+
+- **百炼 Token 套餐**：新增 deepseek-v4.1-flash-1214；清理 preview 项
+
 ## [1.3.81] - 2026-12-15
 
 相对 **1.3.80**：IM 回推路由；浏览器驾驭锁；清理/递归/V4 冷水合与协作完成提示。

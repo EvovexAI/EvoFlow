@@ -5336,9 +5336,68 @@ def channels_proactive_push(args: dict[str, Any]) -> dict[str, Any]:
     text = _arg_str(args, "text", "message", "content", "body")
     title = _arg_str(args, "title")
     account_id = _arg_str(args, "account_id", "accountId", "bot_id", "botId")
+    raw_paths = args.get("paths")
+    if raw_paths is None:
+        raw_paths = args.get("files")
+    if raw_paths is None:
+        raw_paths = args.get("attachments")
+    path_list: list[str] = []
+    if isinstance(raw_paths, str) and raw_paths.strip():
+        path_list = [raw_paths.strip()]
+    elif isinstance(raw_paths, list):
+        path_list = [str(p).strip() for p in raw_paths if str(p or "").strip()]
+    single_path = _arg_str(args, "path", "file", "file_path", "filePath", "image", "image_url", "imageUrl")
+    if single_path and single_path not in path_list:
+        path_list.append(single_path)
+
     if not chat_id:
         raise ValidationError("chat_id required（目标会话 id / open_id / iLink user_id）")
-    if not text:
+    if not text and not path_list:
+        raise ValidationError("text required")
+
+    return _push_via_unified_entry(
+        channel=channel,
+        target_id=chat_id,
+        text=text,
+        paths=path_list,
+        title=title,
+        account_id=account_id,
+    )
+
+
+def _push_via_unified_entry(
+    *,
+    channel: str,
+    target_id: str,
+    text: str = "",
+    paths: list[str] | None = None,
+    title: str = "",
+    account_id: str = "",
+    return_none_if_unavailable: bool = False,
+) -> dict[str, Any] | None:
+    """The ONE proactive-send implementation (``ChannelService.push_text``).
+
+    Every entry point funnels here so the six channels have a single account
+    resolution, a single delivery audit and a single failure vocabulary:
+
+    - ``channels.push``            → this function
+    - ``channels.send_message``    → this function (explicit route)
+    - ``channels.weixin_push``     → ``channels.push`` with channel=weixin
+    - ``POST /api/channels/push``  → same service method via HTTP
+
+    Kept as a function (not inlined) so callers can't drift again.
+    """
+    channel = str(channel or "").strip().lower()
+    chat_id = str(target_id or "").strip()
+    body = str(text or "").strip()
+    title_s = str(title or "").strip()
+    acct = str(account_id or "").strip()
+    path_list = [str(p).strip() for p in (paths or []) if str(p or "").strip()]
+    if not channel:
+        raise ValidationError("channel required（feishu / weixin / wecom / dingtalk / slack / telegram）")
+    if not chat_id:
+        raise ValidationError("chat_id required（目标会话 id / open_id / iLink user_id）")
+    if not body and not path_list:
         raise ValidationError("text required")
 
     try:
@@ -5348,23 +5407,25 @@ def channels_proactive_push(args: dict[str, Any]) -> dict[str, Any]:
     except Exception as exc:
         raise ValidationError(f"channel service unavailable: {exc}") from exc
 
-    payload = {
-        "channel": channel,
-        "chat_id": chat_id,
-        "text": text,
-        "title": title,
-        "account_id": account_id,
-    }
-
     if service is None:
-        # LangGraph/harness process owns no ChannelService — hop to the Gateway.
+        # LangGraph/harness process owns no ChannelService — hop to the Gateway,
+        # which runs the very same service method.
         http_res = _gateway_channels_http(
             "POST",
             "/push",
-            json_body=payload,
+            json_body={
+                "channel": channel,
+                "chat_id": chat_id,
+                "text": body,
+                "title": title_s,
+                "account_id": acct,
+                "paths": path_list,
+            },
             timeout=60.0,
         )
         if http_res is None:
+            if return_none_if_unavailable:
+                return None
             raise ValidationError(
                 "channel service unavailable（请确认 Gateway 已启动并加载 channels.push 路由）"
             )
@@ -5381,9 +5442,10 @@ def channels_proactive_push(args: dict[str, Any]) -> dict[str, Any]:
             service.push_text(
                 channel,
                 chat_id,
-                text,
-                account_id=account_id,
-                title=title,
+                body,
+                account_id=acct,
+                title=title_s,
+                paths=path_list,
             )
         )
     except RuntimeError as exc:
@@ -5515,13 +5577,13 @@ def channels_send_message(args: dict[str, Any]) -> dict[str, Any]:
     # A route the caller named must be *positively* validated before a single
     # byte leaves the process: agents routinely stamp `channel`/`chat_id` from
     # memory ("last time it was WeCom"), and an unvalidated route used to fall
-    # straight through to the Gateway `/push-to-target` — i.e. a wrong-bot send
-    # to a chat nobody authorised. An unvalidated route now degrades to the
-    # inbound-origin push below (authoritative), or errors without an origin.
+    # straight through to the Gateway — i.e. a wrong-bot send to a chat nobody
+    # authorised. An unvalidated route degrades to the inbound-origin push
+    # below (authoritative), or errors when there is no origin to fall back to.
     if has_explicit_im:
         agent_code = _resolve_push_agent_code(args, session_key=sk)
         try:
-            from evoflow.runtime.ports import push_to_chosen_target, route_allowed_for_agent
+            from evoflow.runtime.ports import route_allowed_for_agent
         except Exception as exc:
             raise ValidationError(f"channel push port unavailable: {exc}") from exc
 
@@ -5545,48 +5607,24 @@ def channels_send_message(args: dict[str, Any]) -> dict[str, Any]:
                 reason,
             )
             has_explicit_im = False
-        elif allowed is None:
-            # Offline process: ask Gateway to validate+send. The Gateway re-runs
-            # the same allowlist check, so an unvalidated route cannot slip in.
-            result = _gateway_channels_http(
-                "POST",
-                "/push-to-target",
-                json_body={
-                    "channel": route_ch,
-                    "target_id": route_tid,
-                    "text": text,
-                    "paths": paths,
-                    "title": title,
-                    "agent_code": agent_code,
-                },
-                timeout=60.0,
-            )
         else:
-            acct = str(allowed.get("account_id") or "").strip()
-            result = push_to_chosen_target(
+            # Single implementation rule: an explicit route is just a targeted
+            # push, so it goes through the same ``push_text`` as channels.push.
+            # Keeping a second sender here (push_to_chosen_target) meant two
+            # account-resolution paths, two audit branches and two failure
+            # vocabularies for one feature — which is exactly why a bot could
+            # "succeed" on one door and fail on the other.
+            # ``allowed is None`` (no adapter registered) also lands here: the
+            # unified helper falls back to Gateway HTTP by itself.
+            result = _push_via_unified_entry(
                 channel=route_ch,
                 target_id=route_tid,
                 text=text,
                 paths=paths,
                 title=title,
-                account_id=acct,
-                agent_code=agent_code,
+                account_id=str((allowed or {}).get("account_id") or "").strip(),
+                return_none_if_unavailable=True,
             )
-            if result is None:
-                result = _gateway_channels_http(
-                    "POST",
-                    "/push-to-target",
-                    json_body={
-                        "channel": route_ch,
-                        "target_id": route_tid,
-                        "text": text,
-                        "paths": paths,
-                        "title": title,
-                        "account_id": acct,
-                        "agent_code": agent_code,
-                    },
-                    timeout=60.0,
-                )
 
         if has_explicit_im and result is None:
             if not sk:

@@ -293,7 +293,7 @@ function renderPage(activeTab = 'tasks') {
       <div class="cron-header">
         <div class="cron-head-copy">
           <h1 class="page-title cron-title">自动化</h1>
-          <p class="page-desc cron-subtitle">到点自动跑：定时任务、运行记录与结果推送都在这里。</p>
+          <p class="page-desc cron-subtitle">定时任务＝到点跑一次提示词，跑完算完、不归属某个员工；员工自己的巡检看「BOT 巡检」，那里按员工排班走、有巡检记录，改排班去员工页。临时一次性的事传具体时间点即可，别建每日 cron。</p>
         </div>
         <div class="cron-toolbar">
           <button type="button" class="cron-icon-btn" id="cronRefreshBtn" data-action="refresh" aria-label="刷新任务列表" title="刷新">

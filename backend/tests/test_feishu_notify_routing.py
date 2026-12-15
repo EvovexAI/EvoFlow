@@ -126,7 +126,7 @@ def test_push_tree_receipt_unbound_skips_without_sending(
     )
     channel = MagicMock()
     channel.send_proactive_markdown = AsyncMock()
-    monkeypatch.setattr("evoflow.proactive.feishu_notify._feishu_channel", lambda: channel)
+    monkeypatch.setattr("evoflow.proactive.feishu_notify._feishu_channel", lambda *_a, **_k: channel)
 
     mid = asyncio.run(
         push_collab_tree_receipt(
@@ -170,7 +170,7 @@ def test_push_tree_receipt_sends_as_bound_role_bot(
 
     channel = MagicMock()
     channel.send_proactive_markdown = AsyncMock(return_value=None)
-    monkeypatch.setattr("evoflow.proactive.feishu_notify._feishu_channel", lambda: channel)
+    monkeypatch.setattr("evoflow.proactive.feishu_notify._feishu_channel", lambda *_a, **_k: channel)
 
     mid = asyncio.run(
         push_collab_tree_receipt(

@@ -140,7 +140,7 @@ AGENT_PLAN_CHAT_MODELS: list[dict[str, Any]] = [
         "reasoning": True,
         "min_tier": "small",
         "thinking_always_on": True,
-        "notes": "glm-latest；默认开启思考，不支持关闭",
+        "notes": "默认开启思考，不支持关闭",
     },
     {
         "id": "kimi-k2.8-preview",

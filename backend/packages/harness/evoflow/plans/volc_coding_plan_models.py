@@ -110,7 +110,7 @@ CODING_PLAN_CHAT_MODELS: list[dict[str, Any]] = [
         "reasoning": True,
         "min_tier": "lite",
         "thinking_always_on": True,
-        "notes": "glm-latest；默认开启思考；抵扣系数较高",
+        "notes": "默认开启思考；抵扣系数较高",
     },
     {
         "id": "kimi-k2.8-preview",

@@ -1473,7 +1473,7 @@ def _build_registry() -> dict[str, PlatformAction]:
         _A(
             "channels.send_message",
             "channels",
-            "推送文本/图片/文件：默认回推当前进线；指定渠道先 my_routes 再传 channel+target_id（或 target=feishu:oc_…）；部门群 sticky 或 dept_id",
+            "推送文本/图片/文件：默认回推当前进线；显式指定目标时与 channels.push 同一条实现，先 channels.my_routes 再传 channel+target_id（或 target=feishu:oc_…）；部门群 sticky 或 dept_id",
             "write",
             "text?, paths?/files?/image_url?/file_path?, title?, channel+target_id?/target?, dept_id?/target?=dept_group?, confirm=true",
             H.channels_send_message,
@@ -1484,9 +1484,9 @@ def _build_registry() -> dict[str, PlatformAction]:
         _A(
             "channels.push",
             "channels",
-            "主动给指定渠道的指定会话发一条消息（无需进线会话）。六渠道统一入口：feishu/slack/telegram 可随时冷推；wecom 单聊可冷推、群聊需近期进线；weixin 依赖对方最近一次进线的 context_token；dingtalk 仅在进线会话 ~2 小时内可发。失败返回 ok=false 并带 hint",
+            "主动给指定渠道的指定会话发一条消息（无需进线会话）。六渠道唯一出口：feishu/slack/telegram 可随时冷推；wecom 单聊可冷推、群聊需近期进线；weixin 依赖对方最近一次进线的 context_token；dingtalk 仅在进线会话 ~2 小时内可发。支持 paths 图文一起发。失败返回 ok=false 并带 hint",
             "write",
-            "channel, chat_id, text, title?, account_id?, confirm=true",
+            "channel, chat_id, text?, title?, account_id?, paths?, confirm=true",
             H.channels_proactive_push,
             "给三天没回的客户发个跟进",
             "把日报推到飞书群",
@@ -1495,7 +1495,7 @@ def _build_registry() -> dict[str, PlatformAction]:
         _A(
             "channels.weixin_push",
             "channels",
-            "微信专用快捷入口（等价 channels.push 且 channel=weixin）。依赖对方最近给该 bot 发消息留下的 context_token；陌生好友/凭证过期发不出去，返回 ok=false 并带 hint",
+            "旧名兼容：等价 channels.push 且 channel=weixin（内部同一条实现，不要当成独立能力）",
             "write",
             "chat_id, text, account_id?, confirm=true",
             H.channels_weixin_push,

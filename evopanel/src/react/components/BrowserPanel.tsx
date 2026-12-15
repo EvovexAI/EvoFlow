@@ -1033,8 +1033,6 @@ function BrowserEmbedHost({
         failMount('embed upsert failed', '内嵌浏览器启动失败')
         return
       }
-      // Ack chrome URL only (pageUrl effect is chrome-only; does not load HWND).
-      if (pageUrlNow) lastNavigatedRef.current = pageUrlNow
       dbgLog(`[browser-embed] cdp ready thread=${tid} label=${info.webviewLabel}`)
       const ok = await registerBrowserEmbedCdp(tid, info.cdpUrl)
       dbgLog(`[browser-embed] cdp register ok=${ok} url=${info.cdpUrl.slice(0, 60)}`)
@@ -1042,6 +1040,29 @@ function BrowserEmbedHost({
         dbgWarn(`[browser-embed] cdp register rejected by backend thread=${tid}`)
         failMount('embed cdp register failed', '无法注册浏览器 CDP')
         return
+      }
+      // Soft-decouple mount leaves HWND on boot blank; chrome URL alone never loads.
+      // Seed one real navigate when the panel opened with an http(s) address
+      // (web-embed / address bar). Without this, refresh only reloads about:blank.
+      const seedUrl = String(pageUrlRef.current || pageUrlNow || '').trim()
+      if (
+        seedUrl &&
+        isNavigableBrowserUrl(seedUrl) &&
+        !seedUrl.startsWith('about:') &&
+        !/\/browser-embed\/blank(?:\?|#|$)/i.test(seedUrl)
+      ) {
+        markUserNavigateIntent(seedUrl)
+        dbgLog(`[browser-embed] seed navigate after placeOnly url=${seedUrl}`)
+        await ensureNativeEmbed({
+          url: seedUrl,
+          stageId: stageIdRef.current,
+          reason: 'panel-mount-seed',
+          replace: true,
+        })
+        lastNavigatedRef.current = seedUrl
+      } else if (pageUrlNow) {
+        // Chrome-ack only when there is nothing safe to seed.
+        lastNavigatedRef.current = pageUrlNow
       }
       dbgLog(`[browser-embed] ready thread=${tid}`)
       if (!surfaceActiveRef.current) return
@@ -1873,14 +1894,39 @@ export const BrowserPanel = memo(function BrowserPanel({
     }
     if (refreshBusy) return
     const tid = effectiveThreadId
-    dbgLog(`[browser-panel] refresh thread=${tid || '(none)'} embed=${preferEmbeddedBrowser}`)
+    const page = String(effectivePageUrl || '').trim()
+    const realPage =
+      Boolean(page) &&
+      isNavigableBrowserUrl(page) &&
+      !page.startsWith('about:') &&
+      !/\/browser-embed\/blank(?:\?|#|$)/i.test(page)
+    dbgLog(
+      `[browser-panel] refresh thread=${tid || '(none)'} embed=${preferEmbeddedBrowser} ` +
+        `realPage=${realPage ? page : '(none)'}`,
+    )
     setRefreshBusy(true)
     try {
       let reloaded = false
-      // Prefer native WebView2 reload first — works even when Gateway thread id
-      // is missing (preview / shared HWND). ACL must allow browser_embed_reload.
-      if (embedSupported) {
-        const ok = await browserEmbedReload(NATIVE_EMBED_THREAD_ID)
+      // Soft-decouple often leaves HWND on boot blank while chrome shows the URL.
+      // Reload then "succeeds" on blank and never falls through — navigate first.
+      if (realPage && embedSupported) {
+        markUserNavigateIntent(page)
+        const info = await ensureNativeEmbed({
+          url: page,
+          stageId,
+          reason: 'toolbar-refresh',
+          replace: true,
+        })
+        if (info) {
+          reloaded = true
+          dbgLog('[browser-panel] refresh via ensureNativeEmbed navigate')
+        }
+      }
+      if (!reloaded && embedSupported) {
+        const ok = await browserEmbedReload(
+          NATIVE_EMBED_THREAD_ID,
+          realPage ? page : null,
+        )
         if (ok) {
           reloaded = true
           dbgLog('[browser-panel] refresh via browser_embed_reload')
@@ -1909,14 +1955,14 @@ export const BrowserPanel = memo(function BrowserPanel({
           dbgWarn(`[browser-panel] refresh restart failed ${String(err)}`)
         }
       }
-      // Gateway CDP 失败：再试 navigate 同 URL，最后 upsert 强制贴页。
-      if (!reloaded && tid && effectivePageUrl && !effectivePageUrl.startsWith('about:')) {
-        const nav = await sendBrowserCommand(tid, 'navigate', effectivePageUrl)
+      // Gateway CDP 失败：再试 navigate 同 URL。
+      if (!reloaded && tid && realPage) {
+        const nav = await sendBrowserCommand(tid, 'navigate', page)
         if (nav) {
           reloaded = true
           applyBrowserCommandResponse({
             threadId: nav.threadId || tid,
-            pageUrl: nav.pageUrl || effectivePageUrl,
+            pageUrl: nav.pageUrl || page,
             pageTitle: nav.pageTitle,
             streamWs: nav.streamWs,
             pushHistory: false,
@@ -1924,16 +1970,7 @@ export const BrowserPanel = memo(function BrowserPanel({
           })
         }
       }
-      if (!reloaded && embedSupported && effectivePageUrl && !effectivePageUrl.startsWith('about:')) {
-        dbgWarn('[browser-panel] native embed reload missing; upsert re-nav fallback')
-        markUserNavigateIntent(effectivePageUrl)
-        await ensureNativeEmbed({
-          url: effectivePageUrl,
-          stageId,
-          reason: 'toolbar-refresh-fallback',
-          replace: true,
-        })
-      } else if (!reloaded) {
+      if (!reloaded) {
         dbgWarn('[browser-panel] refresh exhausted — no thread, no url, reload ACL denied?')
       }
       setRefreshNonce((n) => n + 1)

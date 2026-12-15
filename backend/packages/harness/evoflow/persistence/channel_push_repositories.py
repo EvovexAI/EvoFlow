@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from datetime import datetime, timezone
 from typing import Any
 
 from evoflow.persistence.db import get_db
@@ -18,6 +19,9 @@ logger = logging.getLogger(__name__)
 _PAYLOAD_MAX = 4000
 _SUMMARY_MAX = 800
 _TITLE_MAX = 240
+# Mirror hooks fire within seconds of the adapter's own record; anything
+# older is a *different* push and must not be swallowed by dedup.
+_DEDUP_WINDOW_S = 60.0
 
 
 def new_push_id() -> str:
@@ -130,6 +134,10 @@ def safe_record_push(**kwargs: Any) -> str | None:
             if push_dedup_exists(
                 channel=ch, direction=dr,
                 external_message_id=ext, receive_id=rid,
+                # Same chat id probed against several bots: an earlier failure
+                # from the wrong bot must not swallow the success row from the
+                # bot that actually owns the id.
+                sender_account_id=str(kwargs.get("sender_account_id") or "").strip(),
             ):
                 return None
     except Exception:
@@ -1137,13 +1145,26 @@ def push_dedup_exists(
     direction: str,
     external_message_id: str = "",
     receive_id: str = "",
+    sender_account_id: str = "",
 ) -> bool:
     """Return True if a push-log row with this identity already exists.
 
-    The identity is ``(channel, direction, receive_id)`` plus, when the
-    caller has one, ``external_message_id``. Used by ``safe_record_push`` to
-    avoid double-recording when both the channel adapter and the central
-    bus/manager mirror fire on the same interaction.
+    The identity is ``(channel, direction, receive_id, sender_account_id)`` plus,
+    when the caller has one, ``external_message_id``. Used by
+    ``safe_record_push`` to avoid double-recording when both the channel adapter
+    and the central bus/manager mirror fire on the same interaction.
+
+    ``sender_account_id`` is part of the identity on purpose: on a multi-bot
+    install the same chat id is probed against several bots, and an earlier
+    *failure* row from the wrong bot used to swallow the later *success* row
+    from the right bot — the audit then showed only "cross app" errors while
+    the message had actually been delivered.
+
+    Without ``external_message_id`` the match is time-bounded: only a row
+    written within the last few seconds counts as the same interaction
+    (the mirror hook fires right after the adapter's own record). An
+    unbounded match let an old row swallow every later push to the same
+    chat — audit rows vanished for the rest of the day.
     """
     ch = str(channel or "").strip().lower()
     dr = str(direction or "").strip().lower()
@@ -1151,35 +1172,43 @@ def push_dedup_exists(
     if not ch or not dr or not rid:
         return False
     ext = str(external_message_id or "").strip()
+    acct = str(sender_account_id or "").strip()
     try:
         if ext:
-            row = (
-                get_db()
-                .execute(
-                    """
-                    SELECT 1 FROM evoflow_channel_push_log
-                    WHERE channel = ? AND direction = ?
-                      AND receive_id = ? AND external_message_id = ?
-                    ORDER BY created_at DESC LIMIT 1
-                    """,
-                    (ch, dr, rid, ext),
-                )
-                .fetchone()
+            sql = (
+                "SELECT 1 FROM evoflow_channel_push_log "
+                "WHERE channel = ? AND direction = ? AND receive_id = ? "
+                "AND external_message_id = ?"
             )
+            params: list[Any] = [ch, dr, rid, ext]
+            if acct:
+                sql += " AND ifnull(sender_account_id,'') = ?"
+                params.append(acct)
+            row = get_db().execute(
+                sql + " ORDER BY created_at DESC LIMIT 1", tuple(params)
+            ).fetchone()
             return row is not None
-        row = (
-            get_db()
-            .execute(
-                """
-                SELECT 1 FROM evoflow_channel_push_log
-                WHERE channel = ? AND direction = ? AND receive_id = ?
-                ORDER BY created_at DESC LIMIT 1
-                """,
-                (ch, dr, rid),
-            )
-            .fetchone()
+        from datetime import datetime as _dt
+
+        sql = (
+            "SELECT created_at FROM evoflow_channel_push_log "
+            "WHERE channel = ? AND direction = ? AND receive_id = ?"
         )
-        return row is not None
+        params = [ch, dr, rid]
+        if acct:
+            sql += " AND ifnull(sender_account_id,'') = ?"
+            params.append(acct)
+        row = get_db().execute(
+            sql + " ORDER BY created_at DESC LIMIT 1", tuple(params)
+        ).fetchone()
+        if row is None:
+            return False
+        try:
+            ts = _dt.fromisoformat(str(row[0] or "").strip())
+        except ValueError:
+            return False
+        age_s = (datetime.now(timezone.utc) - ts).total_seconds()
+        return 0 <= age_s <= _DEDUP_WINDOW_S
     except Exception:
         return False
 

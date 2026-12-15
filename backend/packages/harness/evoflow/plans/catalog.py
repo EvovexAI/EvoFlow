@@ -299,16 +299,16 @@ _BUILTIN: list[dict[str, Any]] = [
         "invite_code": "",
         "docs_url": "https://help.aliyun.com/zh/model-studio/token-plan-personal-overview",
         "promo_hint": (
-            "套餐概览同步于 2026-12-09：新增 GLM-5.4 / decision-model / HappyWan；"
-            "qwen4-max-preview 已下线（路由至 qwen4-max）；"
+            "套餐概览同步于 2026-12-15：新增 deepseek-v4.1-flash-1214（夜间 5 折）；"
+            "目录已去掉 qwen4-max-preview / decision-model-preview；"
             "Lite 20k / Essential 45k / Standard 80k / Pro 200k Credits；Pro ¥312/月"
         ),
         "models_hint": [
             "auto",
             "qwen4-max",
-            "qwen3.8-max",
+            "deepseek-v4.1-flash-1214",
             "glm-5.4",
-            "deepseek-v4.1-flash",
+            "qwen3.8-max",
         ],
         "chat_models": TOKEN_PLAN_CHAT_MODELS,
         "capabilities": TOKEN_PLAN_CAPABILITIES,

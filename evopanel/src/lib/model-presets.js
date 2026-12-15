@@ -272,7 +272,7 @@ export const MODEL_PRESETS = {
       section: 'recommended',
     },
   ],
-  // 百炼 / Token Plan 快捷添加（对齐个人版套餐概览 2026-12-09）
+  // 百炼 / Token Plan 快捷添加（对齐个人版套餐概览 2026-12-15）
   aliyun: [
     {
       id: 'auto',
@@ -300,6 +300,14 @@ export const MODEL_PRESETS = {
     {
       id: 'qwen3.8-max',
       name: 'Qwen 3.8 Max（图片理解）',
+      contextWindow: 1000000,
+      reasoning: true,
+      vision: true,
+      section: 'recommended',
+    },
+    {
+      id: 'deepseek-v4.1-flash-1214',
+      name: 'DeepSeek V4.1 Flash 1214（图片理解）',
       contextWindow: 1000000,
       reasoning: true,
       vision: true,

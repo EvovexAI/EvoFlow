@@ -78,6 +78,23 @@ def _merge_account_config(name: str, base_config: dict[str, Any], account_cfg: d
             extra[key] = value
     return merged
 
+def _raise_on_failed_outcome(outcome: Any, receive_id: str) -> None:
+    """Turn a ``{"ok": False}`` delivery outcome into an exception.
+
+    ``FeishuChannel.send_proactive_markdown`` publishes through the message bus
+    and returns the bus outcome dict. The bus records the failure in the audit
+    log but does not raise, so a caller that only guards with ``try/except``
+    silently reports success for a message that never left the machine — and
+    the multi-bot probe loop stops at the first (wrong) bot.
+    """
+    if not isinstance(outcome, dict):
+        return
+    if outcome.get("ok", True):
+        return
+    reason = str(outcome.get("error") or outcome.get("delivery") or "send_failed")
+    raise RuntimeError(f"Feishu delivery to {receive_id} failed: {reason}")
+
+
 def resolve_channels_config_from_app() -> dict[str, Any]:
     """Load the ``channels`` subtree from :class:`AppConfig` (YAML extras, attribute, or dump)."""
     from evoflow.config.app_config import get_app_config
@@ -169,6 +186,48 @@ class ChannelAccountNotRunning(RuntimeError):
         self.running = list(running)
         extra = f"; running: {', '.join(self.running)}" if self.running else ""
         super().__init__(f"Channel {name} account {account_id} is not running{extra}")
+
+
+_MAX_PUSH_MARKDOWN = 7800
+"""Ceiling inherited from the retired sender (``channel_result_push``)."""
+
+_PUSH_RETRY_DELAYS_S: tuple[float, ...] = (2.0, 6.0)
+"""Transient IM failures must not sink a push: retry twice with backoff.
+
+Moved here with the entry-point merge — the deprecated sender
+(``gateway.channel_result_push.push_to_chosen_target``) owned this policy, and
+leaving it behind would have made the single implementation deliver worse than
+the duplicate it replaced.
+"""
+
+
+async def _publish_with_retry(
+    label: str, send, *, delays: tuple[float, ...] | None = None
+) -> dict[str, Any]:
+    """Run ``send`` until it reports success; return the last outcome.
+
+    ``send`` is a zero-arg coroutine function returning the bus outcome dict.
+    Exceptions are turned into an ``ok=False`` outcome rather than propagating: a
+    dropped IM socket is a delivery failure, not a caller error.
+    """
+    import asyncio
+
+    # Resolve at call time (not as a default arg) so tests can disable the wait.
+    waits = _PUSH_RETRY_DELAYS_S if delays is None else delays
+    last: dict[str, Any] = {"ok": False, "error": "send_failed"}
+    for attempt in range(len(waits) + 1):
+        if attempt:
+            await asyncio.sleep(waits[attempt - 1])
+        try:
+            out = await send()
+            last = out if isinstance(out, dict) else {"ok": True}
+        except Exception as exc:
+            logger.warning("push %s attempt %d failed: %s", label, attempt + 1, exc)
+            last = {"ok": False, "error": str(exc)[:200]}
+            continue
+        if last.get("ok", True):
+            return last
+    return last
 
 
 class ChannelService:
@@ -963,12 +1022,17 @@ class ChannelService:
         # for dedicated employee instances, ``""`` for the multiplexed primary).
         # Omitting it made every dedicated-instance send fail with
         # "Feishu outbound slot not registered (account=-)".
-        await send(
+        outcome = await send(
             receive_id,
             text,
             receive_id_type=receive_id_type,
             account_id=str(getattr(channel, "_instance_account_id", "") or account_id or ""),
         )
+        # ``send_proactive_markdown`` funnels through ``publish_outbound``, which
+        # reports a failed Feishu API call as ``{"ok": False, "error": ...}``
+        # instead of raising. Ignoring that return made every caller claim
+        # success while nothing was delivered.
+        _raise_on_failed_outcome(outcome, receive_id)
 
     async def _feishu_push_markdown_any(
         self, text: str, receive_id: str, receive_id_type: str
@@ -984,12 +1048,13 @@ class ChannelService:
             if send is None:
                 continue
             try:
-                await send(
+                outcome = await send(
                     receive_id,
                     text,
                     receive_id_type=receive_id_type,
                     account_id=str(getattr(channel, "_instance_account_id", "") or aid),
                 )
+                _raise_on_failed_outcome(outcome, receive_id)
             except Exception as exc:  # wrong bot for this id (or transient)
                 errors.append(f"{aid}: {exc}")
                 continue
@@ -1100,6 +1165,96 @@ class ChannelService:
         result = await send(cid, body)
         return result if isinstance(result, dict) else {"ok": True, "chat_id": cid}
 
+    async def _push_text_feishu(
+        self,
+        cid: str,
+        wire_text: str,
+        *,
+        title: str = "",
+        account_id: str = "",
+        extra_metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Feishu text-only cold push: named bot if given, otherwise probe bots.
+
+        Extracted from :meth:`push_text` so the unnamed-bot probe survives the
+        entry-point merge — the legacy ``POST /api/channels/feishu/push`` body
+        carries no ``account_id``, and dropping the probe would break every
+        existing scheduler on a multi-bot install.
+        """
+        receive_id_type = str((extra_metadata or {}).get("receive_id_type") or "").strip()
+        if not receive_id_type:
+            receive_id_type = "chat_id"
+            if cid.startswith("ou_"):
+                receive_id_type = "open_id"
+            elif cid.startswith("on_"):
+                receive_id_type = "union_id"
+
+        acct = str(account_id or "").strip()
+        channel = self.get_account_channel("feishu", acct) if acct else self.get_account_channel("feishu", "")
+        if channel is None or not getattr(channel, "is_running", False):
+            if acct:
+                # Caller named a bot: never silently switch identity.
+                raise self._unavailable_error("feishu", acct)
+            running = self.running_accounts("feishu")
+            if len(running) <= 1:
+                raise self._unavailable_error("feishu", "")
+            # Several bots online and nobody named: a Feishu id belongs to exactly
+            # one bot, so probe (legacy /feishu/push behaviour, kept on purpose).
+            try:
+                await self._feishu_push_markdown_any(wire_text, cid, receive_id_type)
+            except RuntimeError as exc:
+                return {
+                    "ok": False,
+                    "channel": "feishu",
+                    "chat_id": cid,
+                    "account_id": "",
+                    "delivery": "",
+                    "attachments": [],
+                    "unresolved_paths": [],
+                    "error": str(exc),
+                    "hint": (
+                        "飞书 API 拒绝或未送达（bot 未进群 / chat_id 无效 / 缺少 scope）；"
+                        "用 channels.push_targets 核对目标，或确认 bot 已被拉进该会话。"
+                    ),
+                }
+            return {
+                "ok": True,
+                "channel": "feishu",
+                "chat_id": cid,
+                "account_id": "",
+                "delivery": "",
+                "attachments": [],
+                "unresolved_paths": [],
+            }
+        # publish_outbound hands back a real delivery outcome; ignoring it here
+        # would re-introduce the blanket ``ok=True`` this change removes.
+        outcome = await channel.send_proactive_markdown(
+            cid,
+            wire_text,
+            receive_id_type=receive_id_type,
+            account_id=acct or str(getattr(channel, "_instance_account_id", "") or ""),
+            title=title,
+            triggered_by="platform",
+        )
+        out: dict[str, Any] = {
+            "ok": True,
+            "channel": "feishu",
+            "chat_id": cid,
+            "account_id": acct,
+            "delivery": "",
+            "attachments": [],
+            "unresolved_paths": [],
+        }
+        if isinstance(outcome, dict) and not outcome.get("ok", True):
+            out["ok"] = False
+            out["error"] = str(outcome.get("error") or "send_failed")
+            out["delivery"] = str(outcome.get("delivery") or "")
+            out["hint"] = (
+                "飞书 API 拒绝或未送达（bot 未进群 / chat_id 无效 / 缺少 scope）；"
+                "用 channels.push_targets 核对目标，或确认 bot 已被拉进该会话。"
+            )
+        return out
+
     async def push_text(
         self,
         name: str,
@@ -1109,6 +1264,8 @@ class ChannelService:
         account_id: str = "",
         title: str = "",
         extra_metadata: dict[str, Any] | None = None,
+        paths: list[str] | None = None,
+        thread_id: str = "",
     ) -> dict[str, Any]:
         """Proactively deliver a text message to an explicit chat on *any* channel.
 
@@ -1136,67 +1293,122 @@ class ChannelService:
             raise RuntimeError("channel name is required")
         if not cid:
             raise RuntimeError("chat_id is required")
-        if not body:
+        # Attachment-only pushes are legitimate (a chart, a PDF): the body is then
+        # synthesised from the filenames below. Only a wholly empty payload is a
+        # caller error.
+        if not body and not [p for p in (paths or []) if str(p or "").strip()]:
             raise RuntimeError("text is required")
+
+        title_s = str(title or "").strip()
+        # Bold header only where markdown is actually rendered. Weixin is
+        # plain text (iLink has no rich format), so a title there would reach
+        # the user as literal asterisks.
+        md_channels = {"feishu", "wecom", "dingtalk", "slack"}
+        wire_text = f"**{title_s}**\n\n{body}" if title_s and ch in md_channels else body
+
+        # Same ceiling the deprecated sender enforced: a runaway result body
+        # must be truncated with a visible marker, not rejected by the API.
+        if len(wire_text) > _MAX_PUSH_MARKDOWN:
+            wire_text = wire_text[: _MAX_PUSH_MARKDOWN - 20] + "\n\n…（已截断）"
+
+        # Attachments force the bus path (it owns upload + artifact materialising).
+        path_list = [str(p).strip() for p in (paths or []) if str(p or "").strip()]
+
+        # Feishu text-only keeps the card primitive *and* the "unnamed bot on a
+        # multi-bot install" probe. The probe must stay: the legacy
+        # POST /api/channels/feishu/push body has no ``account_id`` field at all,
+        # and a Feishu id belongs to exactly one bot — refusing to guess there
+        # would turn a working automation into a 409. Named callers still get a
+        # hard error (no silent wrong-identity send).
+        if ch == "feishu" and not path_list:
+            return await self._push_text_feishu(
+                cid, wire_text, title=title_s, account_id=account_id, extra_metadata=extra_metadata
+            )
 
         channel = self.get_account_channel(ch, account_id)
         if channel is None:
             raise self._unavailable_error(ch, account_id)
-
-        title_s = str(title or "").strip()
-        wire_text = f"**{title_s}**\n\n{body}" if title_s and ch in {"feishu", "wecom", "dingtalk"} else body
 
         # Channels with a dedicated cold-push primitive keep their diagnostics.
         if ch == "weixin":
             result = await self.weixin_push_text(cid, wire_text, account_id=account_id)
             return {**({"channel": "weixin"} if "channel" not in result else {}), **result}
 
-        if ch == "feishu":
-            receive_id_type = "chat_id"
-            if cid.startswith("ou_"):
-                receive_id_type = "open_id"
-            elif cid.startswith("on_"):
-                receive_id_type = "union_id"
-            channel = self.get_account_channel("feishu", account_id) or self.get_account_channel(
-                "feishu", ""
-            )
-            if channel is None or not getattr(channel, "is_running", False):
-                raise self._unavailable_error("feishu", account_id)
-            # publish_outbound hands back a real delivery outcome; ignoring it
-            # here would re-introduce the blanket ``ok=True`` this whole change
-            # exists to remove (live test: a rejected card looked successful).
-            outcome = await channel.send_proactive_markdown(
-                cid,
-                wire_text,
-                receive_id_type=receive_id_type,
-                account_id=account_id,
-                title=title_s,
-                triggered_by="platform",
-            )
-            out: dict[str, Any] = {
-                "ok": True,
-                "channel": "feishu",
-                "chat_id": cid,
-                "account_id": account_id,
-                "delivery": "",
-            }
-            if isinstance(outcome, dict) and not outcome.get("ok", True):
-                out["ok"] = False
-                out["error"] = str(outcome.get("error") or "send_failed")
-                out["delivery"] = str(outcome.get("delivery") or "")
-                out["hint"] = (
-                    "飞书 API 拒绝或未送达（bot 未进群 / chat_id 无效 / 缺少 scope）；"
-                    "用 channels.push_targets 核对目标，或确认 bot 已被拉进该会话。"
-                )
-            return out
-
         from app.channels.message_bus import OutboundMessage
+
+        # Attachment materialising mirrors push_to_chosen_target: resolve local
+        # paths + remote URLs into real Attachment objects so the channel upload
+        # path is the same one conversation replies use.
+        attachments: list[Any] = []
+        unresolved: list[str] = []
+        if path_list:
+            try:
+                from pathlib import Path as _P
+
+                from app.channels.manager import _resolve_attachments, _resolve_one_attachment
+
+                tid_thread = str(thread_id or "").strip()
+                remote = [p for p in path_list if "://" in p]
+                local = [p for p in path_list if "://" not in p]
+                if tid_thread:
+                    attachments = _resolve_attachments(tid_thread, local)
+                names = {a.filename.lower() for a in attachments}
+                for p in local:
+                    if _P(str(p).replace(chr(92), "/")).name.lower() in names:
+                        continue
+                    att = _resolve_one_attachment(tid_thread, p)
+                    if att is not None:
+                        attachments.append(att)
+                        names.add(att.filename.lower())
+                    else:
+                        unresolved.append(p)
+                for url in remote:
+                    try:
+                        from app.gateway.channel_result_push import _materialize_remote_attachment
+
+                        att = _materialize_remote_attachment(url)
+                    except Exception:
+                        att = None
+                    if att is not None:
+                        attachments.append(att)
+                    else:
+                        unresolved.append(url)
+            except Exception:
+                logger.warning("push_text: resolve attachments failed", exc_info=True)
+                unresolved = list(path_list)
+            if not body and attachments:
+                wire_text = "📎 " + "、".join(a.filename for a in attachments)
+            elif not wire_text.strip() and not attachments:
+                # Nothing deliverable: every path failed to resolve and there is
+                # no body. Sending an empty message would look like a success in
+                # every audit trail while the user receives nothing.
+                return {
+                    "ok": False,
+                    "channel": ch,
+                    "chat_id": cid,
+                    "account_id": account_id,
+                    "error": "no_deliverable_payload",
+                    "hint": "附件全部无法解析（路径不存在/不可下载），且没有正文可发。",
+                    "attachments": [],
+                    "unresolved_paths": unresolved,
+                }
+
+        # Feishu DM ids (ou_/on_) are not chat ids: the bus path would send them
+        # as receive_id_type=chat_id and Feishu rejects the card. Stamp the real
+        # type so one implementation serves both chat and DM targets.
+        meta_extra: dict[str, Any] = dict(extra_metadata or {})
+        if ch == "feishu" and not meta_extra.get("receive_id_type"):
+            if cid.startswith("ou_"):
+                meta_extra["receive_id_type"] = "open_id"
+            elif cid.startswith("on_"):
+                meta_extra["receive_id_type"] = "union_id"
 
         msg = OutboundMessage(
             channel_name=ch,
             chat_id=cid,
-            thread_id="",
+            thread_id=str(thread_id or "").strip(),
             text=wire_text,
+            attachments=attachments,
             is_final=True,
             account_id=account_id,
             metadata={
@@ -1204,16 +1416,25 @@ class ChannelService:
                 "triggered_by": "platform",
                 "account_id": account_id,
                 "title": title_s,
-                **(extra_metadata or {}),
+                **meta_extra,
             },
         )
-        outcome = await self.bus.publish_outbound(msg)
+
+        # Transient IM failures were retried twice with backoff by the sender this
+        # replaces; dropping that would make the merged entry *worse* at delivery
+        # than the deprecated one, so the retry lives here now.
+        outcome = await _publish_with_retry(
+            f"{ch}/{account_id or 'primary'}", lambda: self.bus.publish_outbound(msg)
+        )
         ok = bool(outcome.get("ok")) if isinstance(outcome, dict) else True
         out: dict[str, Any] = {
             "ok": ok,
             "channel": ch,
             "chat_id": cid,
             "account_id": account_id,
+            "text_len": len(wire_text or ""),
+            "attachments": [a.filename for a in attachments],
+            "unresolved_paths": unresolved,
         }
         if not ok:
             out["error"] = str((outcome or {}).get("error") or "send_failed")
