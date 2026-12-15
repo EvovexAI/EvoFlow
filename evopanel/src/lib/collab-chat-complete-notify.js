@@ -35,6 +35,116 @@ function callId(payload) {
   return String(payload?.call_id || payload?.callId || '').trim()
 }
 
+/**
+ * Lifecycle markers must never reach the toast (e.g. ``session_run_ended:reconcile_clear``).
+ * @param {string} raw
+ * @param {{ roleName?: string, ok?: boolean }} [opts]
+ */
+function humanizeCollabBody(raw, opts = {}) {
+  const s = String(raw || '').trim()
+  const low = s.toLowerCase()
+  const role = String(opts.roleName || '对方').trim() || '对方'
+  const ok = opts.ok !== false
+  if (
+    !s ||
+    low.startsWith('session_run_ended:') ||
+    low.startsWith('force_end:') ||
+    low.startsWith('session_run_') ||
+    low.includes('reconcile_clear')
+  ) {
+    return ok ? `${role} 已完成本轮协作` : `${role} 本轮协作未正常结束`
+  }
+  return s.slice(0, 120)
+}
+
+/**
+ * Resolve the same avatar the session list uses (preset / file / emoji), not a blind
+ * ``/api/agents/{code}/avatar`` hit that 404s for gallery presets and falls back to letters.
+ *
+ * @param {string} agentCode
+ * @param {string} roleName
+ * @returns {Promise<{ text: string, color: string, src?: string }>}
+ */
+async function resolveCollabToastAvatar(agentCode, roleName) {
+  const code = String(agentCode || '').trim()
+  const label = String(roleName || code || '?').trim() || '?'
+  const fallback = {
+    text: label.replace(/\s+/g, '').slice(0, 2) || '?',
+    color: 'color-mix(in srgb, var(--shell-brand, #6366f1) 72%, #111827)',
+  }
+  if (!code) return fallback
+
+  /** @type {Record<string, unknown> | null} */
+  let agent = null
+  try {
+    const { getAgentsDisplayCache } = await import('./agents-display-cache.js')
+    const agents = getAgentsDisplayCache() || []
+    agent =
+      agents.find(
+        (a) => String(a?.agent_code || '').trim().toLowerCase() === code.toLowerCase(),
+      ) || null
+  } catch {
+    /* ignore */
+  }
+  if (!agent) {
+    try {
+      const { api } = await import('./tauri-api.js')
+      const detail = await api.getAgent?.(code)
+      if (detail && typeof detail === 'object') {
+        agent = detail.agent && typeof detail.agent === 'object' ? detail.agent : detail
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  if (!agent) {
+    try {
+      const { api } = await import('./tauri-api.js')
+      const data = await api.listAgents?.()
+      const list = Array.isArray(data?.agents) ? data.agents : Array.isArray(data) ? data : []
+      agent =
+        list.find(
+          (a) => String(a?.agent_code || '').trim().toLowerCase() === code.toLowerCase(),
+        ) || null
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const row = {
+    agent_code: code,
+    agent_name: String(agent?.agent_name || agent?.role_name || label).trim() || label,
+    avatar: agent?.avatar ?? null,
+    avatar_meta: agent?.avatar_meta ?? null,
+    has_avatar_file: agent?.has_avatar_file,
+    avatar_rev: agent?.avatar_rev ?? null,
+  }
+
+  try {
+    const [{ getGatewayBaseUrl }, { resolveAgentAvatar }] = await Promise.all([
+      import('./tauri-api.js'),
+      import('../react/lib/agent-avatar.js'),
+    ])
+    const base = String((await getGatewayBaseUrl().catch(() => '')) || '').replace(/\/$/, '')
+    const resolved = resolveAgentAvatar(row, { baseUrl: base })
+    if (resolved?.kind === 'image' && resolved.src) {
+      return { text: fallback.text, color: fallback.color, src: resolved.src }
+    }
+    if (resolved?.kind === 'emoji' && resolved.emoji) {
+      return { text: resolved.emoji, color: 'transparent' }
+    }
+    if (resolved?.kind === 'initial') {
+      return {
+        text: String(resolved.initial || fallback.text).slice(0, 2),
+        color: String(resolved.bg || fallback.color),
+      }
+    }
+  } catch {
+    /* ignore — fall through */
+  }
+  return fallback
+}
+
 function loadSeenFromStorage() {
   try {
     const raw = localStorage.getItem(SEEN_STORAGE_KEY)
@@ -434,10 +544,8 @@ export async function handleCollabChatComplete(payload) {
   } catch {
     /* ignore */
   }
-  // 【self-evolution-bot · 2026-12-05 · 第145轮 · 模型:Xing4.1-Preview】
-  // 协作完成通知加头像 + 状态标注，让用户一眼看出是谁、什么状态。
+  // 协作完成：卡片 toast（与侧栏同一套头像解析）+ 中性字色。
   const targetAgent = String(payload?.target_agent || payload?.targetAgent || '').trim()
-  // poll 路径不传 target_role_name，从 agents 缓存解析中文岗位名
   let targetRole = String(payload?.target_role_name || payload?.targetRoleName || '').trim()
   if (!targetRole || targetRole === targetAgent) {
     try {
@@ -446,24 +554,24 @@ export async function handleCollabChatComplete(payload) {
       const hit = agents.find(
         (a) => String(a?.agent_code || '').trim().toLowerCase() === targetAgent.toLowerCase(),
       )
-      if (hit) targetRole = String(hit?.agent_name || '').trim() || targetAgent
+      if (hit) targetRole = String(hit?.agent_name || hit?.role_name || '').trim() || targetAgent
     } catch { /* ignore */ }
   }
-  if (!targetRole) targetRole = targetAgent
+  if (!targetRole) targetRole = targetAgent || '协作对象'
   const isOk = payload?.ok !== false
-  const statusLabel = isOk ? '已回复' : '已完成'
-  const avatarText = targetRole.slice(0, 2) || targetAgent.slice(0, 2) || '?'
-  const avatarColor = isOk ? 'var(--success)' : 'var(--warning)'
-  toast(
-    body
-      ? `${targetRole} ${statusLabel}：${body.slice(0, 60)}`
-      : `${targetRole} ${statusLabel}`,
-    isOk ? 'info' : 'warn',
-    {
-      avatar: { text: avatarText, color: avatarColor },
-      duration: 4000,
-    },
-  )
+  const statusLabel = isOk ? '已回复' : '协作异常'
+  const faceBody = humanizeCollabBody(body, { roleName: targetRole, ok: isOk })
+  const avatar = await resolveCollabToastAvatar(targetAgent, targetRole)
+  if (!isOk && !avatar.src && avatar.color !== 'transparent') {
+    avatar.color = 'color-mix(in srgb, var(--warning, #d97706) 80%, #111827)'
+  }
+  toast(`${targetRole} ${statusLabel}`, isOk ? 'info' : 'warning', {
+    variant: 'collab',
+    body: faceBody,
+    avatar,
+    duration: 5200,
+    key: id ? `collab-toast-${id}` : '',
+  })
   try {
     window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: { ...payload, href } }))
   } catch {

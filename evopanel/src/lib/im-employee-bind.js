@@ -83,9 +83,10 @@ function _isKnownChannel(channel) {
  */
 export function imBindingOf(role, channel) {
   const ch = String(channel || '').toLowerCase()
-  const cfg = role?.config || role || {}
+  const cfg = role?.config || {}
+  // Prefer config.*; fall back to top-level fields (_role_to_dict mirrors both).
   if (ch === 'feishu') {
-    const b = cfg.feishu_binding || {}
+    const b = cfg.feishu_binding || role?.feishu_binding || {}
     const appId = String(b.app_id || '').trim()
     return {
       bound: !!b.bound,
@@ -95,19 +96,19 @@ export function imBindingOf(role, channel) {
     }
   }
   if (ch === 'wecom') {
-    const botId = String(cfg.wecom_bot_id || '').trim()
-    const secret = String(cfg.wecom_secret || '').trim()
+    const botId = String(cfg.wecom_bot_id || role?.wecom_bot_id || '').trim()
+    const secret = String(cfg.wecom_secret || role?.wecom_secret || '').trim()
     const bound = Boolean(botId && secret)
     return {
       bound,
       bot_id_suffix: bound ? `…${botId.slice(-4)}` : '',
-      bound_at: String(cfg.wecom_bound_at || '').trim(),
+      bound_at: String(cfg.wecom_bound_at || role?.wecom_bound_at || '').trim(),
       intro_sent_at: String(cfg.wecom_intro_sent_at || '').trim(),
     }
   }
   if (ch === 'dingtalk') {
-    const cid = String(cfg.dingtalk_client_id || '').trim()
-    const sec = String(cfg.dingtalk_client_secret || '').trim()
+    const cid = String(cfg.dingtalk_client_id || role?.dingtalk_client_id || '').trim()
+    const sec = String(cfg.dingtalk_client_secret || role?.dingtalk_client_secret || '').trim()
     const bound = Boolean(cid && sec)
     return {
       bound,
@@ -117,15 +118,72 @@ export function imBindingOf(role, channel) {
     }
   }
   if (ch === 'weixin') {
-    const aid = String(cfg.weixin_account_id || '').trim()
+    const aid = String(cfg.weixin_account_id || role?.weixin_account_id || '').trim()
     return {
       bound: !!aid,
       account_id: aid,
-      bound_at: String(cfg.weixin_bound_at || '').trim(),
+      bound_at: String(cfg.weixin_bound_at || role?.weixin_bound_at || '').trim(),
       intro_sent_at: String(cfg.weixin_intro_sent_at || '').trim(),
     }
   }
   return { bound: false }
+}
+
+/**
+ * Merge apply/unbind API payload into a role object so channel chips update
+ * without waiting on GET /roles (which can 503 while channel restart runs).
+ *
+ * @param {object} role
+ * @param {string} channel
+ * @param {object} [result] apply/unbind response
+ * @returns {object}
+ */
+export function mergeImBindResultIntoRole(role, channel, result) {
+  const base = role && typeof role === 'object' ? role : {}
+  const ch = String(channel || '').toLowerCase()
+  const binding = result?.binding
+  if (ch === 'feishu' && binding && typeof binding === 'object') {
+    return {
+      ...base,
+      feishu_binding: binding,
+      config: { ...(base.config || {}), feishu_binding: binding },
+    }
+  }
+  if (ch === 'wecom') {
+    const unbound = binding && binding.bound === false
+    const botId = unbound ? '' : String(result?.bot_id || binding?.bot_id || '').trim()
+    // Public snapshot omits secret; placeholder keeps imBindingOf.bound true after apply.
+    const uiSecret = unbound ? '' : botId || (binding?.bound ? 'bound' : '')
+    const boundAt = unbound ? '' : String(binding?.bound_at || result?.bound_at || '').trim()
+    return {
+      ...base,
+      wecom_bot_id: botId,
+      wecom_secret: uiSecret,
+      wecom_bound_at: boundAt,
+      config: {
+        ...(base.config || {}),
+        wecom_bot_id: botId,
+        wecom_secret: uiSecret,
+        wecom_bound_at: boundAt,
+      },
+    }
+  }
+  if (ch === 'weixin') {
+    const unbound = binding && binding.bound === false
+    const aid = unbound ? '' : String(result?.account_id || binding?.account_id || '').trim()
+    const boundAt = unbound ? '' : String(binding?.bound_at || '').trim()
+    return {
+      ...base,
+      weixin_account_id: aid,
+      weixin_bound_at: boundAt,
+      config: {
+        ...(base.config || {}),
+        weixin_account_id: aid,
+        weixin_bound_at: boundAt,
+      },
+    }
+  }
+  return base
 }
 
 /**
@@ -523,9 +581,15 @@ export async function unbindIMChannel(channel, agentCode, opts = {}) {
 /**
  * Cross-channel apply helper for one employee. Wraps channel-specific
  * ``unbindIMChannel`` callers in a single API for the detail-pane "解绑" button.
+ * Forwards ``opts`` (e.g. ``onUnbound``) — dropping them left hire/list pages
+ * stuck on 「已绑」after legacy ``unbindFeishuEmployee`` succeeded.
+ *
+ * @param {string} channel
+ * @param {string} agentCode
+ * @param {{ onUnbound?: (result: any) => void }} [opts]
  */
-export async function unbindIMChannelForRole(channel, agentCode) {
-  return unbindIMChannel(channel, agentCode, {})
+export async function unbindIMChannelForRole(channel, agentCode, opts = {}) {
+  return unbindIMChannel(channel, agentCode, opts)
 }
 
 export const IM_CHANNELS = KNOWN_CHANNELS.slice()

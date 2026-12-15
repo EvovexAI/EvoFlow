@@ -1309,7 +1309,14 @@ ${lines.join(String.fromCharCode(10))}${more}`;
         id: "evoflow-webview",
         type: "iab",
         active: true,
-        capabilities: [{ id: "visibility", description: "Show or hide the browser pane" }],
+        // available:true — ZCode BrowsersFacade throws "capability … unavailable"
+        // when the cap is listed but not executable; wire set → /api/browser/ui-visibility.
+        capabilities: [{
+          id: "visibility",
+          description: "Show or hide the browser pane",
+          available: true,
+          type: "boolean",
+        }],
         metadata: { source: "evoflow-gateway", url: tab.url, title: tab.title, viewport: tab.viewport },
       }];
     },
@@ -1332,9 +1339,37 @@ ${lines.join(String.fromCharCode(10))}${more}`;
         if (nested) cmd.url = String(nested);
       }
       const url = cmd?.url || "";
+      const __isVisibilityCmd = () => {
+        if (name === "setVisibility" || name === "capability:visibility") return true;
+        if (name === "capability" || name === "setCapability" || name === "capabilities.set") {
+          const id = String(cmd.id || cmd.capability || cmd.name || "").trim().toLowerCase();
+          return id === "visibility";
+        }
+        return false;
+      };
+      const __visibilityVisible = () => {
+        if (cmd.visible === false || cmd.value === false || cmd.value === 0) return false;
+        if (cmd.show === false || cmd.open === false) return false;
+        const raw = cmd.visible ?? cmd.value ?? cmd.show ?? cmd.open;
+        if (raw === undefined || raw === null) return true;
+        const s = String(raw).trim().toLowerCase();
+        if (s === "false" || s === "0" || s === "hide" || s === "hidden") return false;
+        return true;
+      };
       try {
         let result;
-        if (__local[name]) {
+        if (__isVisibilityCmd()) {
+          const visible = __visibilityVisible();
+          await __bridgeLog(`[browser-bridge] visibility set visible=${visible}`);
+          result = await __gwFetch("/api/browser/ui-visibility", {
+            method: "POST",
+            body: JSON.stringify({ visible }),
+          });
+          if (!result || typeof result !== "object") result = { ok: false, error: { code: "execution_error", message: "ui-visibility empty" } };
+          else if (result.ok === false && !result.error) {
+            result.error = { code: "execution_error", message: String(result.error || result.message || "ui-visibility failed") };
+          }
+        } else if (__local[name]) {
           result = __local[name](cmd);
         } else if (name === "playwright") {
           result = await __pwHandle(cmd);

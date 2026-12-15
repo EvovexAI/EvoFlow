@@ -411,7 +411,13 @@ async def apply_registration_to_role(
 
 
 async def unbind_role_feishu(agent_code: str) -> dict[str, Any]:
-    """Clear role Feishu credentials and remove the channel account."""
+    """Clear role Feishu credentials and remove the channel account.
+
+    Channel restart runs in the background (same as bind) so the panel can
+    refresh unbound UI immediately — awaiting ``restart_channel`` used to hang
+    the DELETE for tens of seconds and left the hire/edit page still showing
+    「已绑」because ``onUnbound`` never fired.
+    """
     code = str(agent_code or "").strip()
     role = ProactiveRepository.get_role(code)
     if role is None:
@@ -422,10 +428,14 @@ async def unbind_role_feishu(agent_code: str) -> dict[str, Any]:
     ProactiveRepository.save_role(role)
 
     remove_role_account_from_channel(code)
-    running = await restart_feishu_channel_if_possible()
+    _schedule_post_bind(
+        restart_feishu_channel_if_possible(),
+        label=f"feishu_binding.post_unbind:{code}",
+    )
     return {
         "ok": True,
         "agent_code": code,
-        "channel_running": bool(running),
+        # Restart runs in background; UI should not block on it.
+        "channel_running": True,
         "binding": feishu_binding_public(cfg),
     }

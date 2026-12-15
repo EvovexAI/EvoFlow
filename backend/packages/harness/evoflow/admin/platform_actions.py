@@ -158,9 +158,10 @@ DOMAIN_GUIDES: dict[str, dict[str, str]] = {
     "channels": {
         "title": "IM 渠道",
         "when": (
-            "查看/配置/启停飞书·企微·钉钉·微信渠道，扫码注册，查推送目标；"
-            "往 IM 或部门群推文本/图片/文件用 channels.send_message（部门群当通道，传 dept_id 或在群 sticky 会话里调）"
-            "（自动走当前会话来源，无需自选机器人）"
+            "查看/配置/启停飞书·企微·钉钉·微信渠道，扫码注册；"
+            "查本岗可用推送路由用 channels.my_routes；"
+            "往 IM 或部门群推文本/图片/文件用 channels.send_message"
+            "（默认回推当前进线；指定渠道先 my_routes 再传 channel+target_id；部门群传 dept_id）"
         ),
         "not": "不是模型/联网搜索（用 settings）；不是定时推送任务本身（用 automation）；Panel 内跟岗对话用 employees.chat_send",
     },
@@ -1453,21 +1454,53 @@ def _build_registry() -> dict[str, PlatformAction]:
         _A(
             "channels.push_targets",
             "channels",
-            "列出可推送的 IM 会话目标",
+            "列出可推送的 IM 会话目标（全局；优先用 my_routes 查本岗）",
             "read",
             "limit?",
             H.channels_push_targets,
             "能往哪些群推结果",
         ),
         _A(
+            "channels.my_routes",
+            "channels",
+            "查本岗可用推送通道：已绑机器人、渠道是否 running、可推的 target 列表",
+            "read",
+            "agent_code?, limit?, session_key?",
+            H.channels_my_routes,
+            "我现在能往哪些渠道推",
+            "本岗飞书绑定还能用吗",
+        ),
+        _A(
             "channels.send_message",
             "channels",
-            "向当前会话通道推送文本/图片/文件：IM 进线走飞书/微信等；部门群 sticky 或传 dept_id 则投到部门群时间线（群=通道）",
+            "推送文本/图片/文件：默认回推当前进线；指定渠道先 my_routes 再传 channel+target_id（或 target=feishu:oc_…）；部门群 sticky 或 dept_id",
             "write",
-            "text?, paths?/files?/image_url?/file_path?, title?, dept_id?/target?=dept_group?, confirm=true",
+            "text?, paths?/files?/image_url?/file_path?, title?, channel+target_id?/target?, dept_id?/target?=dept_group?, confirm=true",
             H.channels_send_message,
             "把这张图发到部门群",
             "把成品发回飞书",
+            "推到我飞书私聊绑定",
+        ),
+        _A(
+            "channels.push",
+            "channels",
+            "主动给指定渠道的指定会话发一条消息（无需进线会话）。六渠道统一入口：feishu/slack/telegram 可随时冷推；wecom 单聊可冷推、群聊需近期进线；weixin 依赖对方最近一次进线的 context_token；dingtalk 仅在进线会话 ~2 小时内可发。失败返回 ok=false 并带 hint",
+            "write",
+            "channel, chat_id, text, title?, account_id?, confirm=true",
+            H.channels_proactive_push,
+            "给三天没回的客户发个跟进",
+            "把日报推到飞书群",
+            "提醒客户方案已发",
+        ),
+        _A(
+            "channels.weixin_push",
+            "channels",
+            "微信专用快捷入口（等价 channels.push 且 channel=weixin）。依赖对方最近给该 bot 发消息留下的 context_token；陌生好友/凭证过期发不出去，返回 ok=false 并带 hint",
+            "write",
+            "chat_id, text, account_id?, confirm=true",
+            H.channels_weixin_push,
+            "给三天没回的客户发个跟进",
+            "提醒客户方案已发",
         ),
         _A(
             "channels.registration_begin",

@@ -401,10 +401,14 @@ async def unbind_role_weixin(agent_code: str) -> dict[str, Any]:
 
     if account_id:
         remove_weixin_account_binding(account_id)
-    running = await restart_weixin_channel_if_possible()
+    # Same as bind: do not block DELETE on channel restart (panel refresh).
+    _schedule_post_bind(
+        restart_weixin_channel_if_possible(),
+        label=f"weixin_binding.post_unbind:{code}",
+    )
     return {
         "ok": True,
         "agent_code": code,
-        "channel_running": bool(running),
+        "channel_running": True,
         "binding": {"bound": False, "account_id": "", "agent_code": "", "is_main_agent": False},
     }

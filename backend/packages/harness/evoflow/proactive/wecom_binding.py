@@ -325,10 +325,14 @@ async def unbind_role_wecom(agent_code: str) -> dict[str, Any]:
     ProactiveRepository.save_role(role)
 
     remove_role_account_from_channel(code)
-    running = await restart_wecom_channel_if_possible()
+    # Same as bind: do not block DELETE on channel restart (panel refresh).
+    _schedule_post_bind(
+        restart_wecom_channel_if_possible(),
+        label=f"wecom_binding.post_unbind:{code}",
+    )
     return {
         "ok": True,
         "agent_code": code,
-        "channel_running": bool(running),
+        "channel_running": True,
         "binding": wecom_binding_public(cfg),
     }

@@ -169,9 +169,9 @@ Author: Lin Yuan
 Spec: landscape 16:9, 1282×720, ~81s, 30fps
 Shots: 24
 
-Proactive push: to send results/progress back to this chat's origin, call platform
-action=channels.send_message, confirm=true, args text (optional file_path / image_url).
-Do not set channel / chat_id / agent_code unless the user explicitly asks for another target.
+Proactive push:
+- Back to this chat's origin: platform action=channels.send_message, confirm=true, args text (optional file_path / image_url). Do not invent channel/chat_id.
+- User asks for a specific channel/group: call channels.my_routes first, then send_message with channel + target_id (or target=feishu:oc_…). Bot account comes from this role's binding — do not invent account_id.
 </im_channel>
 """
 

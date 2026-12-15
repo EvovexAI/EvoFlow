@@ -1386,8 +1386,14 @@ async def append_session_message(request: Request, session_key: str, body: Appen
                     elif isinstance(cj.get("content"), str):
                         text = str(cj.get("content") or "").strip()
             if tid and text:
-                from app.gateway.v4.agui_mirror import mirror_ensure_transcript_user_input
+                from app.gateway.v4.agui_mirror import (
+                    mirror_cold_hydrate,
+                    mirror_ensure_transcript_user_input,
+                )
 
+                # Gateway 重启后的首条消息：先水合再写入，否则行号从 1 重数、
+                # 与持久历史撞号，重启前遗留的 running 轮次头也不会被收口。
+                await mirror_cold_hydrate(tid)
                 mirror_ensure_transcript_user_input(
                     tid,
                     text,

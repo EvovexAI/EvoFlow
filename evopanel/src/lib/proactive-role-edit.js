@@ -34,6 +34,7 @@ import {
   closeIMChannelScan,
   imBindingCount,
   imBindingOf,
+  mergeImBindResultIntoRole,
   startIMChannelScan,
   unbindIMChannel,
 } from './im-employee-bind.js'
@@ -1438,12 +1439,17 @@ export async function showEditRoleModal(role, {
   const refreshChannelPanel = async () => {
     try {
       const next = await api.proactiveGetRole(role.agent_code)
-      if (next && typeof next === 'object') liveRole = next
+      const resolved = next?.role && typeof next.role === 'object' ? next.role : next
+      if (resolved && typeof resolved === 'object' && (resolved.agent_code || resolved.config)) {
+        liveRole = resolved
+      }
     } catch {
-      /* keep liveRole */
+      /* keep liveRole — often 503 while IM channel restarts after bind */
     }
     paintChannelBindPanel(channelPanelHost(), liveRole)
   }
+  // Roster/detail may pass a stale role; sync channel chips from server on open.
+  void refreshChannelPanel()
   const beginImBind = async (channel) => {
     const roleName = liveRole.role_name || liveRole.agent_name || liveRole.agent_code
     let chosen = channel
@@ -1460,11 +1466,15 @@ export async function showEditRoleModal(role, {
       toast(`「${IM_CHANNEL_LABELS[chosen] || chosen}」扫码绑员工即将开放`, 'info')
       return
     }
+    const ch = String(chosen).toLowerCase()
     void startIMChannelScan({
-      channel: chosen,
+      channel: ch,
       agentCode: role.agent_code,
       roleName,
-      onBound: () => {
+      onBound: (result) => {
+        // Paint from apply body first — GET /roles often 503s during channel restart.
+        liveRole = mergeImBindResultIntoRole(liveRole, ch, result)
+        paintChannelBindPanel(channelPanelHost(), liveRole)
         void refreshChannelPanel()
       },
     })
@@ -1494,7 +1504,9 @@ export async function showEditRoleModal(role, {
         )
         if (!ok) return
         await unbindIMChannel(ch, role.agent_code, {
-          onUnbound: () => {
+          onUnbound: (result) => {
+            liveRole = mergeImBindResultIntoRole(liveRole, ch, result)
+            paintChannelBindPanel(channelPanelHost(), liveRole)
             void refreshChannelPanel()
           },
         })

@@ -473,7 +473,46 @@ def _role_detail(role: ProactiveRole) -> dict[str, Any]:
         "next_heartbeat_at": resolve_next_duty_display(role),
         "created_at": role.created_at,
         "updated_at": role.updated_at,
+        # UI-safe IM binding snapshot (no secrets). Prefer channels.my_routes for push targets.
+        "im_bindings": _role_im_bindings_public(cfg),
     }
+
+
+def _role_im_bindings_public(cfg: Any) -> dict[str, Any]:
+    """Per-channel bound/ unbound snapshot for platform employees.get (no secrets)."""
+    out: dict[str, Any] = {}
+    try:
+        from evoflow.proactive.feishu_binding import feishu_binding_public
+
+        out["feishu"] = feishu_binding_public(cfg)
+    except Exception:
+        out["feishu"] = {"bound": False}
+    try:
+        from evoflow.proactive.wecom_binding import wecom_binding_public
+
+        out["wecom"] = wecom_binding_public(cfg)
+    except Exception:
+        out["wecom"] = {"bound": False}
+    try:
+        cid = str(getattr(cfg, "dingtalk_client_id", "") or "").strip()
+        sec = str(getattr(cfg, "dingtalk_client_secret", "") or "").strip()
+        bound = bool(cid and sec)
+        out["dingtalk"] = {
+            "bound": bound,
+            "client_id_suffix": f"…{cid[-4:]}" if bound and len(cid) >= 4 else "",
+        }
+    except Exception:
+        out["dingtalk"] = {"bound": False}
+    try:
+        aid = str(getattr(cfg, "weixin_account_id", "") or "").strip()
+        out["weixin"] = {
+            "bound": bool(aid),
+            "account_id": aid,
+            "bot_id_suffix": f"…{aid[-4:]}" if aid and len(aid) >= 4 else "",
+        }
+    except Exception:
+        out["weixin"] = {"bound": False}
+    return out
 
 
 def _parse_autonomy(raw: Any) -> ProactiveAutonomyLevel:

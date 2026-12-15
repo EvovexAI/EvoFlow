@@ -338,8 +338,16 @@ class MessageBus:
                 triggered_by=_triggered,
             )
 
-    async def publish_outbound(self, msg: OutboundMessage) -> None:
+    async def publish_outbound(self, msg: OutboundMessage) -> dict[str, Any]:
         """Dispatch an outbound message to the channel handler and optional listeners.
+
+        Returns a delivery outcome ``{"ok", "delivery", "error"}`` so proactive
+        callers can report a real failure instead of a blanket ``ok=True``.
+        ``ok`` is False when no channel slot was registered or the channel's
+        ``send()`` raised — previously that was only written to the audit log,
+        and every push route still answered success. ``delivery`` mirrors the
+        audit vocabulary: ``ok`` / ``callback_error`` / ``no_callback``.
+        Awaiting callers that ignore the return value are unaffected.
 
         Ops audit for ``is_final`` runs **after** the channel callback attempt so
         「成功已回复」means the handler ran without raising — not merely that the
@@ -472,3 +480,8 @@ class MessageBus:
                     error=deliver_error,
                     delivery=delivery,
                 )
+        return {
+            "ok": delivery == "ok",
+            "delivery": delivery,
+            "error": deliver_error,
+        }

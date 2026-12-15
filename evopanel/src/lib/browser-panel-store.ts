@@ -23,6 +23,7 @@ import {
   getLastActiveBrowserKey,
   setLastActiveBrowserKey,
 } from './right-stage/browser-stage-switch-tracking.js'
+import { markBrowserDriveActive } from './right-stage/browser-drive-lock.js'
 import type { BrowserStreamFrameMetadata } from './browser-stream-client.js'
 import type { BrowserTabSummary } from './browser-viewport-client.js'
 import { dbgLog, dbgWarn } from './browser-debug-log.js'
@@ -640,6 +641,15 @@ export function ensureBrowserStage(opts?: {
   // as stage-restore and upsert-navigates — undoing soft-decouple (CDP already
   // owns the page; FE then rebuilds HWND → guest-poll / COM death).
   setLastActiveBrowserKey(`browser:${id}`)
+  // Hold foreground against employeeProcess / platform forceExpand while agent drives.
+  const beforeEnsure = rightStageStore.getSnapshot()
+  markBrowserDriveActive(`ensureBrowserStage:${id}`)
+  blogTimeline(
+    '浏览器驾驭锁',
+    `挂锁 ensure id=${id} 此前active=${beforeEnsure.activeKey || '(无)'} ` +
+      `collapsed=${beforeEnsure.collapsed ? '是' : '否'} ` +
+      `链接=${String(nextData.pageUrl || '').trim() || '(无)'}`,
+  )
   // 浏览器必须强制撑开：agent soft-decouple 建窗后会 park HWND 等面板量槽位；
   // 若尊重 userCollapsed，侧栏一直收着 → 永远没有 set_bounds present=true，
   // 用户只看到「操作正常但浏览器没打开」（2026-11-08 plugin-control）。
@@ -658,6 +668,22 @@ export function ensureBrowserStage(opts?: {
     data: nextData,
     forceExpand: true,
   })
+  // 驾驭锁期间若 active 已被员工签抢走，show(browser) 应夺回；再保险激活一次。
+  {
+    const wantKey = `browser:${id}`
+    const snap = rightStageStore.getSnapshot()
+    if (
+      snap.activeKey !== wantKey &&
+      snap.tabs.some((t) => t.kind === 'browser' && t.id === id)
+    ) {
+      blogTimeline(
+        '浏览器夺回焦点',
+        `ensure 后 active=${snap.activeKey || '(无)'} → ${wantKey}`,
+        'warn',
+      )
+      rightStageStore.activateTab(wantKey)
+    }
+  }
   const after = rightStageStore.getSnapshot()
   if (after.collapsed) {
     dbgLog(
@@ -949,6 +975,12 @@ export function notifyBrowserToolStart(
       `工具=${toolName || '(无)'} 动作=${action || '(无)'} 链接=${url || '(无)'} ` +
         `会话=${sessionKey || '(无)'} 识别为浏览器调用=${nodeReplBrowser ? '是' : '否'}`,
     )
+    markBrowserDriveActive(`tool-start:${toolName || 'browser'}`)
+    blogTimeline(
+      '浏览器驾驭锁',
+      `挂锁 tool-start 工具=${toolName || '(无)'} 动作=${action || '(无)'} ` +
+        `会话=${sessionKey || '(无)'} 链接=${url || '(无)'}`,
+    )
     // Soft-decouple: raise UI from tool args；Agent 固定写 primary，不盖用户加号出的 blank 签。
     ensureBrowserStage({
       sessionKey,
@@ -959,7 +991,8 @@ export function notifyBrowserToolStart(
     })
     blogTimeline(
       '侧栏打开',
-      `来源=工具开始 会话=${sessionKey || '(无)'} 链接=${url || state.pageUrl || '(无)'}`,
+      `来源=工具开始 会话=${sessionKey || '(无)'} 链接=${url || state.pageUrl || '(无)'} ` +
+        `active=${rightStageStore.getSnapshot().activeKey || '(无)'}`,
     )
   }
   return true

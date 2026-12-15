@@ -298,6 +298,57 @@ def test_finished_then_run_without_user_reuses_turn(mirror_session: str) -> None
 
 
 
+def test_early_finished_then_late_seal_keeps_original_started_at(
+    mirror_session: str,
+) -> None:
+    """中途 FINISHED 后再续跑收尾：startedAt 不得被写成「第二次 FINISHED 的 now」。
+
+    否则「已工作」塌成 0–1 秒，即使中间改了文件跑了几分钟（2026-12-15 09:32）。
+    """
+    tid = mirror_session + "-dur-preserve"
+    if tid in getattr(HUB, "_sessions", {}):
+        del HUB._sessions[tid]  # noqa: SLF001
+    mirror = V4Mirror(HUB)
+
+    mirror.note_user_input(tid, "重启验证", message_id="u-dur-1")
+    mirror.feed_events(
+        tid,
+        [
+            {"type": "RUN_STARTED", "threadId": tid, "runId": "run-dur-1"},
+            {"type": "RUN_FINISHED", "threadId": tid, "runId": "run-dur-1"},
+        ],
+    )
+    header = _headers(tid)[0]
+    rid = int(header["rowId"])
+    early_started = int(header["startedAt"] or 0)
+    assert early_started > 0
+    # 模拟「很早以前就开跑」：把头上的 startedAt 拨早 3 分钟
+    sess = HUB.get_session(tid)
+    assert sess is not None
+    row = dict(sess.rows[rid])
+    row["startedAt"] = early_started - 180_000
+    row["createdAt"] = early_started - 180_000
+    sess.rows[rid] = row
+
+    mirror.feed_events(
+        tid,
+        [
+            {"type": "RUN_STARTED", "threadId": tid, "runId": "run-dur-2"},
+            {"type": "TEXT_MESSAGE_START", "messageId": "m-dur"},
+            {
+                "type": "TEXT_MESSAGE_CONTENT",
+                "messageId": "m-dur",
+                "delta": "重启验证：先等图注册好，再跑一次 Bot 自检",
+            },
+            {"type": "TEXT_MESSAGE_END", "messageId": "m-dur"},
+            {"type": "RUN_FINISHED", "threadId": tid, "runId": "run-dur-2"},
+        ],
+    )
+    sealed = _headers(tid)[0]
+    assert int(sealed["startedAt"]) == early_started - 180_000
+    assert int(sealed["endedAt"]) - int(sealed["startedAt"]) >= 180_000
+
+
 def test_text_after_early_finished_reattaches_to_user_turn(mirror_session: str) -> None:
     """中途 RUN_FINISHED 清 turn_id 后，迟到 TEXT_* 必须挂回用户轮，不能写成空 turnId 孤儿。
 

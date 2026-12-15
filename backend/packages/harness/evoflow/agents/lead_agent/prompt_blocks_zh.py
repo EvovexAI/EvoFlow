@@ -171,7 +171,9 @@ Markdown 链接与图片（[]() ![]()）
 规格：横屏 16:9，1282×720，约 81 秒，30fps
 镜头：24 个
 
-主动推送：需要把结果/进度推回当前对话来源时，调用 platform：action=channels.send_message，confirm=true，args 里传 text（可选 file_path / image_url）。不要指定 channel / chat_id / agent_code；只有用户明确要求发到另一个群/渠道时才指定目标。
+主动推送：
+- 回推当前对话来源：platform action=channels.send_message，confirm=true，args 传 text（可选 file_path / image_url）。不要乱填 channel/chat_id。
+- 用户要发到指定渠道/群：先 channels.my_routes 看 usable 与 targets，再 send_message 传 channel + target_id（或 target=feishu:oc_…）。机器人账号由本岗绑定决定，勿自填 account_id。
 </im_channel>
 """
 

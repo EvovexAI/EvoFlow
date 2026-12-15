@@ -197,6 +197,13 @@ async def test_rebind_same_open_id_keeps_intro_markers(monkeypatch):
         app_secret="sec",
         open_id="ou_same",
     )
+    # The self-intro is scheduled on the event loop; give it a tick to run.
+    import asyncio as _asyncio
+
+    for _ in range(50):
+        if pushed:
+            break
+        await _asyncio.sleep(0.02)
     assert winner.config.feishu_intro_sent_at == "2026-10-30T10:00:00Z"
     assert winner.config.feishu_intro_sent["open_id:ou_same"] == "2026-10-30T10:00:00Z"
     assert winner.config.feishu_intro_sent["chat_id:oc_private"] == "2026-10-30T10:01:00Z"
@@ -205,6 +212,38 @@ async def test_rebind_same_open_id_keeps_intro_markers(monkeypatch):
 
 async def _async_false():
     return False
+
+
+@pytest.mark.asyncio
+async def test_unbind_returns_without_awaiting_channel_restart(monkeypatch):
+    """DELETE must not hang on restart_channel — UI refresh depends on a fast 200."""
+    import asyncio
+
+    from evoflow.proactive import feishu_binding as fb
+
+    role = _role("sales-bot", app_id="cli_sales")
+    monkeypatch.setattr(
+        fb.ProactiveRepository,
+        "get_role",
+        staticmethod(lambda code: role if code == "sales-bot" else None),
+    )
+    monkeypatch.setattr(fb.ProactiveRepository, "save_role", staticmethod(lambda _r: None))
+    monkeypatch.setattr(fb, "remove_role_account_from_channel", lambda _code: True)
+
+    hung = asyncio.Event()
+
+    async def _hang_restart():
+        await hung.wait()
+        return True
+
+    monkeypatch.setattr(fb, "restart_feishu_channel_if_possible", _hang_restart)
+
+    result = await asyncio.wait_for(fb.unbind_role_feishu("sales-bot"), timeout=1.0)
+    assert result["ok"] is True
+    assert result["binding"]["bound"] is False
+    assert role.config.feishu_app_id == ""
+    assert role.config.feishu_app_secret == ""
+    hung.set()
 
 
 def test_find_agent_code_for_feishu_app_id(monkeypatch):

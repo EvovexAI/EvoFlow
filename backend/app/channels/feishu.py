@@ -2029,7 +2029,16 @@ class FeishuChannel(Channel):
         *,
         receive_id_type: str = "chat_id",
         account_id: str = "",
+        kind: str = "im_message",
+        title: str = "",
     ) -> str | None:
+        """Send one interactive card and leave an ops audit row.
+
+        This is the single wire exit for every direct card send
+        (approval / review / wrap / running). Recording lives here so no
+        caller can forget it; proactive modules that also log the same
+        message_id are deduped by ``safe_record_push``.
+        """
         api_client = self._api_client_for(account_id)
         if not api_client or not self._CreateMessageRequest:
             return None
@@ -2039,9 +2048,57 @@ class FeishuChannel(Channel):
         ok, err = self._lark_call_succeeded(response)
         if not ok:
             logger.error("[Feishu] interactive create failed: account=%s %s", account_id or "primary", err)
+            with contextlib.suppress(Exception):
+                from evoflow.persistence.channel_push_repositories import safe_record_push
+
+                safe_record_push(
+                    direction="outbound",
+                    channel="feishu",
+                    kind=str(kind or "im_message").strip() or "im_message",
+                    event="send_failed",
+                    transport="interactive_card",
+                    sender_account_id=str(account_id or "").strip(),
+                    receive_id=str(receive_id or "").strip(),
+                    receive_id_type=str(receive_id_type or "chat_id").strip() or "chat_id",
+                    title=str(title or "").strip(),
+                    content_summary=str(err or "")[:400],
+                    status="error",
+                    error=str(err or "")[:300],
+                    triggered_by="system",
+                )
             return None
         resp_data = getattr(response, "data", None)
-        return getattr(resp_data, "message_id", None) if resp_data else None
+        mid = str(getattr(resp_data, "message_id", "") or "") if resp_data else ""
+        if mid:
+            with contextlib.suppress(Exception):
+                from evoflow.persistence.channel_push_repositories import safe_record_push
+
+                card_title = str(title or "").strip()
+                if not card_title:
+                    try:
+                        _hdr = card.get("header") if isinstance(card, dict) else None
+                        if isinstance(_hdr, dict):
+                            _t = _hdr.get("title")
+                            if isinstance(_t, dict):
+                                card_title = str(_t.get("content") or "")
+                    except Exception:
+                        card_title = ""
+                safe_record_push(
+                    direction="outbound",
+                    channel="feishu",
+                    kind=str(kind or "im_message").strip() or "im_message",
+                    event="sent",
+                    transport="interactive_card",
+                    sender_account_id=str(account_id or "").strip(),
+                    receive_id=str(receive_id or "").strip(),
+                    receive_id_type=str(receive_id_type or "chat_id").strip() or "chat_id",
+                    external_message_id=mid,
+                    title=card_title[:240],
+                    content_summary="interactive card",
+                    status="ok",
+                    triggered_by="system",
+                )
+        return mid or None
 
     async def send_proactive_markdown(
         self,
@@ -2055,7 +2112,7 @@ class FeishuChannel(Channel):
         task_id: str = "",
         title: str = "",
         triggered_by: str = "system",
-    ) -> None:
+    ) -> dict[str, Any]:
         """Send a proactive markdown card via MessageBus (single outbound funnel).
 
         Must not call Feishu APIs directly — publish to the bus so audit +
@@ -2102,7 +2159,7 @@ class FeishuChannel(Channel):
             raise RuntimeError(
                 f"Feishu outbound slot not registered (channel={self.name}, account={slot or '-'})"
             )
-        await self.bus.publish_outbound(
+        outcome = await self.bus.publish_outbound(
             OutboundMessage(
                 channel_name=self.name,
                 chat_id=rid,
@@ -2113,6 +2170,7 @@ class FeishuChannel(Channel):
                 metadata=meta,
             )
         )
+        return outcome if isinstance(outcome, dict) else {"ok": True, "delivery": ""}
 
     async def send_proactive_approval_card(
         self,
@@ -2177,6 +2235,8 @@ class FeishuChannel(Channel):
             card,
             receive_id_type=receive_id_type,
             account_id=aid,
+            kind="approval_card",
+            title=str(title or "").strip(),
         )
         if mid:
             logger.info(
@@ -2288,6 +2348,25 @@ class FeishuChannel(Channel):
                     mid = ""
                 if getattr(response, "success", None) and not response.success():
                     err = f"code={getattr(response, 'code', '')} msg={getattr(response, 'msg', '')}"
+                    with contextlib.suppress(Exception):
+                        from evoflow.persistence.channel_push_repositories import safe_record_push
+
+                        safe_record_push(
+                            direction="outbound",
+                            channel="feishu",
+                            kind="approval_file",
+                            event="send_failed",
+                            transport="file_message",
+                            sender_account_id=str(account_id or "").strip(),
+                            receive_id=str(rid or "").strip(),
+                            receive_id_type=str(receive_id_type or "chat_id").strip() or "chat_id",
+                            external_message_id=str(mid or "").strip(),
+                            title=path.name[:240],
+                            content_summary=f"approval output file: {path.name}",
+                            status="error",
+                            error=err[:300],
+                            triggered_by="system",
+                        )
                     results.append(
                         {
                             "ok": False,
@@ -2298,6 +2377,24 @@ class FeishuChannel(Channel):
                         }
                     )
                     continue
+                with contextlib.suppress(Exception):
+                    from evoflow.persistence.channel_push_repositories import safe_record_push
+
+                    safe_record_push(
+                        direction="outbound",
+                        channel="feishu",
+                        kind="approval_file",
+                        event="sent",
+                        transport="file_message",
+                        sender_account_id=str(account_id or "").strip(),
+                        receive_id=str(rid or "").strip(),
+                        receive_id_type=str(receive_id_type or "chat_id").strip() or "chat_id",
+                        external_message_id=str(mid or "").strip(),
+                        title=path.name[:240],
+                        content_summary=f"approval output file: {path.name}",
+                        status="ok",
+                        triggered_by="system",
+                    )
                 results.append(
                     {
                         "ok": True,
@@ -2355,6 +2452,8 @@ class FeishuChannel(Channel):
             card,
             receive_id_type=receive_id_type,
             account_id=aid,
+            kind="review_card",
+            title=str(title or "").strip(),
         )
         if mid:
             logger.info("[Feishu] review card sent: task=%s agent=%s msg_id=%s", task_id, agent_code, mid)
@@ -2398,6 +2497,8 @@ class FeishuChannel(Channel):
             card,
             receive_id_type=receive_id_type,
             account_id=aid,
+            kind="wrap_digest",
+            title=str(role_name or "").strip(),
         )
         if mid:
             logger.info("[Feishu] wrap card sent: agent=%s msg_id=%s", agent_code, mid)
@@ -2435,6 +2536,8 @@ class FeishuChannel(Channel):
             card,
             receive_id_type=receive_id_type,
             account_id=aid,
+            kind="running_work",
+            title=str(title or "").strip(),
         )
         if mid:
             logger.info("[Feishu] running card sent: task=%s agent=%s msg_id=%s", task_id, agent_code, mid)

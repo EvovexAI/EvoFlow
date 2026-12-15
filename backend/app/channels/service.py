@@ -139,6 +139,38 @@ def _resolve_service_url(
     return default.rstrip("/")
 
 
+class ChannelAccountAmbiguous(RuntimeError):
+    """Raised when a multi-account channel is asked to push without naming a bot.
+
+    The channel *is* running — several bots are — so this is a caller mistake,
+    not an outage. Reporting it as "not running" made agents believe the channel
+    was offline and give up instead of retrying with an ``account_id``.
+    """
+
+    def __init__(self, name: str, running: list[str]) -> None:
+        self.channel = name
+        self.running = list(running)
+        super().__init__(
+            f"Channel {name} has {len(self.running)} running accounts "
+            f"({', '.join(self.running)}); pass account_id to choose one"
+        )
+
+
+class ChannelAccountNotRunning(RuntimeError):
+    """Raised when the caller names an ``account_id`` that is not running.
+
+    Caller error (400), not an outage: the other bots of that channel may be
+    perfectly healthy, and retrying the same bot will never work.
+    """
+
+    def __init__(self, name: str, account_id: str, running: list[str]) -> None:
+        self.channel = name
+        self.account_id = account_id
+        self.running = list(running)
+        extra = f"; running: {', '.join(self.running)}" if self.running else ""
+        super().__init__(f"Channel {name} account {account_id} is not running{extra}")
+
+
 class ChannelService:
     """Manages the lifecycle of all configured IM channels.
 
@@ -899,15 +931,304 @@ class ChannelService:
             "channels": channels_status,
         }
 
-    async def feishu_push_markdown(self, receive_id: str, text: str, *, receive_id_type: str = "chat_id") -> None:
-        """Send a proactive Feishu card message using the running Feishu channel."""
-        channel = self._channels.get("feishu")
-        if channel is None or not channel.is_running:
-            raise RuntimeError("Feishu channel is not enabled or not running")
+    async def feishu_push_markdown(
+        self,
+        receive_id: str,
+        text: str,
+        *,
+        receive_id_type: str = "chat_id",
+        account_id: str = "",
+    ) -> None:
+        """Send a proactive Feishu card message using the running Feishu channel.
+
+        Resolves the bot through :meth:`get_account_channel` so multi-account
+        setups work: the old code read the bare ``"feishu"`` slot, which never
+        exists when each bot runs as ``feishu:<account_id>``.
+        """
+        channel = self.get_account_channel("feishu", account_id)
+        if channel is None and not account_id:
+            # Many bots online and the caller only knows the target id (chat_id /
+            # open_id). A Feishu id belongs to exactly one bot, and a bot that
+            # does not own it answers with an API error, so probe the running
+            # accounts in order and keep the first success. Without this every
+            # automation/goal result push dies on a multi-bot install.
+            await self._feishu_push_markdown_any(text, receive_id, receive_id_type)
+            return
+        if channel is None or not getattr(channel, "is_running", False):
+            raise self._unavailable_error("feishu", account_id)
         send = getattr(channel, "send_proactive_markdown", None)
         if send is None:
             raise RuntimeError("Feishu channel does not support proactive push")
-        await send(receive_id, text, receive_id_type=receive_id_type)
+        # Stamp the slot this instance actually subscribed (``feishu:<agent_code>``
+        # for dedicated employee instances, ``""`` for the multiplexed primary).
+        # Omitting it made every dedicated-instance send fail with
+        # "Feishu outbound slot not registered (account=-)".
+        await send(
+            receive_id,
+            text,
+            receive_id_type=receive_id_type,
+            account_id=str(getattr(channel, "_instance_account_id", "") or account_id or ""),
+        )
+
+    async def _feishu_push_markdown_any(
+        self, text: str, receive_id: str, receive_id_type: str
+    ) -> None:
+        """Try every running Feishu bot until one can deliver to ``receive_id``."""
+        running = self.running_accounts("feishu")
+        if not running:
+            raise RuntimeError("Channel feishu is not running")
+        errors: list[str] = []
+        for aid in running:
+            channel = self.get_account_channel("feishu", aid)
+            send = getattr(channel, "send_proactive_markdown", None) if channel else None
+            if send is None:
+                continue
+            try:
+                await send(
+                    receive_id,
+                    text,
+                    receive_id_type=receive_id_type,
+                    account_id=str(getattr(channel, "_instance_account_id", "") or aid),
+                )
+            except Exception as exc:  # wrong bot for this id (or transient)
+                errors.append(f"{aid}: {exc}")
+                continue
+            logger.info("feishu proactive markdown delivered via account %s", aid)
+            return
+        raise RuntimeError(
+            "No running Feishu account could deliver to "
+            f"{receive_id}: " + ("; ".join(errors) if errors else "no accounts tried")
+        )
+
+    def running_accounts(self, name: str) -> list[str]:
+        """Account ids currently running for ``name`` (``[]`` when only a bare slot)."""
+        prefix = f"{name}:"
+        return sorted(
+            key[len(prefix):]
+            for key, ch in self._channels.items()
+            if key.startswith(prefix) and getattr(ch, "is_running", False)
+        )
+
+    def get_account_channel(self, name: str, account_id: str = "") -> Any | None:
+        """Return the running channel instance to send through.
+
+        Multi-account channels start one instance per account keyed
+        ``"<name>:<account_id>"`` and register **no** bare ``<name>`` slot.
+        Proactive sends must target the instance that owns the bot token — one
+        bot = one iLink session — otherwise the context_token cache and the bot
+        credential belong to different accounts.
+
+        With no ``account_id`` (the common proactive case) resolution order is:
+        bare slot → channel-wide configured ``account_id`` → the only running
+        account. An ambiguous multi-account channel returns ``None`` on purpose:
+        guessing a bot would send from the wrong identity, so the caller must
+        name one (``running_accounts()`` lists them for the error message).
+        """
+        if not name:
+            return None
+
+        def _running(key: str) -> Any | None:
+            ch = self._channels.get(key)
+            return ch if ch is not None and getattr(ch, "is_running", False) else None
+
+        if account_id:
+            return _running(f"{name}:{account_id}")
+
+        ch = _running(name)
+        if ch is not None:
+            return ch
+
+        configured = getattr(self, "_config", {}).get(name, {})
+        default_aid = ""
+        if isinstance(configured, dict):
+            default_aid = str(configured.get("account_id") or "").strip()
+        if default_aid:
+            ch = _running(f"{name}:{default_aid}")
+            if ch is not None:
+                return ch
+
+        running = self.running_accounts(name)
+        if len(running) == 1:
+            return _running(f"{name}:{running[0]}")
+        return None
+
+    def _unavailable_error(self, name: str, account_id: str = "") -> RuntimeError:
+        """Build the right error for a failed account/channel resolution.
+
+        Distinguishes three very different situations so callers can react:
+
+        * nothing running for the channel -> plain ``RuntimeError`` (real outage:
+          retrying is pointless until the channel starts);
+        * a named ``account_id`` that is not running -> plain ``RuntimeError``;
+        * several accounts running but nobody named -> ``ChannelAccountAmbiguous``
+          (the channel is healthy; the caller just has to pick a bot).
+        """
+        running = self.running_accounts(name)
+        if account_id:
+            return ChannelAccountNotRunning(name, account_id, running)
+        if len(running) > 1:
+            return ChannelAccountAmbiguous(name, running)
+        return RuntimeError(f"Channel {name} is not running")
+
+    def _describe_unavailable(self, name: str, account_id: str = "") -> str:
+        """Error text that tells the caller *which* account slot to pass."""
+        return str(self._unavailable_error(name, account_id))
+
+    async def weixin_push_text(self, chat_id: str, text: str, *, account_id: str = "") -> dict[str, Any]:
+        """Proactively send a text DM through a running WeChat (iLink) account.
+
+        Unlike inbound replies this has no user message to inherit a
+        ``context_token`` from, so delivery depends on the token cached from the
+        peer's last message (persisted on disk per account). Callers must treat
+        failure as a real outcome: iLink rejects sends to peers who never
+        messaged the bot, or whose token has aged out.
+        """
+        cid = str(chat_id or "").strip()
+        body = str(text or "").strip()
+        if not cid:
+            raise RuntimeError("chat_id is required")
+        if not body:
+            raise RuntimeError("text is required")
+
+        channel = self.get_account_channel("weixin", account_id)
+        if channel is None:
+            raise self._unavailable_error("weixin", account_id)
+
+        send = getattr(channel, "send_proactive_text", None)
+        if send is None:
+            raise RuntimeError("Weixin channel does not support proactive push")
+        result = await send(cid, body)
+        return result if isinstance(result, dict) else {"ok": True, "chat_id": cid}
+
+    async def push_text(
+        self,
+        name: str,
+        chat_id: str,
+        text: str,
+        *,
+        account_id: str = "",
+        title: str = "",
+        extra_metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Proactively deliver a text message to an explicit chat on *any* channel.
+
+        Unified entry point for the six channels. Each channel keeps its own
+        protocol reality, which the result reports honestly instead of hiding:
+
+        - ``weixin``  — iLink needs a ``context_token`` from the peer's last
+          inbound message; no token ⇒ unreachable peer (``hint`` explains it).
+        - ``feishu``  — app credentials + chat/open_id; works cold, no inbound
+          needed. Cards are the wire format.
+        - ``wecom``   — AI-bot websocket may push DMs cold, but groups fall back
+          to ``aibot_respond_msg`` which needs a recent inbound req_id.
+        - ``dingtalk``— Stream Mode only hands out a ``session_webhook`` on
+          inbound and it expires (~2h); cold push is impossible by protocol.
+        - ``slack`` / ``telegram`` — bot tokens push cold; no session needed.
+
+        Returns ``{"ok", "channel", "chat_id", "account_id", "error"?, "hint"?}``.
+        Raises only for caller errors (unknown channel / missing args); delivery
+        failures come back as ``ok=False`` so a caller can log and retry.
+        """
+        ch = str(name or "").strip().lower()
+        cid = str(chat_id or "").strip()
+        body = str(text or "").strip()
+        if not ch:
+            raise RuntimeError("channel name is required")
+        if not cid:
+            raise RuntimeError("chat_id is required")
+        if not body:
+            raise RuntimeError("text is required")
+
+        channel = self.get_account_channel(ch, account_id)
+        if channel is None:
+            raise self._unavailable_error(ch, account_id)
+
+        title_s = str(title or "").strip()
+        wire_text = f"**{title_s}**\n\n{body}" if title_s and ch in {"feishu", "wecom", "dingtalk"} else body
+
+        # Channels with a dedicated cold-push primitive keep their diagnostics.
+        if ch == "weixin":
+            result = await self.weixin_push_text(cid, wire_text, account_id=account_id)
+            return {**({"channel": "weixin"} if "channel" not in result else {}), **result}
+
+        if ch == "feishu":
+            receive_id_type = "chat_id"
+            if cid.startswith("ou_"):
+                receive_id_type = "open_id"
+            elif cid.startswith("on_"):
+                receive_id_type = "union_id"
+            channel = self.get_account_channel("feishu", account_id) or self.get_account_channel(
+                "feishu", ""
+            )
+            if channel is None or not getattr(channel, "is_running", False):
+                raise self._unavailable_error("feishu", account_id)
+            # publish_outbound hands back a real delivery outcome; ignoring it
+            # here would re-introduce the blanket ``ok=True`` this whole change
+            # exists to remove (live test: a rejected card looked successful).
+            outcome = await channel.send_proactive_markdown(
+                cid,
+                wire_text,
+                receive_id_type=receive_id_type,
+                account_id=account_id,
+                title=title_s,
+                triggered_by="platform",
+            )
+            out: dict[str, Any] = {
+                "ok": True,
+                "channel": "feishu",
+                "chat_id": cid,
+                "account_id": account_id,
+                "delivery": "",
+            }
+            if isinstance(outcome, dict) and not outcome.get("ok", True):
+                out["ok"] = False
+                out["error"] = str(outcome.get("error") or "send_failed")
+                out["delivery"] = str(outcome.get("delivery") or "")
+                out["hint"] = (
+                    "飞书 API 拒绝或未送达（bot 未进群 / chat_id 无效 / 缺少 scope）；"
+                    "用 channels.push_targets 核对目标，或确认 bot 已被拉进该会话。"
+                )
+            return out
+
+        from app.channels.message_bus import OutboundMessage
+
+        msg = OutboundMessage(
+            channel_name=ch,
+            chat_id=cid,
+            thread_id="",
+            text=wire_text,
+            is_final=True,
+            account_id=account_id,
+            metadata={
+                "kind": "platform_proactive_push",
+                "triggered_by": "platform",
+                "account_id": account_id,
+                "title": title_s,
+                **(extra_metadata or {}),
+            },
+        )
+        outcome = await self.bus.publish_outbound(msg)
+        ok = bool(outcome.get("ok")) if isinstance(outcome, dict) else True
+        out: dict[str, Any] = {
+            "ok": ok,
+            "channel": ch,
+            "chat_id": cid,
+            "account_id": account_id,
+        }
+        if not ok:
+            out["error"] = str((outcome or {}).get("error") or "send_failed")
+            out["delivery"] = str((outcome or {}).get("delivery") or "")
+            if ch == "dingtalk":
+                out["hint"] = (
+                    "钉钉 Stream 机器人只有收到过进线消息才拿得到 session_webhook（约 2 小时过期）；"
+                    "没有进线记录的会话无法主动推送，需用户先给机器人发一条消息。"
+                )
+            elif ch == "wecom":
+                out["hint"] = (
+                    "企微 AI 机器人走 WebSocket；单聊可冷推，群聊退化为 aibot_respond_msg 需要近期进线的 req_id。"
+                    "若 channel 已断开需先在面板重启该渠道。"
+                )
+        return out
 
 
 # -- singleton access -------------------------------------------------------

@@ -108,6 +108,35 @@ def test_tabs_single_webview_model(client: TestClient, bridge_headers: dict[str,
     assert body["tabs"][0]["active"] is True
 
 
+def test_ui_visibility_proxies_panel_cdp(
+    client: TestClient, bridge_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """visibility capability → /api/browser/ui-visibility → panel CDP action."""
+    seen: list[dict] = []
+
+    def _fake_panel_request(method, route, *, body=None, timeout=None):
+        seen.append({"method": method, "route": route, "body": body, "timeout": timeout})
+        return {"ok": True, "result": {"action": "browserPaneVisibility", "detail": {"visible": True}}}
+
+    monkeypatch.setattr(
+        "evoflow.tools.builtins.panel_engine.panel_request",
+        _fake_panel_request,
+    )
+    tc, _captured = client
+    resp = tc.post(
+        "/api/browser/ui-visibility",
+        json={"visible": True},
+        headers=bridge_headers,
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["ok"] is True
+    assert body.get("visible") is True
+    assert seen and seen[0]["route"] == "action"
+    assert seen[0]["body"]["action"] == "browserPaneVisibility"
+    assert seen[0]["body"]["params"]["visible"] is True
+
+
 def test_log_endpoint_appends_to_unified_file(client: TestClient, tmp_path, monkeypatch) -> None:
     """POST /api/browser/log 把前端日志追加进统一 logs/plugin-control.log。"""
     from evoflow.tools.builtins import browser_debug_log

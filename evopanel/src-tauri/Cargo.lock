@@ -1153,7 +1153,7 @@ dependencies = [
 
 [[package]]
 name = "evopanel"
-version = "1.3.80"
+version = "1.3.81"
 dependencies = [
  "arboard",
  "base64 0.22.1",

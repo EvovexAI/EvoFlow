@@ -13,6 +13,10 @@ import { isTaskCenterStageSessionKey } from './task-center-stage-key.js'
 import { isProgressStageKind } from './open-progress-from-panel-set.js'
 import { logPanelSet, logRightStage } from './panel-set-debug-log.js'
 import { reportRightStageState } from './right-stage-state-report.js'
+import {
+  getBrowserDriveLockInfo,
+  shouldBlockRightStageStealForBrowserDrive,
+} from './browser-drive-lock.js'
 
 /** RUN_FINISHED / 平台 toast 收栏时不得拆掉的 kind（用户还要盯进度 / 浏览器）。 */
 function isProtectedIdleHideKind(kind: string | null | undefined): boolean {
@@ -388,7 +392,40 @@ export class RightStageStore {
       logPanelSet('④ store.show：kind 为空，忽略')
       return
     }
-    const forceExpand = Boolean(input.forceExpand)
+    // Agent 正驾驭内置浏览器时：员工 / platform autoOpen 只建签，绝不抢 active。
+    // 仅清 forceExpand 不够：shouldActivate = forceExpand || !pinAlive，无 pin
+    // （切会话 import 不恢复 pin、或先前被抢后 pin 已死）时仍会激活 → HWND park。
+    const forceExpandWanted = Boolean(input.forceExpand)
+    let forceExpand = forceExpandWanted
+    const blockSteal = shouldBlockRightStageStealForBrowserDrive(kind)
+    if (blockSteal) {
+      const lock = getBrowserDriveLockInfo()
+      const keyWould = `${kind}:${String(input.id || 'primary').trim() || 'primary'}`
+      const pinnedNow = this.userPinnedActiveKey
+      const pinAlivePreview =
+        Boolean(pinnedNow) &&
+        pinnedNow !== keyWould &&
+        this.tabs.some((t) => this.tabKeyOf(t) === pinnedNow)
+      // 若没有硬挡，旧逻辑会不会抢：forceExpand || !pinAlive
+      const wouldActivateWithoutBlock = forceExpandWanted || !pinAlivePreview
+      logRightStage(
+        'show block steal (browser drive lock)',
+        {
+          kind,
+          keyWould,
+          activeKey: this.activeKey,
+          pinned: pinnedNow || '(无)',
+          pinAlive: pinAlivePreview,
+          forceExpandWanted,
+          wouldActivateWithoutBlock,
+          lockReason: lock.reason,
+          remainingMs: lock.remainingMs,
+          browserTabAlive: this.tabs.some((t) => t.kind === 'browser'),
+        },
+        { cat: 'panel', store: this, stack: true },
+      )
+      forceExpand = false
+    }
     if (forceExpand) this.userCollapsed = false
     // 产物改由侧栏 Info Rail 呈报，禁止占用 Right Stage
     if (kind === 'artifacts') {
@@ -432,7 +469,8 @@ export class RightStageStore {
       pinned !== key &&
       this.tabs.some((t) => this.tabKeyOf(t) === pinned)
     // 用户已钉在别的签上：auto show 只写签不抢 active；显式 forceExpand 仍可抢走并改钉。
-    const shouldActivate = forceExpand || !pinAlive
+    // browser drive lock：硬挡激活（见上方 blockSteal），不依赖 pinAlive。
+    const shouldActivate = blockSteal ? false : forceExpand || !pinAlive
     const existingIdx = this.tabs.findIndex((t) => this.tabKeyOf(t) === key)
     if (existingIdx >= 0) {
       const prev = this.tabs[existingIdx]
@@ -478,6 +516,20 @@ export class RightStageStore {
           if (forceExpand) this.userPinnedActiveKey = key
         }
         if (needExpand) this.collapsed = false
+        if (blockSteal) {
+          logRightStage(
+            'show block steal outcome (same-tab)',
+            {
+              key,
+              kind,
+              keptActiveKey: this.activeKey,
+              needActivate,
+              forceExpandWanted,
+              pinAlive,
+            },
+            { cat: 'panel', store: this },
+          )
+        }
         if (needActivate || needExpand) this.bump()
         return
       }
@@ -491,6 +543,7 @@ export class RightStageStore {
     }
     // 打开/激活标签：用户未锁收起时才展开；显式打开（forceExpand）始终撑开。
     if (forceExpand || !this.userCollapsed) this.collapsed = false
+    const lockAfter = getBrowserDriveLockInfo()
     logPanelSet('④ store.show 已写入', {
       key,
       kind,
@@ -501,9 +554,29 @@ export class RightStageStore {
       collapsed: this.collapsed,
       userCollapsed: this.userCollapsed,
       forceExpand,
+      forceExpandWanted,
+      blockSteal,
       activated: shouldActivate,
+      activeKey: this.activeKey,
       pinned: this.userPinnedActiveKey || '(无)',
+      pinAlive,
+      browserDriveLocked: lockAfter.locked,
+      browserDriveReason: lockAfter.locked ? lockAfter.reason : '(unlocked)',
+      browserDriveRemainingMs: lockAfter.remainingMs,
     })
+    if (blockSteal) {
+      logRightStage(
+        'show block steal outcome',
+        {
+          key,
+          kind,
+          keptActiveKey: this.activeKey,
+          activated: shouldActivate,
+          forceExpandWanted,
+        },
+        { cat: 'panel', store: this },
+      )
+    }
     this.bump()
   }
 
@@ -956,7 +1029,10 @@ export class RightStageStore {
           Boolean(updatePinned) &&
           updatePinned !== key &&
           this.tabs.some((t) => this.tabKeyOf(t) === updatePinned)
-        const updateCanSteal = surfNorm.expand === true || !updatePinAlive
+        // 与 show() 同锁：update+expand 不得在驾驭浏览器时抢 active / 改钉。
+        const updateBlockSteal = shouldBlockRightStageStealForBrowserDrive(surfNorm.kind)
+        const updateCanSteal =
+          !updateBlockSteal && (surfNorm.expand === true || !updatePinAlive)
         if (updateCanSteal && this.activeKey !== key) {
           this.activeKey = key
         }
@@ -964,10 +1040,26 @@ export class RightStageStore {
         // 改了什么：update 分支也要认 expand，撑开被用户收起的右栏。
         // 为什么：`ui.update` 走这条分支，原先即使带了 expand 也不会展开，
         // 与 show 分支行为不一致。
-        if (surfNorm.expand === true) {
+        if (surfNorm.expand === true && !updateBlockSteal) {
           this.userCollapsed = false
           this.collapsed = false
           this.userPinnedActiveKey = key
+        } else if (updateBlockSteal && (surfNorm.expand === true || !updatePinAlive)) {
+          const lock = getBrowserDriveLockInfo()
+          logRightStage(
+            'applyRemote update block steal (browser drive lock)',
+            {
+              kind: surfNorm.kind,
+              key,
+              activeKey: this.activeKey,
+              expandWanted: surfNorm.expand === true,
+              updatePinAlive,
+              wouldStealWithoutBlock: surfNorm.expand === true || !updatePinAlive,
+              lockReason: lock.reason,
+              remainingMs: lock.remainingMs,
+            },
+            { cat: 'panel', store: this, stack: true },
+          )
         }
         this.bump()
       }
