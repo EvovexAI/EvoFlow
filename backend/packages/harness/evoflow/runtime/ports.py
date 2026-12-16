@@ -883,3 +883,18 @@ async def advance_unattended_task(task_id: str) -> dict[str, Any] | None:
     if impl is None:
         return None
     return await impl(task_id)
+
+
+# ---------------------------------------------------------------------------
+# db — Gateway dedicated DB thread pool (app.gateway.db_async.run_db)
+# ---------------------------------------------------------------------------
+
+
+async def run_db(fn: Any, /, *args: Any, **kwargs: Any) -> Any:
+    """Offload blocking DB work; uses Gateway pool when registered, else to_thread."""
+    import asyncio
+
+    impl = get("db.run_db")
+    if impl is None:
+        return await asyncio.to_thread(fn, *args, **kwargs)
+    return await impl(fn, *args, **kwargs)

@@ -32,14 +32,14 @@ def _isolated_side_effects(tmp_path, monkeypatch):
       跑一次就污染了 4 行，而那正是我要拿去当证据的文件。
       判据：跑本文件前后 ``right-stage-*.log`` 行数必须完全不变。
     """
-    from app.gateway.routers import stage_right_panel as srp
     from evoflow.stage import right_stage_audit_log as audit
+    from evoflow.stage import right_stage_state as rss
 
-    monkeypatch.setattr(srp, "right_stage_state_path", lambda: tmp_path / "state.json")
+    monkeypatch.setattr(rss, "right_stage_state_path", lambda: tmp_path / "state.json")
     monkeypatch.setattr(audit, "_logs_dir", lambda: tmp_path)
-    srp._STATE.clear()  # noqa: SLF001
+    rss._STATE.clear()  # noqa: SLF001
     yield
-    srp._STATE.clear()  # noqa: SLF001
+    rss._STATE.clear()  # noqa: SLF001
 
 _REPO = Path(__file__).resolve().parents[2]
 _EVOPANEL = _REPO / "evopanel" / "src" / "lib" / "right-stage"
