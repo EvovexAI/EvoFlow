@@ -52,6 +52,9 @@ export default defineConfig({
       'tests/v4-running-text-interleave.test.ts',
       'tests/v4-reasoning-visibility.test.ts',
       'tests/v4-timeline-scroll-anchor.test.ts',
+      // 【self-evolution-bot · 2026-12-16 · 第152轮 · 模型:glm-5.4】
+      // 滚动权仲裁器 + 时间闸门禁（不登记 include 等于没写）
+      'tests/v4-scroll-authority.test.ts',
       'tests/zcode-flat-reasoning.test.js',
       'tests/turn-history-fold.test.tsx',
       'tests/font-size-tokens.test.js',

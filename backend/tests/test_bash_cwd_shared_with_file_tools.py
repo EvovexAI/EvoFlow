@@ -204,3 +204,41 @@ def test_replace_missing_relative_points_at_real_root(tmp_path):
     first = got.splitlines()[0]
     assert first == "Error: Path not found: no_such_dir/__replace_probe__.md", got
     assert "实际查找的绝对路径" in got, got
+
+
+# ───────────── 第152轮补：write 新建文件也必须落在 bash cwd ─────────────
+
+
+def test_write_new_file_lands_under_bash_cwd(tmp_path):
+    """write **新建**文件必须落在 bash cwd 下，而不是网关进程 cwd。
+
+    【self-evolution-bot · 2026-12-16 · 第152轮 · 模型:glm-5.4】
+    现场：bash cwd 已是仓库根，write `evopanel/src/.../x.ts` 回执 OK，
+    文件却静默落到 backend/evopanel/src/...（进程 cwd 拼出的幽灵树），git 只看到一个
+    错位路径的 untracked 文件。
+    根因：resolve_tool_path 的 bash cwd 分支只认 cand.exists()，新建必然不命中 → 回落。
+    夹具用临时目录：仓库相对路径会被「向上找同名」兜底救回，接线坏了也会假绿。
+    """
+    wf = importlib.import_module("evoflow.tools.host_direct.write_file")
+    proj = tmp_path / "proj"
+    (proj / "sub").mkdir(parents=True)
+    rt = _Runtime("t-write-wire")
+    bt._remember_cwd("t-write-wire", str(proj).replace("\\", "/"))
+
+    out = wf.write_file_hd.invoke(
+        {
+            "args": {
+                "path": "sub/__cwd_write_probe__.txt",
+                "content": "hi",
+                "runtime": rt,
+            },
+            "name": wf.write_file_hd.name,
+            "type": "tool_call",
+            "id": "call-write-cwd",
+        }
+    )
+    text = out.content if hasattr(out, "content") else str(out)
+    assert str(text).startswith("OK:"), text
+    assert (proj / "sub" / "__cwd_write_probe__.txt").is_file(), (
+        f"write 新建文件没落在 bash cwd（回执却报 OK）：{text}"
+    )

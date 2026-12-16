@@ -5,6 +5,7 @@ import {
   reconcileFollowingForContentAnchor,
   resolveFollowingAfterScroll,
   shouldTriggerLoadOlder,
+  shouldStickToBottomAfterDirectoryHydration,
   shouldWriteStickToBottom,
   timelineWheelScrollIntent,
 } from "../src/zcode-ui/v4/timelineScrollAnchor.js";
@@ -40,6 +41,70 @@ describe("V4 timeline scroll anchor (history upscroll)", () => {
         scrollTop: 3224,
         viewportHeight: 613,
         contentHeight: 3837,
+      }),
+    ).toBe(false);
+  });
+
+  it("explicit away-from-bottom remains history at the exact top and near bottom", () => {
+    // 2026-12-16 现场：结束态 follow=0，上滚到 top=0 后 loadOlder；
+    // 663→317 的窗回缩又让目录补拉重入，完成回调在 wheel TTL 到期后抢回贴底权。
+    for (const metrics of [
+      { scrollTop: 0, viewportHeight: 613, contentHeight: 5163 },
+      { scrollTop: 64, viewportHeight: 613, contentHeight: 935 },
+      { scrollTop: 2278, viewportHeight: 613, contentHeight: 5982 },
+    ]) {
+      expect(
+        isReadingHistoryAwayFromBottom({
+          following: false,
+          userAdjustedScroll: true,
+          ...metrics,
+        }),
+      ).toBe(true);
+    }
+    // 只有真实回底/回底按钮释放闩后才恢复目录补拉；不能按时间自动过期。
+    expect(
+      isReadingHistoryAwayFromBottom({
+        following: true,
+        userAdjustedScroll: false,
+        scrollTop: 322,
+        viewportHeight: 613,
+        contentHeight: 935,
+      }),
+    ).toBe(false);
+  });
+
+  it("late directory result must not reclaim bottom after the user scrolls away", () => {
+    // 请求开局在近底时记录 requested=true；网络返回前用户已上滚，
+    // 即使 wheel TTL 已过期，也不能用旧几何 force scrollToBottom。
+    const base = {
+      requested: true,
+      following: false,
+      hasRunningUnit: false,
+    };
+    expect(
+      shouldStickToBottomAfterDirectoryHydration({
+        ...base,
+        userAdjustedScroll: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldStickToBottomAfterDirectoryHydration({
+        ...base,
+        userAdjustedScroll: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldStickToBottomAfterDirectoryHydration({
+        ...base,
+        following: true,
+        userAdjustedScroll: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldStickToBottomAfterDirectoryHydration({
+        ...base,
+        hasRunningUnit: true,
+        userAdjustedScroll: false,
       }),
     ).toBe(false);
   });

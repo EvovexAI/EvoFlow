@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.85] - 2026-12-16
+
+相对 **1.3.84**：V4 滚动权仲裁；工作区新建文件写路径。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.85.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **V4 滚动**：代际 + 用户闩仲裁，切会话/读历史不再被异步回调拽走
+- **工具写文件**：父目录在 bash cwd 下时新建文件按 cwd 落盘
+
 ## [1.3.84] - 2026-12-16
 
 相对 **1.3.83**：修复 mac 正式包 Vite 构建因官方插件中文表语法错误失败。

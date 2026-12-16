@@ -338,6 +338,24 @@ export function historyPrefetchTriggerPx(viewportHeight: number): number {
 }
 
 /**
+ * 目录补拉完成时是否仍允许自动贴底。
+ * 请求是异步的：开始时的近底几何已经过期，必须再读持久用户滚动权。
+ */
+export function shouldStickToBottomAfterDirectoryHydration(input: {
+  requested: boolean;
+  userAdjustedScroll: boolean;
+  following: boolean;
+  hasRunningUnit: boolean;
+}): boolean {
+  return (
+    input.requested &&
+    !input.userAdjustedScroll &&
+    !input.following &&
+    !input.hasRunningUnit
+  );
+}
+
+/**
  * 用户是否在中部/上部读历史（非跟底）。
  * 用**实时几何**，不靠 scroll memory（记忆常滞后 wasPinned=true → 误 pin 贴底）。
  * 现场 2026-12-11：follow=0 上拉时目录 loadAllOlder + force stick / prependAnchorAdjust
@@ -348,10 +366,17 @@ export function isReadingHistoryAwayFromBottom(input: {
   scrollTop: number;
   viewportHeight: number;
   contentHeight: number;
+  /** 用户主动离底阅读历史；此状态由「回到底部/真实回底」清除，不能用手势 TTL 代替。 */
+  userAdjustedScroll?: boolean;
   /** 距底超过该倍数视口视为读历史；默认 0.35。 */
   minBottomGapViewports?: number;
 }): boolean {
   if (input.following === true) return false;
+  // 【self-evolution-bot · 2026-12-16 · 第152轮 · 模型:glm-5.4】
+  // 用户已上滚后，即使几何顶 scrollTop=0 / 近底 gap 很小，也仍在读历史。
+  // 原判据在这两处返回 false，目录 loadAllOlder 会与逐页 loadOlder 重入，
+  // 且 hydration 完成后的迟到 force stick 会把用户拽回底部。
+  if (input.userAdjustedScroll === true) return true;
   const viewport = Number(input.viewportHeight);
   const top = Number(input.scrollTop);
   const content = Number(input.contentHeight);

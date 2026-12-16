@@ -283,6 +283,13 @@ def resolve_tool_path(
                 must_be_dir=must_be_dir,
                 label=path,
             )
+        # 【self-evolution-bot · 2026-12-16 · 第152轮 · 模型:glm-5.4】新建文件：
+        # 目标必然不存在，exists() 永远不命中 → 回落到进程 cwd，write 于是把文件
+        # 静默写进 backend/ 下的幽灵树（本轮连撞两次，回执仍报 OK）。
+        # 只在「允许创建 + 父目录在 bash cwd 下真实存在」时采用 bash cwd；
+        # must_exist 与「父目录也不存在」保持原回落与报错文案不变。
+        if not must_exist and cand.parent.is_dir():
+            return cand
 
     if root_s:
         root = Path(os.path.expanduser(os.path.expandvars(root_s))).resolve()

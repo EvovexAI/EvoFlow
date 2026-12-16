@@ -91,6 +91,7 @@ import {
   shouldAdjustVirtualizerForItemSizeChange,
   shouldShowBackToBottom,
   shouldTriggerLoadOlder,
+  shouldStickToBottomAfterDirectoryHydration,
   shouldWriteStickToBottom,
   STICK_FALSE_FOLLOW_GAP_PX,
   isReadingHistoryAwayFromBottom,
@@ -100,6 +101,13 @@ import {
   type PrependVirtualAnchor,
   type TimelineUserScrollIntent,
 } from "@/v4/timelineScrollAnchor.js";
+// 【self-evolution-bot · 2026-12-16 · 第152轮 · 模型:glm-5.4】滚动权仲裁器：
+// 把「谁有权写 scrollTop」从 21 个写入点各自用 TTL 猜，收敛成一次纯裁决。
+import {
+  decideScrollWrite,
+  type ScrollAuthoritySnapshot,
+  type ScrollIntent,
+} from "@/v4/scrollAuthority.js";
 import { useConversationTimelineFind } from "@/v4/useConversationTimelineFind.js";
 import { ConversationSelectionTooltip } from "@/v4/ConversationSelectionTooltip.js";
 import type { ConversationSelectionReference } from "@/lib/conversationSelectionReference.js";
@@ -571,6 +579,10 @@ function ConversationTimelineImpl({
   const scrollbarPointerIdRef = useRef<number | null>(null);
   const layoutScrollGuardUntilRef = useRef(0);
   const userAdjustedScrollSinceRestoreRef = useRef(false);
+  // 【self-evolution-bot · 2026-12-16 · 第152轮 · 模型:glm-5.4】会话代际：切会话时 +1。
+  // 异步回调必须携带「发起时」捕获的 epoch，回来时对不上 → 一律作废。
+  // 这是「切走再切回各种问题」的因果解：旧回调写不进新会话，不靠任何时间窗。
+  const scrollEpochRef = useRef(0);
   const suppressVirtualizerAdjustmentDuringRestoreRef = useRef(false);
   const latestScrollMemoryStateRef = useRef<{
     key: string;
@@ -807,6 +819,7 @@ function ConversationTimelineImpl({
       const el = scrollRef.current;
       const readingHistory = isReadingHistoryAwayFromBottom({
         following: followingRef.current,
+        userAdjustedScroll: userAdjustedScrollSinceRestoreRef.current,
         scrollTop: el?.scrollTop ?? 0,
         viewportHeight: el?.clientHeight ?? 0,
         contentHeight: el?.scrollHeight ?? 0,
@@ -835,6 +848,7 @@ function ConversationTimelineImpl({
       const el = scrollRef.current;
       const readingHistory = isReadingHistoryAwayFromBottom({
         following: followingRef.current,
+        userAdjustedScroll: userAdjustedScrollSinceRestoreRef.current,
         scrollTop: el?.scrollTop ?? 0,
         viewportHeight: el?.clientHeight ?? 0,
         contentHeight: el?.scrollHeight ?? 0,
@@ -858,6 +872,7 @@ function ConversationTimelineImpl({
       const el = scrollRef.current;
       const readingHistory = isReadingHistoryAwayFromBottom({
         following: followingRef.current,
+        userAdjustedScroll: userAdjustedScrollSinceRestoreRef.current,
         scrollTop: el?.scrollTop ?? 0,
         viewportHeight: el?.clientHeight ?? 0,
         contentHeight: el?.scrollHeight ?? 0,
@@ -875,11 +890,23 @@ function ConversationTimelineImpl({
     });
     void onLoadAllOlder().then((result) => {
       if (attempt.key !== hydrationKey) return;
+      // 【self-evolution-bot · 2026-12-16 · 第152轮 · 模型:glm-5.4】旧补拉完成时必须重新读取实时滚动权。
+      // 旧 flight 完成时用户可能已经开始上滚；闭包里的旧几何不能重新授予贴底权。
+      const mayStickToBottom = shouldStickToBottomAfterDirectoryHydration({
+        requested: directoryStickRequestedRef.current,
+        userAdjustedScroll: userAdjustedScrollSinceRestoreRef.current,
+        following: followingRef.current,
+        hasRunningUnit,
+      });
+      if (!mayStickToBottom) {
+        pinBottomAfterDirectoryHydrationRef.current = false;
+        directoryStickRequestedRef.current = false;
+      }
       if (result.status === "hydrated" || result.status === "not-enough-queries") {
         attempt.status = "terminal";
         attempt.lastResult = result.status;
         setTurnNavigatorReadyKey(hydrationKey);
-        if (directoryStickRequestedRef.current) {
+        if (mayStickToBottom) {
           setDirectoryStickEpoch((epoch) => epoch + 1);
         }
         return;
@@ -907,7 +934,7 @@ function ConversationTimelineImpl({
         attempt.status = "terminal";
         attempt.lastResult = "exhausted";
         setTurnNavigatorReadyKey(hydrationKey);
-        if (directoryStickRequestedRef.current) {
+        if (mayStickToBottom) {
           setDirectoryStickEpoch((epoch) => epoch + 1);
         }
         return;
@@ -1678,6 +1705,17 @@ function ConversationTimelineImpl({
 
   /** 上一帧 scrollHeight；骤降时禁止贴底，避免钳到 top≈0 半屏空白。 */
   const lastStickScrollHeightRef = useRef(0);
+  // 【self-evolution-bot · 2026-12-16 · 第153轮 · 模型:glm-5.4】仲裁快照的唯一读取出口。
+  // 此前 3 个调用点各自手拼 { epoch, userAway }，读法一旦漂移（比如有人改成读
+  // followingRef），规则就名存实亡。以后给仲裁器加输入只改这里。
+  // 读的都是实时 ref：仲裁发生在写入瞬间，必须拿到此刻的值。
+  const readScrollAuthority = useCallback(
+    (): ScrollAuthoritySnapshot => ({
+      epoch: scrollEpochRef.current,
+      userAway: userAdjustedScrollSinceRestoreRef.current,
+    }),
+    [],
+  );
   /** live tail 流式测高高水位：防 markdown 中间帧塌高 → browser 上跳 + scrollToBottom 下抢。 */
   const liveTailHeightFloorRef = useRef(0);
   /** 只在 running→settled 清垫高后贴一次；已结束的轮次重挂观察器不得清水位再吸底。 */
@@ -1685,10 +1723,29 @@ function ConversationTimelineImpl({
   // 贴底必须 instant（scrollTop 赋值）：smooth 的中间帧会被 scroll 判定误读为「离底」。
   // force：用户点「回到底部」必须写到位；自动跟底仍走 shouldWriteStickToBottom
   // （骤降/未长高拒写）。否则 commitFollowing 先藏钮、scroll 被拒 → 看起来「点了没反应」。
-  const scrollToBottom = useCallback((opts?: { force?: boolean }) => {
+  const scrollToBottom = useCallback((opts?: { force?: boolean; intent?: ScrollIntent; epoch?: number }) => {
     const element = scrollRef.current;
     if (!element) return;
     const force = opts?.force === true;
+    // 【self-evolution-bot · 2026-12-16 · 第152轮 · 模型:glm-5.4】所有贴底写入
+    // 必须先过仲裁器（纯因果判据，不含时间窗）：
+    //   - 过期代际：异步回调携带「发起时」的 epoch，切会话后一律作废；
+    //   - 用户在读历史：非「回到底部」的重新定位一律拒绝。
+    // force 只代表「几何上必须写到位」（水位清零、顶区大 gap），不代表可以抢权。
+    const decision = decideScrollWrite(
+      readScrollAuthority(),
+      {
+        intent: opts?.intent ?? "follow-stream",
+        epoch: opts?.epoch ?? scrollEpochRef.current,
+      },
+    );
+    if (!decision.allowed) {
+      recordScrollWrite(
+        `scrollToBottom:deny reason=${decision.reason} follow=${followingRef.current ? 1 : 0} force=${force ? 1 : 0}`,
+        element,
+      );
+      return;
+    }
     // 草稿安全居中允许内容在低高度下向下溢出；若沿用真实会话吸底，
     // 顶部安全留白会被滚走。草稿始终展示顶部，真实会话继续吸底。
     const nextHeight = element.scrollHeight;
@@ -1738,6 +1795,7 @@ function ConversationTimelineImpl({
     responsiveCenteredEmptyLayout,
     markProgrammaticScroll,
     notifyScrollObserversAfterCommit,
+    readScrollAuthority,
     syncTurnNavigatorViewport,
   ]);
 
@@ -1775,6 +1833,7 @@ function ConversationTimelineImpl({
       const el = scrollRef.current;
       return isReadingHistoryAwayFromBottom({
         following: followingRef.current,
+        userAdjustedScroll: userAdjustedScrollSinceRestoreRef.current,
         scrollTop: el?.scrollTop ?? 0,
         viewportHeight: el?.clientHeight ?? 0,
         contentHeight: el?.scrollHeight ?? 0,
@@ -1842,6 +1901,7 @@ function ConversationTimelineImpl({
     const el = scrollRef.current;
     const readingHistory = isReadingHistoryAwayFromBottom({
       following: followingRef.current,
+      userAdjustedScroll: userAdjustedScrollSinceRestoreRef.current,
       scrollTop: el?.scrollTop ?? 0,
       viewportHeight: el?.clientHeight ?? 0,
       contentHeight: el?.scrollHeight ?? 0,
@@ -2138,10 +2198,18 @@ function ConversationTimelineImpl({
     if (state) saveChatSessionScrollMemoryState(key, state);
   }, [cacheCurrentScrollMemoryState, scrollMemoryKey]);
 
+  // 【self-evolution-bot · 2026-12-16 · 第153轮 · 模型:glm-5.4】记忆恢复也必须过仲裁器，
+  // 且必须携带「发起时」的 epoch：本函数的 3 个调用点全在 rAF 闭包里（切会话后的
+  // 恢复链），不传 epoch 就等于现读——上一轮加的 stale-epoch 规则对它完全失效。
   const restoreScrollMemory = useCallback(
-    (state: ChatSessionScrollMemoryState) => {
+    (state: ChatSessionScrollMemoryState, epoch: number) => {
       const element = scrollRef.current;
       if (!element) return;
+      const decision = decideScrollWrite(readScrollAuthority(), { intent: "restore", epoch });
+      if (!decision.allowed) {
+        recordScrollWrite(`scrollMemoryRestore:deny reason=${decision.reason}`, element);
+        return;
+      }
       clearUserScrollIntent();
       markProgrammaticScroll();
       recordScrollWrite("scrollMemoryRestore", element);
@@ -2157,6 +2225,7 @@ function ConversationTimelineImpl({
       cacheCurrentScrollMemoryState,
       clearUserScrollIntent,
       markProgrammaticScroll,
+      readScrollAuthority,
       syncTurnNavigatorViewport,
     ],
   );
@@ -2217,7 +2286,8 @@ function ConversationTimelineImpl({
     commitFollowing(following);
     if (scrollSource === "user") {
       pendingDetachedScrollRestoreRef.current = null;
-      userAdjustedScrollSinceRestoreRef.current = true;
+      // 只有真实滚回底部才解除历史阅读闩；布局补偿/近底几何不能代用户释放。
+      userAdjustedScrollSinceRestoreRef.current = !following;
       saveCurrentScrollMemory();
     }
     // 跟底时禁止预取：短尾窗 scrollTop 永远落在 2×视口预取带，会与 soft-cap /
@@ -2230,6 +2300,7 @@ function ConversationTimelineImpl({
       (following ||
         !isReadingHistoryAwayFromBottom({
           following,
+          userAdjustedScroll: userAdjustedScrollSinceRestoreRef.current,
           scrollTop: element.scrollTop,
           viewportHeight: element.clientHeight,
           contentHeight: element.scrollHeight,
@@ -2265,12 +2336,17 @@ function ConversationTimelineImpl({
     lastStickScrollHeightRef.current = 0;
     commitFollowing(true);
     void liveTailRef.current?.offsetHeight;
-    scrollToBottom({ force: true });
+    // 【self-evolution-bot · 2026-12-16 · 第152轮 · 模型:glm-5.4】显式声明意图：
+    // 回到底部按钮必须永远有效（仲裁器对 back-to-bottom 不设用户闩拦截）。
+    scrollToBottom({ force: true, intent: "back-to-bottom" });
     // 测高/裁窗/RO 可能在同帧又把地板钉回去：下一帧再清一次再贴。
+    // 捕获发起时的代际：这一帧之内若切了会话，下一帧不得把新会话拽到底部。
+    const backToBottomEpoch = scrollEpochRef.current;
     window.requestAnimationFrame(() => {
+      if (backToBottomEpoch !== scrollEpochRef.current) return;
       clearLiveTailHeightFloor();
       void liveTailRef.current?.offsetHeight;
-      scrollToBottom({ force: true });
+      scrollToBottom({ force: true, intent: "back-to-bottom", epoch: backToBottomEpoch });
       saveCurrentScrollMemory();
     });
   }, [
@@ -2454,6 +2530,14 @@ function ConversationTimelineImpl({
   // 导致残留的 renderer-local 记忆模块彻底断线。这里在清测高并重新 measure 后按 scope
   // 恢复；首个 layout 立即写入防闪动，下一帧再校正异步测高，但必须把滚动权让给用户。
   useLayoutEffect(() => {
+    // 【self-evolution-bot · 2026-12-16 · 第152轮 · 模型:glm-5.4】切会话：代际 +1。
+    // 旧会话的异步回调（目录补拉 / 测高 / RO）再回来时 epoch 不匹配 → 一律作废，
+    // 这是「多回合切换回来各种问题」的因果解，不靠任何时间窗。
+    scrollEpochRef.current += 1;
+    // 【self-evolution-bot · 2026-12-16 · 第153轮 · 模型:glm-5.4】本 effect 的 restore()
+    // 及其 rAF 重放属于「新会话的恢复链」，捕获新代际；旧会话遗留的 rAF 再回来时
+    // 带的是旧 epoch，restoreScrollMemory 内的仲裁会拒写。
+    const sessionEpoch = scrollEpochRef.current;
     clearUserScrollIntent();
     heightCacheRef.current?.clear();
     // prepend 锚定基线一并重置：rowId 跨会话可重复，禁止拿旧会话首行比较。
@@ -2499,7 +2583,7 @@ function ConversationTimelineImpl({
         scrollToBottom({ force: true });
         return;
       }
-      restoreScrollMemory(restoredState);
+      restoreScrollMemory(restoredState, sessionEpoch);
     };
 
     restore();
@@ -2582,15 +2666,19 @@ function ConversationTimelineImpl({
 
     // session scope 往往先于 rows 订阅完成；只在 scope commit 和下一帧
     // 恢复会把历史 scrollTop 钳成 0。首批内容到达后重新落地，并再等一帧校正测高。
+    // 【self-evolution-bot · 2026-12-16 · 第153轮 · 模型:glm-5.4】本 effect 与下面的
+    // rAF 都属于当前会话的恢复链：捕获此刻的 epoch 传给 restoreScrollMemory，
+    // 用户在等待期切走后旧回调带旧 epoch → 仲裁拒写，不会把新会话拽到旧位置。
+    const restoreEpoch = scrollEpochRef.current;
     suppressVirtualizerAdjustmentDuringRestoreRef.current = true;
-    restoreScrollMemory(pendingRestore.state);
+    restoreScrollMemory(pendingRestore.state, restoreEpoch);
     let releaseGuardFrame: number | null = null;
     const correctionFrame = window.requestAnimationFrame(() => {
       if (
         pendingDetachedScrollRestoreRef.current === pendingRestore &&
         !userAdjustedScrollSinceRestoreRef.current
       ) {
-        restoreScrollMemory(pendingRestore.state);
+        restoreScrollMemory(pendingRestore.state, restoreEpoch);
       }
       releaseGuardFrame = window.requestAnimationFrame(() => {
         if (
@@ -2672,9 +2760,22 @@ function ConversationTimelineImpl({
         }));
     if (adjustment !== null && scrollRef.current) {
       const element = scrollRef.current;
+      // 【self-evolution-bot · 2026-12-16 · 第153轮 · 模型:glm-5.4】prepend 平移过仲裁器：
+      // 这是 layout effect（同步），epoch 现读即此刻代际，不会过期；接进来是为了让
+      // 它与其余写入点同一出口留档——此前它是唯一绕过仲裁器的 scrollTop 写入。
+      // 意图是 prepend-anchor：用户上滚读历史触发前插时，视口必须跟着平移回原处，
+      // 这是「补偿阅读位置」不是「重新定位」，用户闩不得拦它（见 decideScrollWrite）。
+      const prependDecision = decideScrollWrite(readScrollAuthority(), {
+        intent: "prepend-anchor",
+        epoch: scrollEpochRef.current,
+      });
       markLayoutScrollGuard();
-      recordScrollWrite("prependAnchorAdjust", element);
-      element.scrollTop += adjustment;
+      if (prependDecision.allowed) {
+        recordScrollWrite("prependAnchorAdjust", element);
+        element.scrollTop += adjustment;
+      } else {
+        recordScrollWrite(`prependAnchorAdjust:deny reason=${prependDecision.reason}`, element);
+      }
       // 程序化平移同样入账，避免被下方贴底对账误读为「未观察滚动」。
       lastObservedScrollTopRef.current = element.scrollTop;
       syncTurnNavigatorViewport(element);
