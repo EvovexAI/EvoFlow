@@ -97,6 +97,9 @@ export type BrowserTimelinePhase =
   // 不动 runtime —— 阶段名本来只是日志检索用的自由文本。
   | '切回浏览器会话'
   | '后台浏览器'
+  // 【self-evolution-bot · 2026-12-16 · 第152轮 · 模型:glm-5.4】补齐 browser-panel-store 已实际使用的 3 个日志阶段，消除存量 TS2345。
+  | '浏览器驾驭锁'
+  | '浏览器夺回焦点'
 
 export function blogTimeline(
   phase: BrowserTimelinePhase,
