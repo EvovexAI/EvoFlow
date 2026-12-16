@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.84] - 2026-12-16
+
+相对 **1.3.83**：修复 mac 正式包 Vite 构建因官方插件中文表语法错误失败。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.84.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **mac / Vite 构建**：去掉 `official-plugin-zh.ts` 多余 `},`
+
 ## [1.3.83] - 2026-12-16
 
 相对 **1.3.82**：V4 投影收口；禁杀 Gateway；右栏选 BOT；扩展市场样式。

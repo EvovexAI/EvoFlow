@@ -30,7 +30,6 @@ const OFFICIAL_PLUGIN_ZH: Readonly<Record<string, OfficialPluginZh>> = {
     label: '表格',
     description: 'XLSX 电子表格制作技能。',
   },
-  },
   'plugin-creator': {
     label: '插件创建',
     description: '本地开发与校验 EvoFlow 插件：安装、试用与更新。',
