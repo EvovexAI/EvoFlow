@@ -175,10 +175,8 @@ async def _heal_sticky_running_against_langgraph(
 
 async def _run_db[T](fn: Any, /, *args: Any, **kwargs: Any) -> T:
     """Offload sync SQLite work; prefer Gateway DB pool when mounted."""
-    try:
-        from app.gateway.db_async import run_db as gateway_run_db
-    except ImportError:
-        return await asyncio.to_thread(fn, *args, **kwargs)
+    from evoflow.runtime.ports import run_db as gateway_run_db
+
     return await gateway_run_db(fn, *args, **kwargs)
 
 

@@ -20,6 +20,7 @@ from __future__ import annotations
 import pytest
 
 from app.gateway.routers import stage_right_panel as srp
+from evoflow.stage import right_stage_state as rss
 from evoflow.tools.builtins.stage_tool import apply_right_panel
 
 
@@ -31,10 +32,10 @@ def _clean_state(tmp_path, monkeypatch):
     #   现网真实盘文件（本机已有一份 employeeProcess 状态），于是「没上报过」用例
     #   直接假红 —— 测试隔离必须覆盖它实际读的每一处。
     state_file = tmp_path / "right-stage-state.json"
-    monkeypatch.setattr(srp, "right_stage_state_path", lambda: state_file)
-    srp._STATE.clear()  # noqa: SLF001 - 测试隔离
+    monkeypatch.setattr(rss, "right_stage_state_path", lambda: state_file)
+    rss._STATE.clear()  # noqa: SLF001 - 测试隔离
     yield
-    srp._STATE.clear()  # noqa: SLF001
+    rss._STATE.clear()  # noqa: SLF001
 
 
 def _report(active_key: str, tabs: list[dict]) -> None:

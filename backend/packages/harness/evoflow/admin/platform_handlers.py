@@ -3789,7 +3789,7 @@ def ui_activate(args: dict[str, Any]) -> dict[str, Any]:
 
     key = _arg_str(args, "key", "tab_key", "activeKey", "active_key")
     if not key:
-        from app.gateway.routers.stage_right_panel import read_right_stage_state as _read
+        from evoflow.stage.right_stage_state import read_right_stage_state as _read
 
         cur = _read()
         keys = [str((t or {}).get("key") or "") for t in (cur.get("tabs") or [])]
@@ -3876,7 +3876,7 @@ def ui_close(args: dict[str, Any]) -> dict[str, Any]:
 
     key = _arg_str(args, "key", "tab_key", "activeKey", "active_key")
     if not key:
-        from app.gateway.routers.stage_right_panel import read_right_stage_state as _read
+        from evoflow.stage.right_stage_state import read_right_stage_state as _read
 
         cur = _read()
         keys = [str((t or {}).get("key") or "") for t in (cur.get("tabs") or [])]
@@ -3903,7 +3903,7 @@ def ui_move(args: dict[str, Any]) -> dict[str, Any]:
     key = _arg_str(args, "key", "tab_key", "activeKey", "active_key")
     target = _arg_str(args, "target", "target_key", "over", "over_key")
     if not key or not target:
-        from app.gateway.routers.stage_right_panel import read_right_stage_state as _read
+        from evoflow.stage.right_stage_state import read_right_stage_state as _read
 
         cur = _read()
         keys = [str((t or {}).get("key") or "") for t in (cur.get("tabs") or [])]
@@ -3925,7 +3925,7 @@ def ui_current(_args: dict[str, Any]) -> dict[str, Any]:
     判据：``known=false`` 表示前端还没上报过（窗口没开/刚重启），
       此时**不许**假设「右栏是空的」，要把这份不确定性如实带回给模型。
     """
-    from app.gateway.routers.stage_right_panel import read_right_stage_state
+    from evoflow.stage.right_stage_state import read_right_stage_state
 
     data = read_right_stage_state()
     out = {**data, "action": "ui.current"}

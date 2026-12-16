@@ -21,6 +21,7 @@ from __future__ import annotations
 import pytest
 
 from app.gateway.routers import stage_right_panel as srp
+from evoflow.stage import right_stage_state as rss
 
 
 @pytest.fixture(autouse=True)
@@ -31,7 +32,7 @@ def _clean_state(tmp_path, monkeypatch):
     #   read_right_stage_state() 回读出来 → test_unknown_before_first_report 变成假红/假绿。
     #   隔离必须覆盖**它实际读的每一处**（内存 + 盘），否则测的是上一条用例的残留。
     state_file = tmp_path / "right-stage-state.json"
-    monkeypatch.setattr(srp, "right_stage_state_path", lambda: state_file)
+    monkeypatch.setattr(rss, "right_stage_state_path", lambda: state_file)
     # 【self-evolution-bot · 2026-11-20 · 第101轮 · 模型:deepseek-v4.1-flash-1017】
     # 改了什么：把审计日志目录也隔离到 tmp_path。
     # 为什么（本轮自撞）：跑这批用例时 ``_emit`` 走 no-writer 分支，把 6 行
@@ -42,9 +43,9 @@ def _clean_state(tmp_path, monkeypatch):
     from evoflow.stage import right_stage_audit_log as audit
 
     monkeypatch.setattr(audit, "_logs_dir", lambda: tmp_path)
-    srp._STATE.clear()  # noqa: SLF001 - 测试隔离：清掉上一条用例残留
+    rss._STATE.clear()  # noqa: SLF001 - 测试隔离：清掉上一条用例残留
     yield
-    srp._STATE.clear()  # noqa: SLF001
+    rss._STATE.clear()  # noqa: SLF001
 
 
 def test_unknown_before_first_report():
@@ -187,9 +188,9 @@ def test_state_crosses_process_boundary_via_disk(tmp_path, monkeypatch):
 
     state_file = tmp_path / "cross" / "right-stage-state.json"
     state_file.parent.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr(srp, "right_stage_state_path", lambda: state_file)
+    monkeypatch.setattr(rss, "right_stage_state_path", lambda: state_file)
 
-    srp._STATE.clear()  # noqa: SLF001
+    rss._STATE.clear()  # noqa: SLF001
     srp.store_right_stage_state(
         {
             "activeKey": "shell-page:tasks",
@@ -235,9 +236,9 @@ def test_read_falls_back_to_disk_when_memory_is_empty(tmp_path, monkeypatch):
     """
     state_file = tmp_path / "fallback" / "right-stage-state.json"
     state_file.parent.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr(srp, "right_stage_state_path", lambda: state_file)
+    monkeypatch.setattr(rss, "right_stage_state_path", lambda: state_file)
 
-    srp._STATE.clear()  # noqa: SLF001
+    rss._STATE.clear()  # noqa: SLF001
     # 盘上还没有：必须老实说未知
     assert srp.read_right_stage_state()["known"] is False
 
@@ -251,7 +252,7 @@ def test_read_falls_back_to_disk_when_memory_is_empty(tmp_path, monkeypatch):
         }
     )
     # 模拟「另一个进程」：内存清空，只能靠盘
-    srp._STATE.clear()  # noqa: SLF001
+    rss._STATE.clear()  # noqa: SLF001
 
     out = srp.read_right_stage_state()
     assert out["known"] is True
@@ -274,10 +275,10 @@ def test_read_prefers_newer_disk_snapshot_over_stale_memory(tmp_path, monkeypatc
     """
     state_file = tmp_path / "newer" / "right-stage-state.json"
     state_file.parent.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr(srp, "right_stage_state_path", lambda: state_file)
+    monkeypatch.setattr(rss, "right_stage_state_path", lambda: state_file)
 
     # 模拟工具进程里残留的旧快照
-    srp._STATE.clear()  # noqa: SLF001
+    rss._STATE.clear()  # noqa: SLF001
     srp._STATE.update(  # noqa: SLF001
         {
             "activeKey": "employeeProcess:process:live:atmosphere-emotion-bot",
@@ -334,8 +335,8 @@ def test_old_frontend_payload_with_empty_tab_keys_is_repaired(tmp_path, monkeypa
     """
     state_file = tmp_path / "legacy" / "right-stage-state.json"
     state_file.parent.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr(srp, "right_stage_state_path", lambda: state_file)
-    srp._STATE.clear()  # noqa: SLF001
+    monkeypatch.setattr(rss, "right_stage_state_path", lambda: state_file)
+    rss._STATE.clear()  # noqa: SLF001
 
     saved = srp.store_right_stage_state(
         {
@@ -386,8 +387,8 @@ def test_tab_with_id_gets_key_repaired(tmp_path, monkeypatch):
     """
     state_file = tmp_path / "repairable" / "right-stage-state.json"
     state_file.parent.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr(srp, "right_stage_state_path", lambda: state_file)
-    srp._STATE.clear()  # noqa: SLF001
+    monkeypatch.setattr(rss, "right_stage_state_path", lambda: state_file)
+    rss._STATE.clear()  # noqa: SLF001
 
     saved = srp.store_right_stage_state(
         {
@@ -608,7 +609,7 @@ def test_session_runtime_missing_key_reports_error():
 
 
 def _seed(snap: dict) -> None:
-    srp._STATE.clear()
+    rss._STATE.clear()
     srp._STATE.update(snap)
 
 
@@ -729,13 +730,13 @@ def test_snapshot_written_by_dead_process_is_stale():
             "reportedAt": datetime.now(UTC).isoformat(),
         }
     )
-    path = srp.right_stage_state_path()
+    path = rss.right_stage_state_path()
     on_disk = json.loads(path.read_text(encoding="utf-8"))
     assert on_disk.get("writerPid") == os.getpid(), "落盘必须盖章写者进程号"
     dead_pid = 999999
     assert srp._pid_alive(dead_pid) is False, "测试前提：999999 不可能是活进程"
     path.write_text(json.dumps({**on_disk, "writerPid": dead_pid}), encoding="utf-8")
-    srp._STATE.clear()
+    rss._STATE.clear()
     snap = srp.read_right_stage_state()
     assert snap.get("stale") is True
     assert "写它的进程已经不在了" in snap.get("staleHint", "")

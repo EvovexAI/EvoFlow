@@ -350,3 +350,11 @@ def register_runtime_adapters() -> None:
         ports.register("unattended.advance_task", advance_unattended_task)
     except Exception:
         logger.debug("register unattended_task_pipeline failed", exc_info=True)
+
+    # ── db thread pool (session_execution / async route offload) ────────
+    try:
+        from app.gateway.db_async import run_db as _run_db
+
+        ports.register("db.run_db", _run_db)
+    except Exception:
+        logger.debug("register db.run_db failed", exc_info=True)

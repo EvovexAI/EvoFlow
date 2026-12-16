@@ -872,7 +872,7 @@ def apply_right_panel(
         #   后端这一侧的判据是：收起动作必须回读一份「收起前快照」，让调用方下一轮能自己核对
         #   「到底收掉了几个签」，而不是继续把 ok 当结果。
         try:
-            from app.gateway.routers.stage_right_panel import read_right_stage_state
+            from evoflow.stage.right_stage_state import read_right_stage_state
 
             prev_hide = read_right_stage_state()
         except Exception:
@@ -1234,7 +1234,7 @@ def _describe_user_screen_before_after(
 ) -> dict[str, Any]:
     """把「用户原本停在哪一页」与「这次操作是复用还是新开」如实描述出来。"""
     try:
-        from app.gateway.routers.stage_right_panel import read_right_stage_state
+        from evoflow.stage.right_stage_state import read_right_stage_state
 
         prev = read_right_stage_state()
     except Exception:
@@ -1392,7 +1392,7 @@ def _describe_user_screen_for_activate(target_key: str) -> dict[str, Any]:
     「切到不存在签」误报成「复用成功」，那正是用户担心的情况（他一拉开东西就被顶掉）。
     """
     try:
-        from app.gateway.routers.stage_right_panel import read_right_stage_state
+        from evoflow.stage.right_stage_state import read_right_stage_state
 
         prev = read_right_stage_state()
     except Exception:
@@ -1446,7 +1446,7 @@ def _describe_user_screen_for_close(target_key: str) -> dict[str, Any]:
     「整栏展开状态不受影响」，与 ui.hide（整栏收起、签还在）区分开。
     """
     try:
-        from app.gateway.routers.stage_right_panel import read_right_stage_state
+        from evoflow.stage.right_stage_state import read_right_stage_state
 
         prev = read_right_stage_state()
     except Exception:

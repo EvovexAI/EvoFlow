@@ -26,6 +26,7 @@ from __future__ import annotations
 import pytest
 
 from app.gateway.routers import stage_right_panel as srp
+from evoflow.stage import right_stage_state as rss
 from evoflow.stage import right_stage_audit_log as audit
 from evoflow.tools.builtins import stage_tool
 
@@ -35,10 +36,10 @@ def _isolated_logs(tmp_path, monkeypatch):
     """审计日志落到 tmp_path，绝不污染现网 logs 目录。"""
     monkeypatch.setattr(audit, "_logs_dir", lambda: tmp_path)
     # 状态文件同样隔离：跨进程落盘会让用例互相污染。
-    monkeypatch.setattr(srp, "right_stage_state_path", lambda: tmp_path / "right-stage-state.json")
-    srp._STATE.clear()  # noqa: SLF001 - 测试隔离
+    monkeypatch.setattr(rss, "right_stage_state_path", lambda: tmp_path / "right-stage-state.json")
+    rss._STATE.clear()  # noqa: SLF001 - 测试隔离
     yield
-    srp._STATE.clear()  # noqa: SLF001
+    rss._STATE.clear()  # noqa: SLF001
 
 
 def _log_lines(tmp_path) -> list[str]:

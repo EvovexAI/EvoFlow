@@ -28,14 +28,14 @@ from evoflow.tools.builtins import stage_tool
 @pytest.fixture(autouse=True)
 def _isolate(tmp_path, monkeypatch):
     """捕获 emit 事件，别碰现网状态盘与审计日志。"""
-    from app.gateway.routers import stage_right_panel as srp
     from evoflow.stage import right_stage_audit_log as audit
+    from evoflow.stage import right_stage_state as rss
 
-    monkeypatch.setattr(srp, "right_stage_state_path", lambda: tmp_path / "state.json")
+    monkeypatch.setattr(rss, "right_stage_state_path", lambda: tmp_path / "state.json")
     monkeypatch.setattr(audit, "_logs_dir", lambda: tmp_path)
-    srp._STATE.clear()  # noqa: SLF001
+    rss._STATE.clear()  # noqa: SLF001
     yield
-    srp._STATE.clear()  # noqa: SLF001
+    rss._STATE.clear()  # noqa: SLF001
 
 
 def _capture(monkeypatch) -> list[dict]:
