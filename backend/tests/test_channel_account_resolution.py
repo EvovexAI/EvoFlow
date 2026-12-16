@@ -150,6 +150,22 @@ async def test_feishu_push_markdown_without_account_probes_until_one_works():
     assert sent_by["feishu:ccc"] == [("ou_x", "open_id")]
 
 
+async def test_feishu_probe_prefers_learned_automation_account(monkeypatch):
+    """Learned bot owns the default chat — try it first, not alphabetical spam."""
+    monkeypatch.setattr(
+        "app.channels.feishu_automation_learned_chat.read_learned_feishu_automation_account_id",
+        lambda: "sales-bot",
+    )
+    # Alphabetical would hit aigc-remaker first; learned must go first and succeed.
+    svc = _feishu_svc("aigc-remaker", "news-analyst", "sales-bot")
+
+    await svc.feishu_push_markdown("oc_af07", "weekly", receive_id_type="chat_id")
+
+    assert svc._channels["feishu:aigc-remaker"].sent == []
+    assert svc._channels["feishu:news-analyst"].sent == []
+    assert svc._channels["feishu:sales-bot"].sent == [("oc_af07", "chat_id")]
+
+
 async def test_feishu_push_markdown_reports_when_no_bot_can_deliver():
     svc = _feishu_svc("aaa", "bbb", reject=("aaa", "bbb"))
 

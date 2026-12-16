@@ -1532,8 +1532,22 @@ export function ShellSessionList({
     bots: BotDeptMenuBot[]
   }
 
+  /** 部门下拉人数只计在岗花名册，不用组织名册全员（否则会大于左侧实际 BOT） */
+  const activeRosterCodes = useMemo(() => {
+    const set = new Set<string>()
+    for (const role of effectiveEmployeeRoles || []) {
+      const code = String(role.agent_code || '').trim().toLowerCase()
+      if (code) set.add(code)
+    }
+    return set
+  }, [effectiveEmployeeRoles])
+
   const botDeptMenuEntries = useMemo((): BotDeptMenuEntry[] => {
     const q = String(botDeptMenuQuery || '').trim().toLowerCase()
+    const rosterMembers = (members: { role_name?: string; agent_code?: string }[]) =>
+      members.filter((m) =>
+        activeRosterCodes.has(String(m.agent_code || '').trim().toLowerCase()),
+      )
     const memberHit = (m: { role_name?: string; agent_code?: string }) => {
       const role = String(m.role_name || '').toLowerCase()
       const code = String(m.agent_code || '').toLowerCase()
@@ -1545,55 +1559,89 @@ export function ShellSessionList({
     })
 
     if (!q) {
-      return deptRows.map((d) => ({
-        id: d.id,
-        name: d.name,
-        avatar: d.avatar,
-        avatar_rev: d.avatar_rev,
-        memberCount: d.members.length,
-        bots: [],
-      }))
+      return deptRows
+        .map((d) => {
+          const active = rosterMembers(d.members)
+          return {
+            id: d.id,
+            name: d.name,
+            avatar: d.avatar,
+            avatar_rev: d.avatar_rev,
+            memberCount: active.length,
+            bots: [] as BotDeptMenuBot[],
+          }
+        })
+        .filter((d) => d.memberCount > 0)
     }
 
     const entries: BotDeptMenuEntry[] = []
     for (const d of deptRows) {
+      const active = rosterMembers(d.members)
+      if (active.length === 0) continue
       const deptNameHit = d.name.toLowerCase().includes(q)
-      const matched = d.members.filter(memberHit)
-      // 部门名命中 → 展开全部成员；否则只展开命中的 BOT
-      const bots = (deptNameHit ? d.members : matched).map(toBot).filter((b) => b.agentCode)
+      const matched = active.filter(memberHit)
+      // 部门名命中 → 展开在岗成员；否则只展开命中的 BOT
+      const bots = (deptNameHit ? active : matched).map(toBot).filter((b) => b.agentCode)
       if (!deptNameHit && matched.length === 0) continue
       entries.push({
         id: d.id,
         name: d.name,
         avatar: d.avatar,
         avatar_rev: d.avatar_rev,
-        memberCount: d.members.length,
+        memberCount: active.length,
         bots,
       })
     }
     return entries
-  }, [deptRows, botDeptMenuQuery])
+  }, [deptRows, botDeptMenuQuery, activeRosterCodes])
 
-  const botDeptMenuUnassignedBots = useMemo((): BotDeptMenuBot[] => {
-    const q = String(botDeptMenuQuery || '').trim().toLowerCase()
-    if (!q) return []
-    const assigned = new Set(
+  const assignedDeptCodes = useMemo(() => {
+    return new Set(
       deptRows.flatMap((d) =>
         d.members.map((m) => String(m.agent_code || '').trim().toLowerCase()).filter(Boolean),
       ),
     )
-    return employeeGroups
-      .filter((g) => {
-        const code = String(g.agentCode || '').trim()
-        if (!code || assigned.has(code.toLowerCase())) return false
-        const label = String(g.label || code)
-        return label.toLowerCase().includes(q) || code.toLowerCase().includes(q)
+  }, [deptRows])
+
+  const botDeptMenuUnassignedCount = useMemo(() => {
+    let n = 0
+    for (const role of effectiveEmployeeRoles || []) {
+      const code = String(role.agent_code || '').trim().toLowerCase()
+      if (code && !assignedDeptCodes.has(code)) n += 1
+    }
+    return n
+  }, [effectiveEmployeeRoles, assignedDeptCodes])
+
+  const botDeptMenuUnassignedBots = useMemo((): BotDeptMenuBot[] => {
+    const q = String(botDeptMenuQuery || '').trim().toLowerCase()
+    if (!q) return []
+    return (effectiveEmployeeRoles || [])
+      .filter((role) => {
+        const code = String(role.agent_code || '').trim()
+        if (!code || assignedDeptCodes.has(code.toLowerCase())) return false
+        const label =
+          String(role.agent_name || '').trim() ||
+          String(role.role_name || '').trim() ||
+          code
+        return (
+          label.toLowerCase().includes(q) ||
+          code.toLowerCase().includes(q) ||
+          String(role.role_name || '')
+            .toLowerCase()
+            .includes(q)
+        )
       })
-      .map((g) => ({
-        agentCode: g.agentCode,
-        label: g.label || g.agentCode,
-      }))
-  }, [botDeptMenuQuery, deptRows, employeeGroups])
+      .map((role) => {
+        const agentCode = String(role.agent_code || '').trim()
+        return {
+          agentCode,
+          label:
+            String(role.agent_name || '').trim() ||
+            String(role.role_name || '').trim() ||
+            agentCode,
+        }
+      })
+  }, [botDeptMenuQuery, assignedDeptCodes, effectiveEmployeeRoles])
 
   /** BOT「+」选人：按花名册（有会话与否都可开聊） */
   const botNewMenuOptions = useMemo(() => {
@@ -2919,17 +2967,23 @@ export function ShellSessionList({
                   )
                 })}
                 {!String(botDeptMenuQuery || '').trim() ? (
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={focusedBotDeptKey === UNASSIGNED_BOT_DEPT_KEY}
-                    className={`react-chat-aside-ws-menu-item${
-                      focusedBotDeptKey === UNASSIGNED_BOT_DEPT_KEY ? ' is-active' : ''
-                    }`}
-                    onClick={() => selectBotDeptFilter(UNASSIGNED_BOT_DEPT_KEY)}
-                  >
-                    <span className="react-chat-aside-ws-menu-item-label">未分部门</span>
-                  </button>
+                  botDeptMenuUnassignedCount > 0 ? (
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={focusedBotDeptKey === UNASSIGNED_BOT_DEPT_KEY}
+                      className={`react-chat-aside-ws-menu-item${
+                        focusedBotDeptKey === UNASSIGNED_BOT_DEPT_KEY ? ' is-active' : ''
+                      }`}
+                      title={`${botDeptMenuUnassignedCount} 人`}
+                      onClick={() => selectBotDeptFilter(UNASSIGNED_BOT_DEPT_KEY)}
+                    >
+                      <span className="react-chat-aside-ws-menu-item-label">未分部门</span>
+                      <span className="react-chat-aside-ws-menu-item-count">
+                        {botDeptMenuUnassignedCount}
+                      </span>
+                    </button>
+                  ) : null
                 ) : botDeptMenuUnassignedBots.length > 0 ? (
                   <Fragment>
                     <button

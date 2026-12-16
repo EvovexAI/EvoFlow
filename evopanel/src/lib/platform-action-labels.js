@@ -15,7 +15,7 @@ export const PLATFORM_DOMAIN_ZH = {
   diagnostics: '日志与异常诊断',
   employees: 'BOT',
   eval: '评测中心',
-  extensions: 'Agent应用',
+  extensions: '专属工作台',
   items: '用户事项/备忘',
   knowledge: '知识库',
   mcp: 'MCP',

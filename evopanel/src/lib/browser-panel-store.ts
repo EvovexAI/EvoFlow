@@ -122,6 +122,9 @@ let pendingSurfaceBrowserOwnerTimer: ReturnType<typeof setTimeout> | null = null
 /**
  * 后台会话在跑浏览器、前台又不在看浏览器时：切回该会话，让侧栏恢复其 browser 签。
  * 走现有 ``evopanel:shell-select-session``（ChatApp 会 switchRightStageSession）。
+ *
+ * 硬约束：用户正在**另一个**会话里聊着（SSE/工具仍在跑）时禁止抢侧栏选中——
+ * 否则会「没点会话却跳到另一条对话」（现场：聊着 A，B/后台浏览器 ensure 把人拽走）。
  */
 export function requestSurfaceBrowserOwnerSession(sessionKey: string): void {
   const sk = String(sessionKey || '').trim()
@@ -136,18 +139,37 @@ export function requestSurfaceBrowserOwnerSession(sessionKey: string): void {
     pendingSurfaceBrowserOwner = ''
     if (!target) return
     if (target === getCurrentRightStageSessionKey()) return
-    try {
-      blogTimeline('切回浏览器会话', `归属=${target}（前台未在看浏览器）`)
-      window.dispatchEvent(
-        new CustomEvent('evopanel:shell-select-session', {
-          detail: { sessionKey: target },
-        }),
-      )
-    } catch (e) {
-      dbgWarn(
-        `[browser-panel-store] surface owner session failed: ${String((e as Error)?.message || e)}`,
-      )
-    }
+    void (async () => {
+      try {
+        const viewing = String(
+          (window as Window & { __evoflowSelectedSessionKey?: string }).__evoflowSelectedSessionKey ||
+            '',
+        ).trim()
+        if (viewing && viewing !== target) {
+          const { isSessionExecuting } = await import(
+            '../react/lib/session-execution/queries.js'
+          )
+          if (isSessionExecuting(viewing)) {
+            blogTimeline(
+              '后台浏览器',
+              `归属=${target} 前台聊天忙=${viewing}，不抢会话选中`,
+              'warn',
+            )
+            return
+          }
+        }
+        blogTimeline('切回浏览器会话', `归属=${target}（前台未在看浏览器）`)
+        window.dispatchEvent(
+          new CustomEvent('evopanel:shell-select-session', {
+            detail: { sessionKey: target, source: 'auto-browser-surface' },
+          }),
+        )
+      } catch (e) {
+        dbgWarn(
+          `[browser-panel-store] surface owner session failed: ${String((e as Error)?.message || e)}`,
+        )
+      }
+    })()
   }, 80)
 }
 

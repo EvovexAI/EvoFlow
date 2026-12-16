@@ -123,13 +123,63 @@ function isRuntimeRecycleError(error: unknown): boolean {
 function hasAcceptedInputProjection(
   snapshot: ConversationSnapshot | null,
   commandId: string,
+  opts?: { issuedAt?: number; text?: string },
 ): boolean {
   if (!snapshot) return false;
   if (snapshot.queue.items.some((item) => item.sourceCommandId === commandId)) return true;
-  return snapshot.rows.window.some(
-    (row) =>
-      row.kind === "userInput" && row.origin === "realUser" && row.sourceCommandId === commandId,
-  );
+  const wantText = String(opts?.text || "").trim();
+  const issuedAt = Number(opts?.issuedAt) || 0;
+  let latestRealUser: {
+    sourceCommandId?: string;
+    text: string;
+    createdAt: number;
+  } | null = null;
+  for (const row of snapshot.rows.window) {
+    if (row.kind !== "userInput" || row.origin !== "realUser") continue;
+    if (row.sourceCommandId === commandId) return true;
+    const rowText = String((row as { text?: string }).text || "").trim();
+    if (wantText && rowText === wantText) return true;
+    const created = Number((row as { createdAt?: number }).createdAt) || 0;
+    if (!latestRealUser || created >= latestRealUser.createdAt) {
+      latestRealUser = {
+        ...(row.sourceCommandId ? { sourceCommandId: row.sourceCommandId } : {}),
+        text: rowText,
+        createdAt: created,
+      };
+    }
+  }
+  // Mirror 未写 sourceCommandId：发令后窗尾最新 realUser 出现即退乐观泡。
+  if (
+    issuedAt > 0 &&
+    latestRealUser &&
+    latestRealUser.text &&
+    latestRealUser.createdAt > 0 &&
+    latestRealUser.createdAt >= issuedAt - 5_000
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/** clipGhost 保护：真实流式产物不可当幽灵裁掉。 */
+function rowLooksLikeRealProjectionContent(row: ConversationRow): boolean {
+  const kind = String(row.kind || "");
+  if (kind === "assistantText") {
+    const eid = String((row as { entityId?: string }).entityId || "");
+    if (eid.startsWith("empty-run-")) return false;
+    return Boolean(String((row as { text?: string }).text || "").trim());
+  }
+  if (kind === "reasoning") {
+    const text = String((row as { text?: string }).text || "").trim();
+    const state = String((row as { state?: string }).state || "");
+    return Boolean(text) || state === "streaming";
+  }
+  if (kind === "toolCall" || kind === "subagent") return true;
+  if (kind === "userInput") {
+    return Boolean(String((row as { text?: string }).text || "").trim());
+  }
+  if (kind === "turnHeader") return true;
+  return false;
 }
 
 export type ConversationStoreStatus =
@@ -147,6 +197,8 @@ export interface OptimisticCommand {
   commandId: string;
   type: string;
   issuedAt: number;
+  /** sendText 原文：mirror 未写 sourceCommandId 时靠同文收口乐观泡。 */
+  text?: string;
 }
 
 export interface ConversationStoreState {
@@ -2342,7 +2394,11 @@ export class ConversationProjectionStore {
     if (this.closed || this.acceptedInputProjectionTimers.has(commandId)) return;
     const command = this.state.optimisticCommands.find((item) => item.commandId === commandId);
     if (!command || !ACCEPTED_INPUT_COMMAND_TYPES.has(command.type)) return;
-    if (hasAcceptedInputProjection(this.state.snapshot, commandId)) {
+    const matchOpts = {
+      issuedAt: command.issuedAt,
+      ...(command.text ? { text: command.text } : {}),
+    };
+    if (hasAcceptedInputProjection(this.state.snapshot, commandId, matchOpts)) {
       this.settleCommand(commandId);
       return;
     }
@@ -2354,7 +2410,7 @@ export class ConversationProjectionStore {
       ) {
         return;
       }
-      if (hasAcceptedInputProjection(this.state.snapshot, commandId)) {
+      if (hasAcceptedInputProjection(this.state.snapshot, commandId, matchOpts)) {
         this.settleCommand(commandId);
         return;
       }
@@ -2390,29 +2446,91 @@ export class ConversationProjectionStore {
     const acknowledged = new Set<string>(
       snapshot.pendingCommands.map((command) => command.commandId),
     );
-    const inputProjectionIds = new Set<string>();
-    for (const item of snapshot.queue.items) {
-      inputProjectionIds.add(item.sourceCommandId);
-    }
     for (const row of snapshot.rows.window) {
       if (row.kind === "userInput" && row.sourceCommandId) {
         acknowledged.add(row.sourceCommandId);
-        if (row.origin === "realUser") inputProjectionIds.add(row.sourceCommandId);
       }
     }
-    const remaining = this.state.optimisticCommands.filter((command) =>
-      ACCEPTED_INPUT_COMMAND_TYPES.has(command.type)
-        ? !inputProjectionIds.has(command.commandId)
-        : !acknowledged.has(command.commandId),
-    );
+    const remaining = this.state.optimisticCommands.filter((command) => {
+      if (ACCEPTED_INPUT_COMMAND_TYPES.has(command.type)) {
+        return !hasAcceptedInputProjection(snapshot, command.commandId, {
+          issuedAt: command.issuedAt,
+          ...(command.text ? { text: command.text } : {}),
+        });
+      }
+      return !acknowledged.has(command.commandId);
+    });
     if (remaining.length !== this.state.optimisticCommands.length) {
       this.setState({ optimisticCommands: remaining });
     }
   }
 
+  /**
+   * 裁掉 tip 高于 hub 的幽灵行（FE_TIP_GHOST）。
+   * 直播微差用 TIP_DIVERGE_MIN 放过；收口后仅裁「空壳」幽灵。
+   *
+   * 硬约束：tip 之上若已有真实助手正文/工具/思考，禁止裁——否则会把刚流完的
+   * 回复剪成 !EMPTY_ASSISTANT（现场：streamMax=234、hub 对账缓存仍 232，idle
+   * 微差裁掉 row#234 正文）。
+   */
+  clipGhostRowsBeyondTip(hubTipRowId: number): boolean {
+    if (this.closed) return false;
+    const tip = Math.floor(Number(hubTipRowId));
+    if (!Number.isFinite(tip) || tip <= 0) return false;
+    const snapshot = this.state.snapshot;
+    if (!snapshot?.rows?.window?.length) return false;
+    const prevLast = snapshot.rows.window[snapshot.rows.window.length - 1]?.rowId ?? 0;
+    if (prevLast <= tip) return false;
+    const beyond = snapshot.rows.window.filter((row) => row.rowId > tip);
+    if (beyond.some(rowLooksLikeRealProjectionContent)) {
+      logger.warn("[v4-store] skip clipGhost: real content beyond hub tip", {
+        topic: this.topic,
+        fromTip: prevLast,
+        hubTip: tip,
+        beyond: beyond.map((row) => ({
+          rowId: row.rowId,
+          kind: row.kind,
+        })),
+      });
+      return false;
+    }
+    const window = snapshot.rows.window.filter((row) => row.rowId <= tip);
+    if (window.length === 0 || window.length === snapshot.rows.window.length) return false;
+    const next: ConversationSnapshot = {
+      ...snapshot,
+      rows: {
+        ...snapshot.rows,
+        window: [...window],
+        // totalCount 不得大于权威 tip；保留「还有更早行」的语义用 max(窗长, first..tip 跨度)。
+        totalCount: Math.min(
+          Math.max(Number(snapshot.rows.totalCount) || 0, window.length),
+          tip,
+        ),
+      },
+    };
+    this.setState({ snapshot: next });
+    this.reconcileOptimistic(next);
+    this.reconcileAcceptedInputProjection(next);
+    logger.warn("[v4-store] clipped FE tip ghost rows", {
+      topic: this.topic,
+      fromTip: prevLast,
+      hubTip: tip,
+      removed: prevLast - tip,
+    });
+    return true;
+  }
+
   private reconcileAcceptedInputProjection(snapshot: ConversationSnapshot): void {
     for (const commandId of this.acceptedInputProjectionTimers.keys()) {
-      if (!hasAcceptedInputProjection(snapshot, commandId)) continue;
+      const command = this.state.optimisticCommands.find((item) => item.commandId === commandId);
+      if (
+        !hasAcceptedInputProjection(snapshot, commandId, {
+          issuedAt: command?.issuedAt,
+          ...(command?.text ? { text: command.text } : {}),
+        })
+      ) {
+        continue;
+      }
       this.clearAcceptedInputProjectionWatch(commandId);
       this.settleCommand(commandId);
     }

@@ -1382,6 +1382,7 @@ export const ConversationAssistantTextActions = memo(function ConversationAssist
   entityId,
   text,
   createdAt,
+  endedAt,
   feedback = null,
   hookInvocations,
   sessionId,
@@ -1395,6 +1396,8 @@ export const ConversationAssistantTextActions = memo(function ConversationAssist
   entityId?: string;
   text: string;
   createdAt: number;
+  /** 收尾时刻优先；缺省回退 createdAt（开流时间会偏早）。 */
+  endedAt?: number;
   feedback?: AssistantMessageFeedback | null;
   hookInvocations?: readonly HookInvocationRow[];
   sessionId?: string | null;
@@ -1416,7 +1419,9 @@ export const ConversationAssistantTextActions = memo(function ConversationAssist
     id: localFeedback === "dislike" ? "chat.message.disliked" : "chat.message.dislike",
   });
   const forkLabel = intl.formatMessage({ id: "chat.message.fork" });
-  const timeLabel = formatMessageTimeLabel(createdAt, locale, intl);
+  const displayAt =
+    Number.isFinite(endedAt) && Number(endedAt) > 0 ? Number(endedAt) : createdAt;
+  const timeLabel = formatMessageTimeLabel(displayAt, locale, intl);
   const resolveTooltip = (label: string): string | undefined => label;
 
   useEffect(() => {
@@ -1697,6 +1702,7 @@ const AssistantTextRowView = memo(function AssistantTextRowView({
           entityId={row.entityId}
           text={copyText ?? row.text}
           createdAt={row.createdAt}
+          endedAt={row.endedAt}
           feedback={readAssistantFeedback(row)}
           sessionId={context.sessionId}
           usage={row.usage}

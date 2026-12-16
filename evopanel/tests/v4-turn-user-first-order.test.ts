@@ -135,6 +135,48 @@ describe('buildConversationTurnRenderUnits empty-run strip', () => {
     expect(units[0]?.assistantTextRows ?? []).toHaveLength(0)
   })
 
+  it('drops stolen-user orphan turn that only has cleared empty-run (no phantom 已工作)', () => {
+    const orphan = '77930737-1094-orphan'
+    const live = 'run-98e6b4d2'
+    const rows: ConversationRow[] = [
+      {
+        rowId: 1,
+        turnId: orphan,
+        kind: 'turnHeader',
+        state: 'failed',
+        startedAt: 1_000,
+        endedAt: 2_000,
+        origin: 'goalContinuation',
+      } as ConversationRow,
+      {
+        rowId: 2,
+        turnId: orphan,
+        kind: 'assistantText',
+        text: '',
+        state: 'interrupted',
+        createdAt: 1_500,
+        entityId: 'empty-run-cleared-2',
+      } as ConversationRow,
+      {
+        rowId: 3,
+        turnId: live,
+        kind: 'turnHeader',
+        state: 'running',
+        startedAt: 3_000,
+        origin: 'userInput',
+      } as ConversationRow,
+      userInput(4, live, '我现在发视频 最应该发什么内容'),
+      assistantText(5, live, '账号定位：以转化客户为主'),
+    ]
+    const units = buildConversationTurnRenderUnits(rows, {
+      sessionBusy: true,
+      sessionPhase: 'running',
+    })
+    expect(units).toHaveLength(1)
+    expect(units[0]?.turnId).toBe(live)
+    expect(units[0]?.visibleUserInputs[0]?.text).toContain('发视频')
+  })
+
   it('hides freshly written empty-run for a few seconds (no flash before late TEXT)', () => {
     const turnId = 'turn-fresh-empty'
     const nowMs = 1_000_000

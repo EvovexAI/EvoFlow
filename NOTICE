@@ -106,7 +106,7 @@ Typical plugin ids and stated licenses (from each plugin's ``plugin.json``;
 verify against the packaged copy):
 
 * browser-use, computer-use, node-repl-host, plugin-creator, skill-creator — MIT
-* documents, pdf, presentations, spreadsheets, image-search — Apache-2.0
+* documents, pdf, presentations, spreadsheets — Apache-2.0
 
 Publisher metadata in those manifests identifies Z.ai. Redistribution here is
 for EvoFlow product packaging only; it does **not** grant trademark rights in

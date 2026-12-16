@@ -1118,6 +1118,14 @@ def hydrate_session_from_transcript(hub: Any, thread_id: str) -> int:
             for row in reversed(rows):
                 if row.get("kind") == "assistantText":
                     row["usage"] = turn_usage_row
+                    # 动作行时间显示收尾时刻；createdAt 仍是消息起点（可能≈turn_started）。
+                    row["endedAt"] = max(int(row.get("createdAt") or 0), int(turn_end))
+                    break
+        else:
+            # 无用量时也给轮尾正文一个 endedAt，避免 UI 只能显示开流时间。
+            for row in reversed(rows):
+                if row.get("kind") == "assistantText" and str(row.get("text") or "").strip():
+                    row["endedAt"] = max(int(row.get("createdAt") or 0), int(turn_end))
                     break
 
         # 无可见 userInput 时勿写 origin=userInput——否则浮层右栏「有头无气泡」，

@@ -448,30 +448,15 @@ export async function initBackgroundVoice() {
     // Settings not ready yet — wake word can be enabled later via toggle
   }
 
-  // 启动自检：语音链路坏要素要能被看见（而不是静默降级数周没人发现）
-  void _probeAndNotifyHealth()
+  // 启动仍做一次语音健康探测（给设置页/诊断用），但不再 toast 打扰。
+  // 用户没配 ASR/TTS 时弹「去设置检查」只会烦；真要开麦时点按再说。
+  void _probeSpeechHealthQuiet()
 }
 
-/** 每次应用运行只提醒一次；自检失败/降级都不挡启动 */
-let _healthNoticeShown = false
-async function _probeAndNotifyHealth() {
+async function _probeSpeechHealthQuiet() {
   try {
     const { probeSpeechHealthOnce } = await import('./speech-client.js')
-    const h = await probeSpeechHealthOnce()
-    if (!h || h.ok || _healthNoticeShown) return
-    const parts = []
-    if (h.tts && h.tts.ok === false) parts.push('语音合成')
-    if (h.asr && h.asr.ok === false) parts.push('语音识别')
-    if (
-      Array.isArray(h.degraded) &&
-      (h.degraded.includes('pipecat_missing') || h.degraded.includes('onnxruntime_missing'))
-    ) {
-      parts.push('语音运行时')
-    }
-    if (!parts.length) return
-    _healthNoticeShown = true
-    const { toast } = await import('../components/toast.js')
-    toast(`语音自检：${parts.join('、')}不可用，请到「设置 → 模型 → 语音」检查`, 'warning')
+    await probeSpeechHealthOnce()
   } catch {
     /* 自检绝不影响启动 */
   }

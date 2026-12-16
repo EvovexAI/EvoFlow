@@ -547,7 +547,7 @@ function renderInstalledSkillCard(skill) {
       <span class="skills-install-card-avatar" style="--skill-avatar:${color}" aria-hidden="true">${esc(letter)}</span>
       <div class="skills-install-card-main">
         <div class="skills-install-card-title-row">
-          <strong class="skills-install-card-name">${name}</strong>
+          <span class="skills-install-card-name">${name}</span>
           ${tagHtml}
         </div>
         <p class="skills-install-card-desc">${desc || '暂无描述'}</p>

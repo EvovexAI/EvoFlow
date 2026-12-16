@@ -2112,12 +2112,17 @@ class FeishuChannel(Channel):
         task_id: str = "",
         title: str = "",
         triggered_by: str = "system",
+        audit_failures: bool = True,
     ) -> dict[str, Any]:
         """Send a proactive markdown card via MessageBus (single outbound funnel).
 
         Must not call Feishu APIs directly — publish to the bus so audit +
         dispatch share the same exit as conversation replies. Callers only
         stamp ``kind`` / routing fields; they do not write push-log themselves.
+
+        ``audit_failures=False`` is for multi-bot probe loops: wrong-bot misses
+        (Feishu 230002 etc.) must not flood ops as 「失败发送失败」 from every
+        employee bot; successes are still audited.
         """
         if not self._running:
             raise RuntimeError("Feishu channel is not running or has no API client")
@@ -2151,6 +2156,7 @@ class FeishuChannel(Channel):
             "task_id": str(task_id or "").strip(),
             "title": str(title or "").strip(),
             "triggered_by": str(triggered_by or "system").strip() or "system",
+            "audit_failures": bool(audit_failures),
         }
         # Prefer the dedicated employee outbound slot; fall back to primary ""
         # with metadata.account_id so multiplexed primary can still send.

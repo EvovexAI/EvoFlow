@@ -30,9 +30,6 @@ const OFFICIAL_PLUGIN_ZH: Readonly<Record<string, OfficialPluginZh>> = {
     label: '表格',
     description: 'XLSX 电子表格制作技能。',
   },
-  'image-search': {
-    label: '图片搜索',
-    description: 'EvoFlow 官方图片搜索 MCP，查找配图与参考图。',
   },
   'plugin-creator': {
     label: '插件创建',

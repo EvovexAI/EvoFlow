@@ -239,6 +239,47 @@ def _format_automation_run_error(exc: BaseException, *, recursion_limit: int) ->
     return err
 
 
+def _latest_assistant_text_for_run(session_key: str | None, run_id: str = "") -> str:
+    """Last user-visible assistant body this *run* wrote to the transcript.
+
+    ``runs.wait`` returns the final graph state, but when the model answers and
+    then calls a tool, the last message is a ``tool`` one and the assistant body
+    may already be slimmed out of the checkpoint. The transcript rows are the
+    SSOT (``TranscriptMiddleware`` writes them), so read them back.
+
+    ``run_id`` scopes the lookup: sticky automations reuse one ``session_key``
+    across runs, and without it a failed run would republish the previous run's
+    sentence.
+    """
+    sk = str(session_key or "").strip()
+    if not sk:
+        return ""
+    try:
+        from evoflow.persistence.chat_message_content import loads_payload, visible_body_text
+        from evoflow.persistence.db import get_db
+
+        rid = str(run_id or "").strip()
+        sql = (
+            "SELECT content_json FROM evoflow_chat_messages "
+            "WHERE session_key = ? AND role = 'assistant'"
+        )
+        params: list[Any] = [sk]
+        if rid:
+            sql += " AND run_id = ?"
+            params.append(rid)
+        rows = get_db().execute(sql + " ORDER BY seq DESC LIMIT 5", tuple(params)).fetchall()
+        for row in rows:
+            try:
+                body = visible_body_text(loads_payload(str(row[0] or "")))
+            except Exception:
+                continue
+            if body:
+                return body
+    except Exception:
+        logger.debug("automation_runner: transcript text fallback failed", exc_info=True)
+    return ""
+
+
 async def _invoke_langgraph_for_automation(
     task_id: str,
     task: dict[str, Any],
@@ -468,6 +509,13 @@ async def _invoke_langgraph_for_automation(
 
     run_messages = _messages_from_run_result(result if isinstance(result, (dict, list)) else None)
     text = _extract_response_text(result) if isinstance(result, (dict, list)) else ""
+    if not (text or "").strip():
+        # The model can answer *and* then call a tool (``write`` etc.). The run
+        # result then ends on a ``tool`` message, and if the checkpoint slimmed
+        # the assistant body there is nothing left to extract — the user got
+        # "(模型未返回可读文本)" while a perfectly good sentence sat in the
+        # transcript. Fall back to this run's assistant text before giving up.
+        text = _latest_assistant_text_for_run(session_key, run_id)
     if not (text or "").strip():
         text = "(模型未返回可读文本；可在 EvoPanel 打开 thread 查看状态)"
 
@@ -1913,6 +1961,35 @@ async def automation_tick() -> None:
     loaded_ids = [tid for tid, _ in all_loaded]
     active_pairs = [(tid, t) for tid, t in all_loaded if str(t.get("status") or "").lower() == "active"]
 
+    # Compensation scan (runs before the active-only filter below): a once
+    # task whose fire was killed mid-flight (process restart / crash) sits in
+    # the DB as ``once_fired=1`` + ``status=paused`` with **zero** run records.
+    # Without this scan the reminder is silently lost forever — the pre-mark
+    # burned, no run row, no push. Revive it exactly one time so the next
+    # dispatch completes and writes the run record.
+    for _tid, _t in all_loaded:
+        try:
+            if (
+                str(_t.get("schedule_type") or "").lower() == "once"
+                and _t.get("scheduled_at")
+                and bool(_t.get("once_fired"))
+                and str(_t.get("status") or "").lower() != "active"
+            ):
+                from evoflow.persistence import automation_repositories as _auto_repo
+
+                if _auto_repo.count_automation_runs(_tid) == 0:
+                    logger.warning(
+                        "automation_runner: once task %s marked fired but has no run record — "
+                        "previous fire was killed mid-flight; reviving for re-dispatch",
+                        _tid,
+                    )
+                    _t["once_fired"] = False
+                    _t["status"] = "active"
+                    _rewrite_automation_toml(_tid, _t)
+                    active_pairs.append((_tid, _t))
+        except Exception:
+            logger.debug("automation_runner: once compensation scan row failed", exc_info=True)
+
     service = get_channel_service()
     ch_status: dict[str, Any] | None = None
     if service is not None:
@@ -1996,18 +2073,58 @@ async def automation_tick() -> None:
                 continue
         if str(task.get("schedule_type") or "") == "once" and task.get("scheduled_at"):
             if task.get("once_fired"):
-                skipped_reasons.append(f"{task_id}:once_already_fired")
-                continue
-            try:
-                t = datetime.fromisoformat(str(task["scheduled_at"]).replace("Z", "+00:00"))
-                if t.tzinfo:
-                    t = t.astimezone(BEIJING_TZ).replace(tzinfo=None)
-                should = abs((now - t).total_seconds()) < 120
-            except Exception:
-                should = False
-            if not should:
-                skipped_reasons.append(f"{task_id}:once_not_in_window")
-                continue
+                # Compensation: the pre-mark is written *before* the background
+                # fire spawns. If the process is killed (desktop app restart,
+                # crash) between the mark and ``append_automation_run``, the
+                # once task is silently lost forever — no run row, no push,
+                # marker already burned. Detect that and re-dispatch exactly
+                # once: marker set but zero run records for this task means
+                # the fire never completed.
+                try:
+                    from evoflow.persistence import automation_repositories as _auto_repo
+
+                    _ran = _auto_repo.count_automation_runs(task_id)
+                except Exception:
+                    _ran = -1
+                if _ran == 0:
+                    logger.warning(
+                        "automation_runner: once task %s marked fired but has no run record — "
+                        "previous fire was killed mid-flight; re-dispatching",
+                        task_id,
+                    )
+                    task["once_fired"] = False
+                    task["status"] = "active"
+                    try:
+                        _rewrite_automation_toml(task_id, task)
+                    except Exception:
+                        logger.warning(
+                            "automation_runner: could not clear stale once_fired for %s", task_id,
+                            exc_info=True,
+                        )
+                    # Compensation path: re-dispatch immediately, do NOT fall
+                    # through to the time-window check below (the scheduled
+                    # instant has long passed; the window would block it).
+                    _spawn_automation_fire(task_id, task, service, slot, skipped_reasons, trigger="schedule")
+                    fired_ids.append(task_id)
+                    continue
+                else:
+                    skipped_reasons.append(f"{task_id}:once_already_fired")
+                    continue
+            else:
+                try:
+                    t = datetime.fromisoformat(str(task["scheduled_at"]).replace("Z", "+00:00"))
+                    if t.tzinfo:
+                        t = t.astimezone(BEIJING_TZ).replace(tzinfo=None)
+                    # Fire *at or after* the scheduled instant, never before. The
+                    # old ``abs(...) < 120`` symmetric window fired a 14:51 task at
+                    # 14:50 — users watch the clock and see "提醒来得太早".
+                    delta = (now - t).total_seconds()
+                    should = 0 <= delta < 120
+                except Exception:
+                    should = False
+                if not should:
+                    skipped_reasons.append(f"{task_id}:once_not_in_window")
+                    continue
         else:
             cron_expr = _effective_cron(task)
             if not cron_expr:
@@ -2068,6 +2185,20 @@ async def automation_tick() -> None:
             channel_ok,
         )
         try:
+            # Claim the one-shot *before* dispatching: the run takes ~a minute,
+            # and a 60s tick will look at this task again while it is still in
+            # flight. ``once_fired`` used to be written only after the run
+            # finished, so a 14:57 once-task fired again at 14:58 and the user
+            # got the same reminder twice (and ``run_count``/audit doubled).
+            if str(task.get("schedule_type") or "") == "once":
+                try:
+                    task["once_fired"] = True
+                    task["status"] = "paused"
+                    _rewrite_automation_toml(task_id, task)
+                except Exception:
+                    logger.warning(
+                        "automation_runner: could not pre-mark once_fired for %s", task_id, exc_info=True
+                    )
             # Fire in the background instead of inline: a serial await parked
             # the whole tick behind the previous run's wall-clock budget
             # (LONG_RUN_WALL_SECONDS), delaying same-minute tasks and making

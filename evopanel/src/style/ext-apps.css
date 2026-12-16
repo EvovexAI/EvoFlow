@@ -1,137 +1,98 @@
-/* Agent 应用页(/extensions)重设计
-   全部规则作用域限定 .extensions-page,覆盖 pages.css 旧样式;令牌沿用应用主题变量 */
+/* Agent 应用页(/extensions) — 专属工作台市场布局
+   全部规则作用域限定 .extensions-page，覆盖 pages.css 旧样式；令牌沿用应用主题变量 */
 
+/* 全宽铺开；各区块自身做紧凑，不收窄整页 */
+#content > .page.extensions-page,
 .page.extensions-page {
-  padding: 12px 14px 16px;
-}
-
-/* ── Hero 头部(渐变横幅)──────────────────────────────────────── */
-
-.extensions-page .ext-hero {
-  position: relative;
-  z-index: 3; /* 安装下拉需盖住下方工具栏/列表；勿用 overflow:hidden，会裁切菜单 */
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
-  padding: 10px 12px;
-  overflow: visible;
-  border: 1px solid color-mix(in srgb, var(--accent, #5b5fef) 12%, var(--border-primary));
-  border-radius: 12px;
-  background:
-    radial-gradient(120% 170% at 100% 0%, color-mix(in srgb, var(--accent, #5b5fef) 8%, transparent) 0%, transparent 55%),
-    linear-gradient(135deg, var(--bg-secondary, #fff) 0%, color-mix(in srgb, var(--accent, #5b5fef) 3%, var(--bg-secondary, #fff)) 100%);
-  box-shadow: none;
-}
-
-/* 装饰光晕层：裁进圆角，不占用 hero 的 overflow（否则会裁切安装下拉） */
-.extensions-page .ext-hero-glows {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 0;
-}
-
-.extensions-page .ext-hero-glow {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(2px);
-  pointer-events: none;
-}
-
-.extensions-page .ext-hero-glow--1 {
-  width: 100px;
-  height: 100px;
-  right: -28px;
-  top: -40px;
-  background: radial-gradient(circle at 32% 32%, color-mix(in srgb, var(--accent, #5b5fef) 22%, transparent), transparent 70%);
-  opacity: 0.45;
-}
-
-.extensions-page .ext-hero-glow--2 {
-  width: 48px;
-  height: 48px;
-  right: 120px;
-  bottom: -18px;
-  background: radial-gradient(circle at 32% 32%, color-mix(in srgb, var(--accent, #5b5fef) 16%, transparent), transparent 70%);
-  opacity: 0.35;
-}
-
-.extensions-page .ext-hero-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  position: relative;
-  z-index: 1;
-}
-
-.extensions-page .ext-hero-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  flex-shrink: 0;
-  border-radius: 9px;
-  color: var(--accent, #5b5fef);
-  background: color-mix(in srgb, var(--accent, #5b5fef) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent, #5b5fef) 16%, transparent);
-  box-shadow: none;
-}
-
-.extensions-page .ext-hero-icon svg {
-  width: 16px;
-  height: 16px;
-}
-
-.extensions-page .ext-hero-text {
-  min-width: 0;
-  position: relative;
-}
-
-.extensions-page .ext-hero-text .page-title {
+  padding: 12px 20px 22px;
+  max-width: none;
+  width: 100%;
   margin: 0;
-  font-size: 15px;
-  font-weight: 650;
-  line-height: 1.25;
-  letter-spacing: -0.015em;
+  box-sizing: border-box;
 }
 
-.extensions-page .ext-hero-text .page-desc {
-  margin: 2px 0 0;
-  font-size: 11.5px;
-  line-height: 1.35;
-  color: var(--text-tertiary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: min(52ch, 100%);
-}
+/* ── 顶栏：搜索 + 导入 + 创建 ───────────────────────────────────── */
 
-.extensions-page .ext-page-actions {
+.extensions-page .ext-wb-top {
   display: flex;
   align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 10px;
   flex-wrap: wrap;
-  position: relative;
-  z-index: 2;
 }
 
-.extensions-page .ext-page-actions .btn {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
+.extensions-page .ext-search-wrap {
+  position: relative;
+  flex: 0 1 200px;
+  min-width: 140px;
+  max-width: 240px;
+}
+
+.extensions-page .ext-search-icon {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 13px;
+  height: 13px;
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+
+.extensions-page .ext-search-input {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px 0 28px;
+  border-radius: 999px;
+  border: 1px solid var(--border-primary);
+  background: var(--bg-secondary, #fff);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color var(--dur-fast) var(--ease-out-soft), box-shadow var(--dur-fast) var(--ease-out-soft);
+}
+
+.extensions-page .ext-search-input:focus {
+  border-color: color-mix(in srgb, #3b82f6 45%, var(--border-primary));
+  box-shadow: 0 0 0 2px color-mix(in srgb, #3b82f6 12%, transparent);
+}
+
+.extensions-page .ext-wb-top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.extensions-page .ext-wb-top-actions .btn {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12.5px;
   font-weight: 550;
-  border-radius: 7px;
+  border-radius: 999px;
   line-height: 1;
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.extensions-page .ext-wb-top-actions .ext-wb-icon-btn {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 8px;
+}
+
+.extensions-page .ext-wb-top-actions .btn-primary {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+}
+
+.extensions-page .ext-wb-top-actions .btn-primary:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
 }
 
 /* 安装下拉 */
@@ -196,8 +157,8 @@
   height: 30px;
   flex-shrink: 0;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--accent, #5b5fef) 9%, transparent);
-  color: var(--accent, #5b5fef);
+  background: color-mix(in srgb, var(--text-primary) 5%, var(--bg-tertiary, #f4f5f7));
+  color: var(--text-secondary);
 }
 
 .extensions-page .ext-install-menu-body {
@@ -218,10 +179,91 @@
   color: var(--text-tertiary);
 }
 
+/* ── 浅蓝横幅 ──────────────────────────────────────────────────── */
+
+.extensions-page .ext-wb-banner {
+  position: relative;
+  overflow: hidden;
+  margin: 0 0 8px;
+  padding: 10px 14px 9px;
+  border-radius: 10px;
+  background:
+    radial-gradient(ellipse 80% 120% at 88% 20%, rgba(147, 197, 253, 0.55), transparent 55%),
+    radial-gradient(ellipse 60% 100% at 12% 80%, rgba(191, 219, 254, 0.45), transparent 50%),
+    linear-gradient(135deg, #dbeafe 0%, #eff6ff 48%, #e0f2fe 100%);
+  border: 1px solid color-mix(in srgb, #93c5fd 35%, transparent);
+}
+
+html[data-theme='dark'] .extensions-page .ext-wb-banner,
+html.dark .extensions-page .ext-wb-banner {
+  background:
+    radial-gradient(ellipse 80% 120% at 88% 20%, rgba(37, 99, 235, 0.28), transparent 55%),
+    linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+.extensions-page .ext-wb-banner-copy {
+  position: relative;
+  z-index: 1;
+  max-width: 36em;
+}
+
+.extensions-page .ext-wb-banner-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: #0f172a;
+}
+
+html[data-theme='dark'] .extensions-page .ext-wb-banner-title,
+html.dark .extensions-page .ext-wb-banner-title {
+  color: #f8fafc;
+}
+
+.extensions-page .ext-wb-banner-desc {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #64748b;
+}
+
+html[data-theme='dark'] .extensions-page .ext-wb-banner-desc,
+html.dark .extensions-page .ext-wb-banner-desc {
+  color: #94a3b8;
+}
+
+/* ── 分区标题：我的工作台 ───────────────────────────────────────── */
+
+.extensions-page .ext-wb-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  padding: 0 2px;
+}
+
+.extensions-page .ext-wb-section-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.extensions-page .ext-count {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
 /* ── 远程入口表单 ──────────────────────────────────────────────── */
 
 .extensions-page .ext-remote-form {
-  margin: 0 0 10px;
+  margin: 0 0 12px;
   padding: 12px 12px;
   background: var(--bg-secondary);
   border: 1px solid var(--border-primary);
@@ -301,98 +343,10 @@
   font-size: 12px;
 }
 
-/* ── 工具栏(搜索 + 状态筛选 + 计数)──────────────────────────── */
-
-.extensions-page .ext-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 10px;
-  flex-wrap: wrap;
-}
-
-.extensions-page .ext-search-wrap {
-  position: relative;
-  flex: 0 1 240px;
-  min-width: 160px;
-}
-
-.extensions-page .ext-search-icon {
-  position: absolute;
-  left: 9px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 13px;
-  height: 13px;
-  color: var(--text-tertiary);
-  pointer-events: none;
-}
-
-.extensions-page .ext-search-input {
-  width: 100%;
-  height: 30px;
-  padding: 0 10px 0 28px;
-  border-radius: 8px;
-  border: 1px solid var(--border-primary);
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-  font-size: 12px;
-  outline: none;
-  transition: border-color var(--dur-fast) var(--ease-out-soft), box-shadow var(--dur-fast) var(--ease-out-soft);
-}
-
-.extensions-page .ext-search-input:focus {
-  border-color: color-mix(in srgb, var(--accent, #5b5fef) 45%, var(--border-primary));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #5b5fef) 12%, transparent);
-}
-
-.extensions-page .ext-filter-chips {
-  display: inline-flex;
-  align-items: center;
-  gap: 1px;
-  padding: 2px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--border-primary) 45%, transparent);
-}
-
-.extensions-page .ext-filter-chip {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 9px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  transition: color var(--dur-fast) var(--ease-out-soft), background var(--dur-fast) var(--ease-out-soft), box-shadow var(--dur-fast) var(--ease-out-soft);
-}
-
-.extensions-page .ext-filter-chip:hover {
-  color: var(--text-primary);
-}
-
-.extensions-page .ext-filter-chip.is-active {
-  background: var(--bg-secondary, #fff);
-  color: var(--accent, #5b5fef);
-  font-weight: 600;
-  box-shadow: 0 1px 1px rgb(15 23 42 / 6%);
-}
-
-.extensions-page .ext-count {
-  font-size: 11.5px;
-  color: var(--text-tertiary);
-  white-space: nowrap;
-  margin-left: auto;
-}
-
-/* ── 应用网格与卡片 ────────────────────────────────────────────── */
+/* ── 卡片网格 ──────────────────────────────────────────────────── */
 
 .extensions-page .ext-list-host {
-  min-height: 160px;
+  min-height: 200px;
 }
 
 .extensions-page .ext-list-loading,
@@ -408,332 +362,22 @@
   margin-bottom: 10px;
 }
 
-.extensions-page .ext-app-grid {
+/* 卡片视觉走共享模板 .ef-mkt-*；此处只保留色调与日志等页面特有项 */
+.extensions-page .ext-app-grid.ef-mkt-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 8px;
 }
 
-.extensions-page .uiext-app {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  min-height: 0;
-  padding: 10px 10px 9px;
-  border: 1px solid var(--border-primary);
-  border-radius: 10px;
-  background: var(--bg-secondary, #fff);
-  box-shadow: none;
-  cursor: pointer;
-  transition:
-    background var(--dur-fast) var(--ease-out-soft),
-    border-color var(--dur-fast) var(--ease-out-soft),
-    box-shadow var(--dur-fast) var(--ease-out-soft);
-}
-
-.extensions-page .uiext-app:hover {
-  transform: none;
-  border-color: color-mix(in srgb, var(--accent, #5b5fef) 28%, var(--border-primary));
-  background: color-mix(in srgb, var(--accent, #5b5fef) 3.5%, var(--bg-secondary, #fff));
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-}
-
-.extensions-page .uiext-app:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent, #5b5fef) 50%, transparent);
-  outline-offset: 1px;
-}
-
-.extensions-page .uiext-app.is-disabled {
-  opacity: 0.68;
-}
-
-.extensions-page .uiext-app-top {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-}
-
-.extensions-page .uiext-app-icon {
-  width: 34px;
-  height: 34px;
-  flex-shrink: 0;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--accent, #5b5fef) 7%, var(--bg-tertiary, #f4f5f7));
-  border: 1px solid color-mix(in srgb, var(--border-primary) 80%, transparent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  line-height: 1;
-  overflow: hidden;
-  box-shadow: none;
-  margin-top: 1px;
-}
-
-.extensions-page .uiext-app-icon img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.extensions-page .uiext-app-idblock {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding-right: 28px; /* 右上角呼吸灯 + ··· */
-}
-
-.extensions-page .uiext-app-name-row {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-}
-
-.extensions-page .uiext-app-name {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 650;
-  letter-spacing: -0.015em;
-  color: var(--text-primary);
-  line-height: 1.25;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-.extensions-page .uiext-app-sub {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  flex-wrap: wrap;
-}
-
-.extensions-page .uiext-app-version {
-  flex-shrink: 0;
-  font-size: 10.5px;
-  font-weight: 550;
-  color: var(--text-tertiary);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-}
-
-.extensions-page .uiext-app-suite-tag,
-.extensions-page .uiext-app-off-tag {
-  flex-shrink: 0;
-  font-size: 10px;
-  font-weight: 600;
-  padding: 0 5px;
-  height: 16px;
-  display: inline-flex;
-  align-items: center;
-  border-radius: 4px;
-  white-space: nowrap;
-}
-
-.extensions-page .uiext-app-suite-tag {
-  color: var(--accent, #5b5fef);
-  background: color-mix(in srgb, var(--accent, #5b5fef) 12%, transparent);
-}
-
-.extensions-page .uiext-app-off-tag {
-  color: var(--text-tertiary);
-  background: color-mix(in srgb, var(--border-primary) 60%, transparent);
-}
-
-.extensions-page .uiext-app-desc {
-  margin: 0;
-  font-size: 11.5px;
-  line-height: 1.35;
-  color: var(--text-tertiary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-height: 0;
-}
-
-.extensions-page .uiext-app-foot {
-  display: none; /* 状态已并入 idblock，旧脚栏不再占高 */
-}
-
-/* 右上角状态呼吸灯（无汉字；文案仅 title/aria-label） */
-
-.extensions-page .uiext-status-lamp {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 2;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--text-tertiary);
-  box-shadow: 0 0 0 0 transparent;
-  pointer-events: none;
-}
-
-.extensions-page .uiext-status-lamp[data-state='running'] {
-  background: #22c55e;
-  animation: ext-lamp-breathe 1.8s ease-in-out infinite;
-}
-
-.extensions-page .uiext-status-lamp[data-state='starting'],
-.extensions-page .uiext-status-lamp[data-state='checking'] {
-  background: #eab308;
-  animation: ext-lamp-breathe 1.1s ease-in-out infinite;
-}
-
-.extensions-page .uiext-status-lamp[data-state='failed'] {
-  background: #ef4444;
-  animation: ext-lamp-breathe 1.4s ease-in-out infinite;
-}
-
-.extensions-page .uiext-status-lamp[data-state='external'],
-.extensions-page .uiext-status-lamp[data-state='external_unknown'] {
-  background: #3b82f6;
-  animation: ext-lamp-breathe 2s ease-in-out infinite;
-}
-
-.extensions-page .uiext-status-lamp[data-state='stopped'],
-.extensions-page .uiext-status-lamp[data-state='disabled'] {
-  background: color-mix(in srgb, var(--text-tertiary) 55%, transparent);
-  opacity: 0.7;
-}
-
-@keyframes ext-lamp-breathe {
-  0%,
-  100% {
-    transform: scale(1);
-    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 0%, transparent);
-    filter: brightness(1);
-  }
-  50% {
-    transform: scale(1.15);
-    box-shadow: 0 0 0 5px color-mix(in srgb, currentColor 22%, transparent);
-    filter: brightness(1.15);
-  }
-}
-
-/* running 等用 background 色做光晕 */
-.extensions-page .uiext-status-lamp[data-state='running'] {
-  color: #22c55e;
-}
-.extensions-page .uiext-status-lamp[data-state='starting'],
-.extensions-page .uiext-status-lamp[data-state='checking'] {
-  color: #eab308;
-}
-.extensions-page .uiext-status-lamp[data-state='failed'] {
-  color: #ef4444;
-}
-.extensions-page .uiext-status-lamp[data-state='external'],
-.extensions-page .uiext-status-lamp[data-state='external_unknown'] {
-  color: #3b82f6;
-}
-
-/* 管理菜单 ···（灯左侧，悬停才显） */
-
-.extensions-page .uiext-app-more {
-  position: absolute;
-  top: 4px;
-  right: 22px;
-  z-index: 2;
-  width: 22px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-tertiary);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.4px;
-  line-height: 1;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease-out-soft), background var(--dur-fast) var(--ease-out-soft), color var(--dur-fast) var(--ease-out-soft);
-}
-
-.extensions-page .uiext-app:hover .uiext-app-more,
-.extensions-page .uiext-app:focus-within .uiext-app-more,
-.extensions-page .uiext-app-more.is-open {
-  opacity: 1;
-}
-
-.extensions-page .uiext-app-more:hover,
-.extensions-page .uiext-app-more.is-open {
-  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
-  color: var(--text-primary);
-}
-
-/* 菜单打开时抬高整张卡，避免被网格下一张卡盖住（transform/hover 会造层叠上下文，z-index:20 的菜单逃不出去） */
 .extensions-page .uiext-app:has(.uiext-app-more.is-open),
 .extensions-page .uiext-app:has(.uiext-app-menu:not([hidden])) {
   z-index: 40;
-}
-
-.extensions-page .uiext-app-menu {
-  position: absolute;
-  right: 6px;
-  top: 28px;
-  /* pages.css 旧规则写了 bottom:40px；top+bottom 会把菜单高度卡在卡片内，
-     背景只盖住上半截，下半项看起来「半透明飘在空白上」 */
-  bottom: auto;
-  height: auto;
-  z-index: 20;
-  min-width: 128px;
-  padding: 3px;
-  border-radius: 8px;
-  /* 实底：菜单会溢出卡片外；半透明主题下卡片被刷成 transparent，菜单必须自己不透，否则后半段字会飘在空白上 */
-  background: #ffffff;
-  border: 1px solid var(--border-primary);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.05);
-}
-
-html[data-theme='dark'] .extensions-page .uiext-app-menu,
-html.dark .extensions-page .uiext-app-menu {
-  background: #303030;
-  border-color: rgba(255, 255, 255, 0.12);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.2);
 }
 
 .extensions-page .uiext-app-menu[hidden] {
   display: none !important;
 }
 
-.extensions-page .uiext-app-menu-item {
-  display: block;
-  width: 100%;
-  border: none;
-  background: transparent;
-  text-align: left;
-  padding: 7px 10px;
-  border-radius: 7px;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.extensions-page .uiext-app-menu-item:hover {
-  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
-}
-
-.extensions-page .uiext-app-menu-item--danger {
-  color: var(--danger, #e5484d);
-}
-
-.extensions-page .uiext-app-menu-item--danger:hover {
-  background: color-mix(in srgb, var(--danger, #e5484d) 8%, transparent);
-}
-
 .extensions-page .uiext-logs {
-  margin: 0;
+  margin: 8px 0 0;
   max-height: 160px;
   overflow: auto;
   font-size: 11px;
@@ -752,9 +396,9 @@ html.dark .extensions-page .uiext-app-menu {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: 36px 16px;
+  padding: 40px 16px;
   border: 1px dashed var(--border-primary);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--bg-secondary);
 }
 
@@ -766,7 +410,7 @@ html.dark .extensions-page .uiext-app-menu {
   height: 72px;
   margin-bottom: 4px;
   border-radius: 14px;
-  background: radial-gradient(60% 80% at 50% 100%, color-mix(in srgb, var(--accent, #5b5fef) 8%, transparent) 0%, transparent 100%);
+  background: color-mix(in srgb, var(--text-primary) 3%, transparent);
 }
 
 .extensions-page .ext-empty-title {
@@ -794,7 +438,7 @@ html.dark .extensions-page .uiext-app-menu {
 }
 
 .extensions-page .ext-empty-state--filter {
-  padding: 24px 16px;
+  padding: 28px 16px;
   border-style: solid;
 }
 
@@ -803,11 +447,11 @@ html.dark .extensions-page .uiext-app-menu {
   font-size: 13px;
 }
 
-/* ── 卡片精致化:入场动画 / 图标色调 / 悬停指示 ─────────────────── */
+/* ── 入场动画 / 图标色调 ───────────────────────────────────────── */
 
 .extensions-page .uiext-app.ext-anim {
   animation: ext-card-in 340ms var(--ease-out-soft) both;
-  animation-delay: calc(var(--i, 0) * 45ms);
+  animation-delay: calc(var(--i, 0) * 35ms);
 }
 
 @keyframes ext-card-in {
@@ -827,69 +471,29 @@ html.dark .extensions-page .uiext-app-menu {
   }
 }
 
-/* 图标色调:id 哈希 → 六色渐变底,emoji/文字图标各有个性 */
-
 .extensions-page .uiext-app-icon.ext-tone-violet {
-  background: linear-gradient(135deg, rgba(139, 92, 246, 0.16), rgba(139, 92, 246, 0.07));
-  border-color: rgba(139, 92, 246, 0.2);
+  background: color-mix(in srgb, #64748b 10%, #f3f4f6);
+  border: none;
 }
 .extensions-page .uiext-app-icon.ext-tone-sky {
-  background: linear-gradient(135deg, rgba(14, 165, 233, 0.16), rgba(14, 165, 233, 0.07));
-  border-color: rgba(14, 165, 233, 0.2);
+  background: color-mix(in srgb, #0ea5e9 10%, #f3f4f6);
+  border: none;
 }
 .extensions-page .uiext-app-icon.ext-tone-amber {
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.17), rgba(245, 158, 11, 0.07));
-  border-color: rgba(245, 158, 11, 0.22);
+  background: color-mix(in srgb, #d97706 10%, #f3f4f6);
+  border: none;
 }
 .extensions-page .uiext-app-icon.ext-tone-emerald {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(16, 185, 129, 0.07));
-  border-color: rgba(16, 185, 129, 0.2);
+  background: color-mix(in srgb, #059669 10%, #f3f4f6);
+  border: none;
 }
 .extensions-page .uiext-app-icon.ext-tone-rose {
-  background: linear-gradient(135deg, rgba(244, 63, 94, 0.15), rgba(244, 63, 94, 0.07));
-  border-color: rgba(244, 63, 94, 0.2);
+  background: color-mix(in srgb, #e11d48 9%, #f3f4f6);
+  border: none;
 }
 .extensions-page .uiext-app-icon.ext-tone-cyan {
-  background: linear-gradient(135deg, rgba(6, 182, 212, 0.16), rgba(6, 182, 212, 0.07));
-  border-color: rgba(6, 182, 212, 0.2);
-}
-
-.extensions-page .uiext-app:hover .uiext-app-icon:not(:has(img)) {
-  transform: scale(1.04);
-}
-
-.extensions-page .uiext-app-icon {
-  transition: transform var(--dur-base) var(--ease-out-soft);
-}
-
-/* 悬停时的"打开"指示 */
-
-.extensions-page .uiext-app-open {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  color: var(--accent, #5b5fef);
-  background: color-mix(in srgb, var(--accent, #5b5fef) 9%, transparent);
-  opacity: 0;
-  transform: translateX(-2px);
-  pointer-events: none;
-  transition: opacity var(--dur-fast) var(--ease-out-soft), transform var(--dur-fast) var(--ease-out-soft);
-}
-
-.extensions-page .uiext-app:hover .uiext-app-open,
-.extensions-page .uiext-app:focus-within .uiext-app-open {
-  opacity: 1;
-  transform: none;
-}
-
-.extensions-page .uiext-app:not([data-openable='1']) .uiext-app-open {
-  display: none;
+  background: color-mix(in srgb, #0891b2 10%, #f3f4f6);
+  border: none;
 }
 
 /* ── 骨架屏 ────────────────────────────────────────────────────── */
@@ -918,52 +522,101 @@ html.dark .extensions-page .uiext-app-menu {
 
 .extensions-page .ext-skel-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 6px;
+  border: none;
+  border-radius: 0;
+  overflow: visible;
+  background: transparent;
 }
 
 .extensions-page .ext-skel-card {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
   padding: 10px;
-  border: 1px solid var(--border-primary);
-  border-radius: 10px;
-  background: var(--bg-secondary, #fff);
+  border: none;
+  border-radius: 12px;
+  background: transparent;
 }
 
 .extensions-page .ext-skel-row {
   display: flex;
-  align-items: center;
-  gap: 9px;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
 }
 
 .extensions-page .ext-skel-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
   flex-shrink: 0;
 }
 
 .extensions-page .ext-skel-name {
   height: 13px;
-  width: 42%;
+  width: 55%;
 }
 
 .extensions-page .ext-skel-line {
+  display: block;
   height: 10px;
-  width: 92%;
-}
-
-.extensions-page .ext-skel-line--short {
-  width: 64%;
+  width: 80%;
 }
 
 .extensions-page .ext-skel-pill {
-  height: 20px;
-  width: 72px;
-  border-radius: 999px;
-  margin-top: 2px;
+  height: 26px;
+  width: 48px;
+  border-radius: 7px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+/* ── 响应式 ────────────────────────────────────────────────────── */
+
+@media (max-width: 980px) {
+  .extensions-page .ext-app-grid,
+  .extensions-page .ext-app-list,
+  .extensions-page .ext-skel-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  #content > .page.extensions-page,
+  .page.extensions-page {
+    padding: 10px 12px 18px;
+  }
+
+  .extensions-page .ext-wb-top {
+    justify-content: stretch;
+  }
+
+  .extensions-page .ext-search-wrap {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+
+  .extensions-page .ext-wb-banner {
+    padding: 9px 12px;
+  }
+
+  .extensions-page .ext-wb-banner-title {
+    font-size: 13px;
+  }
+
+  .extensions-page .ext-app-grid,
+  .extensions-page .ext-app-list,
+  .extensions-page .ext-skel-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .extensions-page .uiext-app-more {
+    opacity: 0.7;
+  }
 }
 
 /* Agent 应用打开态:不全屏 —— 侧栏保留为图标栏(collapsed 60px),应用页占其余区域 */
@@ -1081,26 +734,4 @@ html.evopanel-macos-titlebar #app.evopanel-app-studio-mode.evopanel-uiext-open-m
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-}
-
-/* ── 响应式 ────────────────────────────────────────────────────── */
-
-@media (max-width: 760px) {
-  .extensions-page .ext-hero {
-    flex-direction: column;
-    align-items: stretch;
-    padding: 16px;
-  }
-
-  .extensions-page .ext-hero-glows {
-    display: none;
-  }
-
-  .extensions-page .ext-page-actions {
-    justify-content: flex-start;
-  }
-
-  .extensions-page .ext-count {
-    margin-left: 0;
-  }
 }

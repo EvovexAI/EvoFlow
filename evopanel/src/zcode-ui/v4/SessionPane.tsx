@@ -1443,10 +1443,13 @@ export function SessionPane({
           : undefined,
       );
       if (lease?.store && type !== "createSession") {
+        const pendingText =
+          type === "sendText" ? String((payload as { text?: unknown }).text || "").trim() : "";
         lease.store.markCommandPending({
           commandId: envelope.commandId,
           type: envelope.type,
           issuedAt: envelope.issuedAt,
+          ...(pendingText ? { text: pendingText } : {}),
         });
       }
       let ack: CommandAck;

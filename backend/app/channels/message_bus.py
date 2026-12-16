@@ -469,9 +469,22 @@ class MessageBus:
                 )
         # Channel-audit AFTER dispatch: ops 「成功已回复」 must not lie when the
         # Feishu/WeCom handler never ran or raised. Stream patches stay unaudited.
+        # Multi-bot probe loops set metadata.audit_failures=False so wrong-bot
+        # misses (230002 / token invalid) do not appear as intentional
+        # 「失败发送失败」 from every employee identity — successes still log.
         if msg.is_final:
+            _meta_audit = msg.metadata if isinstance(msg.metadata, dict) else {}
+            audit_failures = _meta_audit.get("audit_failures", True)
             if delivery == "ok":
                 self._record_outbound_push(msg, status="ok", event="sent", delivery=delivery)
+            elif audit_failures is False:
+                logger.info(
+                    "[Bus] probe miss not audited channel=%s account_id=%s chat_id=%s err=%s",
+                    msg.channel_name,
+                    aid,
+                    msg.chat_id,
+                    (deliver_error or "")[:160],
+                )
             else:
                 self._record_outbound_push(
                     msg,

@@ -68,6 +68,9 @@ def test_empty_stream_retry_does_not_duplicate_user_input(mirror_session: str) -
     assert headers[0]["state"] == "failed"
     # 用户气泡已挂到 run-retry：旧头不得再自称 userInput（否则 !NO_USER）
     assert headers[0]["origin"] == "goalContinuation"
+    # 无真实助手产物的空孤儿头：controlOnly，避免首条对话上方多出「已工作 1 秒」
+    assert headers[0].get("executionKind") == "controlOnly"
+    assert headers[0].get("endedAt") in (None, 0)
     assert headers[1]["turnId"] == "run-retry"
     assert headers[1]["state"] == "running"
 

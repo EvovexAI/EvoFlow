@@ -59,12 +59,12 @@ import { getRightStageKind, UnknownStageKind } from '../../lib/right-stage/right
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover.js'
 import { KindTabIcon } from './RightStageTabIcon.js'
 import { XiaomiStageAvatar } from './XiaomiStageAvatar.js'
-import { EmployeeStageAvatar } from './EmployeeStageAvatar.js'
 import {
   RightStageWorkflowPickList,
   type RightStageWorkflowPickOption,
 } from './RightStageWorkflowPickList.js'
 import { RightStageAgentAppPickList } from './RightStageAgentAppPickList.js'
+import { RightStageBotPickList } from './RightStageBotPickList.js'
 import { RightStageTabOverview } from './RightStageTabOverview.js'
 import { agentCodeFromShellPagePath } from '../../lib/right-stage/open-shell-page-stage.js'
 import {
@@ -580,43 +580,7 @@ export const RightStagePanel = memo(function RightStagePanel({
   const agentAppPickList = <RightStageAgentAppPickList onPick={pickAgentApp} />
 
   const employeePickList = (
-    <div className="react-chat-stage-open-tab-list" role="listbox" aria-label="选择 BOT">
-      {employeeChatRoles.length ? (
-        employeeChatRoles.map((role) => {
-          const code = String(role.agent_code || '').trim()
-          if (!code) return null
-          const title =
-            String(role.agent_name || '').trim() ||
-            String(role.role_name || '').trim() ||
-            code
-          const sub = String(role.role_name || '').trim()
-          return (
-            <button
-              key={code}
-              type="button"
-              role="option"
-              data-side-pane-employee-pick={code}
-              className="react-chat-stage-open-tab-button"
-              onClick={() => pickEmployeeRole(role)}
-            >
-              <span className="react-chat-stage-launcher-avatar shrink-0" aria-hidden>
-                <EmployeeStageAvatar agentCode={code} title={title} size={16} />
-              </span>
-              <span className="min-w-0 flex-1 truncate text-left">
-                <span className="block truncate">{title}</span>
-                {sub && sub !== title ? (
-                  <span className="block truncate text-[11px] text-foreground-subtlest">{sub}</span>
-                ) : null}
-              </span>
-            </button>
-          )
-        })
-      ) : (
-        <div className="px-3 py-6 text-center text-ui-sm text-foreground-subtlest">
-          暂无可用 BOT，请先在 BOT 页添加
-        </div>
-      )}
-    </div>
+    <RightStageBotPickList roles={employeeChatRoles} onPick={pickEmployeeRole} />
   )
 
   const visibleActiveKey = useMemo(() => {
@@ -813,7 +777,9 @@ export const RightStagePanel = memo(function RightStagePanel({
                   返回
                 </button>
                 <h2 className="react-chat-stage-open-tab-title">选择 BOT</h2>
-                <p className="react-chat-stage-open-tab-desc">在右侧打开与该 BOT 的对话标签。</p>
+                <p className="react-chat-stage-open-tab-desc">
+                  搜索或按部门选择在岗 BOT，在右侧打开对话标签。
+                </p>
               </div>
               {employeePickList}
             </>
@@ -1099,7 +1065,9 @@ export const RightStagePanel = memo(function RightStagePanel({
                     取消
                   </button>
                   <h2 className="react-chat-stage-open-tab-title">选择 BOT</h2>
-                  <p className="react-chat-stage-open-tab-desc">在右侧打开与该 BOT 的对话标签。</p>
+                  <p className="react-chat-stage-open-tab-desc">
+                    搜索或按部门选择在岗 BOT，在右侧打开对话标签。
+                  </p>
                 </div>
                 {employeePickList}
               </div>

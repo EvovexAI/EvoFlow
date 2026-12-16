@@ -6,7 +6,7 @@
  * 在 DOM 上跑起来，喂进**网关真实返回**的快照，然后断言插件名出现在可视文本里。
  *
  * 快照来源：http://127.0.0.1:8382/api/plugins/{overview,list} 的真实响应，
- * 落盘在 tests/fixtures/plugins-{overview,list}.json（9 个插件）。
+ * 落盘在 tests/fixtures/plugins-{overview,list}.json（8 个插件）。
  *
  * 【self-evolution-bot · 2026-11-17 · 第35轮】首建。
  * 反证方式：把 plugin-management.tsx 里挂载容器的 min-height 删掉/或把

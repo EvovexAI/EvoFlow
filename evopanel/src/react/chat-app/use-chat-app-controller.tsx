@@ -6851,9 +6851,11 @@ export function useChatAppController() {
     if (threadId) warmEvoflowV4Session(threadId, { force: true })
   }, [])
 
-  const selectSessionFromShellRef = useRef<(sessionKey: string) => void>(() => {})
+  const selectSessionFromShellRef = useRef<
+    (sessionKey: string, opts?: { source?: string }) => void
+  >(() => {})
   const selectSessionFromShell = useCallback(
-    (sessionKey: string) => {
+    (sessionKey: string, opts?: { source?: string }) => {
       // 点击先于状态更新强制预热：KeepAlive miss 时也尽量带着快照进 host。
       warmV4OnSessionSelect(sessionKey)
       selectSessionFromShellImpl(
@@ -6868,6 +6870,7 @@ export function useChatAppController() {
           preferHomeDashboardRef,
         },
         sessionKey,
+        opts,
       )
     },
     [

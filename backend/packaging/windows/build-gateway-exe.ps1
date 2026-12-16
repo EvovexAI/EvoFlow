@@ -114,7 +114,7 @@ try {
   }
   $requiredOfficial = @(
     "browser-use", "computer-use", "node-repl-host", "documents", "pdf",
-    "presentations", "spreadsheets", "image-search", "plugin-creator", "skill-creator"
+    "presentations", "spreadsheets", "plugin-creator", "skill-creator"
   )
   function Test-OfficialPluginVersioned([string]$PluginDir) {
     if (-not (Test-Path -LiteralPath $PluginDir)) { return $false }

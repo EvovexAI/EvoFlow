@@ -854,7 +854,11 @@ class ProactiveRunner:
             logger.debug("proactive.budget.desktop notify failed", exc_info=True)
 
         try:
-            from evoflow.runtime.ports import get_channel_service, resolve_push_target
+            from evoflow.runtime.ports import (
+                get_channel_service,
+                read_learned_feishu_automation_account_id,
+                resolve_push_target,
+            )
 
             service = get_channel_service()
             if service is None:
@@ -867,7 +871,17 @@ class ProactiveRunner:
             if not resolved:
                 return
             _, target_id = resolved
-            await service.feishu_push_markdown(target_id, text, receive_id_type="chat_id")
+            send_account = ""
+            try:
+                send_account = str(read_learned_feishu_automation_account_id() or "").strip()
+            except Exception:
+                send_account = ""
+            await service.feishu_push_markdown(
+                target_id,
+                text,
+                receive_id_type="chat_id",
+                account_id=send_account,
+            )
             logger.info(
                 "proactive.budget.feishu notified role=%s spent=%.4f budget=%.4f",
                 role.agent_code,
@@ -999,58 +1013,6 @@ class ProactiveRunner:
                 len(assessments),
             )
 
-    async def _maybe_push_weekly_reports(self) -> int:
-        """O6.2: push weekly duty digest once per 7 days per active role."""
-        from datetime import datetime, timedelta
-
-        from evoflow.proactive.kpi_checker import (
-            build_performance_report,
-            format_weekly_report_markdown,
-        )
-        from evoflow.proactive.repositories import ProactiveMemoryRepository
-
-        pushed = 0
-        now = datetime.now(UTC)
-        roles = ProactiveRepository.list_roles(status="active")
-        for role in roles:
-            code = role.agent_code
-            try:
-                mem = ProactiveMemoryRepository.get(code)
-            except Exception:
-                continue
-            extra = dict(mem.extra or {})
-            last_raw = str(extra.get("last_weekly_report_at") or "")
-            last_dt = None
-            if last_raw:
-                try:
-                    s = last_raw[:-1] + "+00:00" if last_raw.endswith("Z") else last_raw
-                    last_dt = datetime.fromisoformat(s)
-                    if last_dt.tzinfo is None:
-                        last_dt = last_dt.replace(tzinfo=UTC)
-                except ValueError:
-                    last_dt = None
-            if last_dt and (now - last_dt.astimezone(UTC)) < timedelta(days=7):
-                continue
-            # Dedup within process for the same UTC day
-            day_key = f"weekly:{code}:{now.strftime('%Y-%m-%d')}"
-            if day_key in self._ops_alert_notified:
-                continue
-            try:
-                report = build_performance_report(role, days=7, run_probes=False)
-                body = format_weekly_report_markdown(report)
-                await self._push_ops_alert(
-                    title=f"智能体员工 · {role.role_name} 履职周报",
-                    body=body,
-                )
-                extra["last_weekly_report_at"] = utc_now_iso_z()
-                mem.extra = extra
-                ProactiveMemoryRepository.save(mem)
-                self._ops_alert_notified.add(day_key)
-                pushed += 1
-            except Exception:
-                logger.debug("proactive.weekly_report failed role=%s", code, exc_info=True)
-        return pushed
-
     async def _push_ops_alert(self, *, title: str, body: str) -> None:
         """Fan-out ops alert to desktop SSE + Feishu markdown."""
         text = f"**{title}**\n\n{body}"
@@ -1065,7 +1027,11 @@ class ProactiveRunner:
         except Exception:
             logger.debug("proactive.ops.desktop notify failed", exc_info=True)
         try:
-            from evoflow.runtime.ports import get_channel_service, resolve_push_target
+            from evoflow.runtime.ports import (
+                get_channel_service,
+                read_learned_feishu_automation_account_id,
+                resolve_push_target,
+            )
 
             service = get_channel_service()
             if service is None:
@@ -1078,7 +1044,20 @@ class ProactiveRunner:
             if not resolved:
                 return
             _, target_id = resolved
-            await service.feishu_push_markdown(target_id, text, receive_id_type="chat_id")
+            # Prefer the bot that owns the learned automation chat — empty
+            # account_id used to probe every running employee bot and spam
+            # ops with 「失败发送失败」 from identities that are not in the chat.
+            send_account = ""
+            try:
+                send_account = str(read_learned_feishu_automation_account_id() or "").strip()
+            except Exception:
+                send_account = ""
+            await service.feishu_push_markdown(
+                target_id,
+                text,
+                receive_id_type="chat_id",
+                account_id=send_account,
+            )
         except Exception:
             logger.debug("proactive.ops.feishu notify failed", exc_info=True)
 
@@ -1241,10 +1220,9 @@ class ProactiveRunner:
 
         # 6. O4.2: anomaly alerts (Feishu + desktop)
         # (git HEAD poll removed — do not auto-steer every role into code review)
+        # Weekly Feishu 履职周报 auto-push removed: empty KPI digests had no
+        # ops value and spammed multi-bot installs via probe fan-out.
         alerts = await self._check_anomaly_alerts()
-
-        # 7. O6.2: weekly duty digest (once / 7d / role)
-        weekly_n = await self._maybe_push_weekly_reports()
 
         self._last_tick_info = {
             "timestamp": now,
@@ -1255,20 +1233,18 @@ class ProactiveRunner:
             "approval_timeouts": len(timed_out),
             "git_events_emitted": 0,
             "anomaly_alerts": alerts,
-            "weekly_reports": weekly_n,
             "idle_skipped": len(idle_skipped),
         }
 
-        if due_roles or timed_out or recovered or stale_executing or idle_skipped or alerts or weekly_n:
+        if due_roles or timed_out or recovered or stale_executing or idle_skipped or alerts:
             logger.info(
-                "proactive.runner.tick: due=%d idle_skipped=%d recovered=%d stale_exec=%d timeouts=%d alerts=%d weekly=%d",
+                "proactive.runner.tick: due=%d idle_skipped=%d recovered=%d stale_exec=%d timeouts=%d alerts=%d",
                 len(due_roles),
                 len(idle_skipped),
                 recovered,
                 stale_executing,
                 len(timed_out),
                 len(alerts),
-                weekly_n,
             )
 
     def _on_scheduled_role_done(self, task: asyncio.Task) -> None:
