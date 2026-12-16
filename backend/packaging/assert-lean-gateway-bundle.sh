@@ -61,7 +61,7 @@ done
 
 required_official=(
   browser-use computer-use node-repl-host documents pdf
-  presentations spreadsheets image-search plugin-creator skill-creator
+  presentations spreadsheets plugin-creator skill-creator
 )
 if [[ -z "${official_bundle}" ]]; then
   fail "bundled_official missing under ${GATEWAY_DIR} (sync official-plugins-bundle before PyInstaller)"

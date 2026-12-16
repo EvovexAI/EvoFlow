@@ -1095,6 +1095,21 @@ export function refreshEvoflowV4Session(
       }
       const lease = layer.acquire(id);
       try {
+        // client-stale / tip 幽灵：先本地裁掉高于 hub tip 的行，再 recover。
+        // 否则 recovery 帧若被 sticky merge 粘回幽灵，乐观泡会一直悬空。
+        if (
+          catchupOk &&
+          hubTip != null &&
+          (tipGhost ||
+            catchupReason === "client-stale-resync" ||
+            (clientTipRowId != null && clientTipRowId > hubTip))
+        ) {
+          try {
+            lease.store.clipGhostRowsBeyondTip(hubTip);
+          } catch {
+            /* best effort */
+          }
+        }
         if (catchupOk && clientStale) {
           console.warn("[observer-hw] v4 tip diverge after catchup → recover", {
             threadId: id,
@@ -1477,29 +1492,95 @@ export function V4StreamRowsBridge(props: {
           isTurnBusy(rt) ||
           isLivePostStreamOpen(rt);
         const win = st.snapshot?.rows?.window ?? [];
-        const hasLiveRow = win.some((r) => {
+        const tipN = Number(win.length ? win[win.length - 1]?.rowId : 0);
+        const localTip = Number.isFinite(tipN) && tipN > 0 ? tipN : null;
+        // 只认「贴 tip」的直播行。中部僵尸 running（现场 liveTip=1381、winLast=1872）
+        // 若算 hasLiveRow，会把 soft catchup 跳死 → STREAM_AHEAD + 乐观泡悬空。
+        const TIP_LIVE_PROXIMITY = 40;
+        let tipAdjacentLive = false;
+        let zombieMidWindowLive = false;
+        for (const r of win) {
           const state = String((r as { state?: string }).state || "");
           const status = String((r as { status?: string }).status || "");
-          return (
+          const inflight =
             state === "streaming" ||
             state.startsWith("running") ||
             status === "running" ||
-            status === "executing"
-          );
-        });
+            status === "inputStreaming" ||
+            status === "executing" ||
+            status === "pendingApproval" ||
+            status === "awaitingInput";
+          if (!inflight) continue;
+          const rid = Number((r as { rowId?: number }).rowId) || 0;
+          if (localTip != null && rid > 0 && rid < localTip - TIP_LIVE_PROXIMITY) {
+            zombieMidWindowLive = true;
+          } else {
+            tipAdjacentLive = true;
+          }
+        }
+        const hasOptimistic = (st.optimisticCommands?.length ?? 0) > 0;
         const last = _catchupStableAt.get(tid);
         const hubSubsZero =
           last?.subscriberCount != null && last.subscriberCount <= 0;
         const neverCaughtUp = !last;
-        const tipN = Number(win.length ? win[win.length - 1]?.rowId : 0);
-        const localTip = Number.isFinite(tipN) && tipN > 0 ? tipN : null;
         const tipGhost = tipAheadBy(localTip, last?.hubTip);
         const tipLag = tipAheadBy(last?.hubTip, localTip);
-        // 健康：有直播行且 hub 有订户、无明显 tip 分叉 → 不打扰。
-        if (hasLiveRow && !hubSubsZero && !tipGhost && !tipLag) return;
-        // 冷闲且已对账过 → 不打扰。
-        if (!executing && !hubSubsZero && !neverCaughtUp && !tipGhost && !tipLag) {
+        // 乐观泡悬空时：FE 哪怕只落后 hub 1 行也要对账（不等 TIP_DIVERGE_MIN=5）。
+        const tipBehindWhileOptimistic =
+          hasOptimistic &&
+          localTip != null &&
+          typeof last?.hubTip === "number" &&
+          localTip < last.hubTip;
+        // 收口后 FE tip > 上次 hub tip：禁止用过期 catchup 缓存做微差裁剪——
+        // 会把刚流完的助手正文剪成 !EMPTY_ASSISTANT（streamMax=234 / 缓存 hub=232）。
+        // 只强制 soft catchup 刷新权威 tip；真幽灵由 catchup 回包路径裁（且 store
+        // 会拒绝裁掉有正文的行）。
+        const hubTipN = last?.hubTip;
+        const tipAheadOfStaleHub =
+          !executing &&
+          typeof hubTipN === "number" &&
+          localTip != null &&
+          localTip > hubTipN;
+        // 健康：tip 旁确实在流、无中部僵尸、无悬空乐观泡、tip 对齐 → 不打扰。
+        if (
+          tipAdjacentLive &&
+          !zombieMidWindowLive &&
+          !hasOptimistic &&
+          !hubSubsZero &&
+          !tipGhost &&
+          !tipLag &&
+          !tipAheadOfStaleHub
+        ) {
           return;
+        }
+        // 冷闲且已对账过、无僵尸/乐观泡 → 不打扰。
+        if (
+          !executing &&
+          !zombieMidWindowLive &&
+          !hasOptimistic &&
+          !hubSubsZero &&
+          !neverCaughtUp &&
+          !tipGhost &&
+          !tipLag &&
+          !tipAheadOfStaleHub
+        ) {
+          return;
+        }
+        if (
+          zombieMidWindowLive ||
+          tipBehindWhileOptimistic ||
+          tipAheadOfStaleHub ||
+          (hasOptimistic && !tipAdjacentLive)
+        ) {
+          console.warn("[observer-hw] v4 force soft catchup (zombie/optimistic)", {
+            threadId: tid.slice(0, 24),
+            localTip,
+            hubTip: last?.hubTip ?? null,
+            tipAdjacentLive,
+            zombieMidWindowLive,
+            hasOptimistic,
+            tipAheadOfStaleHub,
+          });
         }
         refreshEvoflowV4Session(tid, {
           softIntervalMs: 3_500,

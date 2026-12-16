@@ -24,28 +24,35 @@ export type SelectSessionFromShellCtx = {
 export function selectSessionFromShell(
   ctx: SelectSessionFromShellCtx,
   sessionKey: string,
+  opts?: { source?: string },
 ): void {
   const k = String(sessionKey || '').trim()
   if (!k) return
   const from = String(ctx.sessionRef.current || '').trim()
-  ssLog('shell.select', { key: skTail(k), from: skTail(from) })
+  const source = String(opts?.source || 'user-click').trim() || 'user-click'
+  const userClick = source === 'user-click'
+  ssLog('shell.select', { key: skTail(k), from: skTail(from), source })
   markV4OpenTrace({ sessionKey: k })
   // 全链路分段计时锚点：从这一行起，后续每个阶段都会打「+Nms / 本步耗时」。
   beginOpenTrace(k)
   logV4Life({
-    event: 'session_click',
+    event: userClick ? 'session_click' : 'session_auto_select',
     sessionKey: k,
-    zh: `用户点击侧栏会话，开始打开历史。session=${k}${from && from !== k ? `（从 ${from} 切过来）` : ''}（计时锚点已打，后续看 sinceClickMs）`,
-    detail: { from: from || null },
+    zh: userClick
+      ? `用户点击侧栏会话，开始打开历史。session=${k}${from && from !== k ? `（从 ${from} 切过来）` : ''}（计时锚点已打，后续看 sinceClickMs）`
+      : `自动切换会话（${source}）。session=${k}${from && from !== k ? `（从 ${from} 切过来）` : ''}——若非用户点击，查浏览器抢焦 / pending shell / platform selectSession`,
+    detail: { from: from || null, source },
     skipDedupe: true,
   })
   logChatRuntimeUserClick({
     action: 'session_switch',
-    whoZh: from && from !== k
-      ? `用户点击侧栏切换会话（${skTail(from)} → ${skTail(k)}）`
-      : `用户点击侧栏打开会话（${skTail(k)}）`,
+    whoZh: userClick
+      ? from && from !== k
+        ? `用户点击侧栏切换会话（${skTail(from)} → ${skTail(k)}）`
+        : `用户点击侧栏打开会话（${skTail(k)}）`
+      : `自动切换会话（${source}：${skTail(from)} → ${skTail(k)}）`,
     sessionKey: k,
-    detail: { from: from || null },
+    detail: { from: from || null, source },
   })
   ctx.setShellSelectRevision((r) => r + 1)
   try {

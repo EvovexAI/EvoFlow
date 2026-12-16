@@ -39,7 +39,6 @@ $RequiredPlugins = @(
   "pdf",
   "presentations",
   "spreadsheets",
-  "image-search",
   "plugin-creator",
   "skill-creator",
   "node-repl-host"

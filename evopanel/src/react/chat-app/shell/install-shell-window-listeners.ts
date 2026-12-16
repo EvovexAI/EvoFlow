@@ -71,7 +71,7 @@ export function runShellWindowListenersEffect(ctx: RunShellWindowListenersEffect
         }
         if (pending) {
           sessionStorage.removeItem('evopanel_pending_shell_session')
-          selectSessionFromShellRef.current(pending)
+          selectSessionFromShellRef.current(pending, { source: 'pending-shell-session' })
         }
         // ChatApp 已挂载时 mount effect 不会重跑：在此补开工作流 + 节点进度 tab
         if (pendingOpenWorkflow || pendingSubtask?.subtaskId) {
@@ -111,9 +111,11 @@ export function runShellWindowListenersEffect(ctx: RunShellWindowListenersEffect
       reviveAllTurnBusyIfLivePostOpen()
     }
     const onShellSelectSession = (ev: Event) => {
-      const key = String((ev as CustomEvent<{ sessionKey?: string }>).detail?.sessionKey || '').trim()
+      const detail = (ev as CustomEvent<{ sessionKey?: string; source?: string }>).detail || {}
+      const key = String(detail.sessionKey || '').trim()
       if (!key) return
-      selectSessionFromShellRef.current(key)
+      const source = String(detail.source || 'shell-event').trim() || 'shell-event'
+      selectSessionFromShellRef.current(key, { source })
     }
     window.addEventListener('evopanel:shell-new-session', onNew)
     window.addEventListener('evopanel:shell-open-home', onOpenHome)

@@ -349,7 +349,6 @@ _REQUIRED_OFFICIAL_PLUGINS = (
     "pdf",
     "presentations",
     "spreadsheets",
-    "image-search",
     "plugin-creator",
     "skill-creator",
     "node-repl-host",

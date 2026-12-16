@@ -115,6 +115,8 @@ describe('session memory ownership routing', () => {
     setCurrentRightStageSessionKey('sess-ui')
     rightStageStore.hideAll()
     rightStageStore.setCollapsed(true)
+    ;(window as Window & { __evoflowSelectedSessionKey?: string }).__evoflowSelectedSessionKey =
+      'sess-ui'
 
     const events: string[] = []
     const onSelect = (ev: Event) => {
@@ -129,10 +131,47 @@ describe('session memory ownership routing', () => {
         replacePageUrl: true,
         skipHwndNav: true,
       })
-      await new Promise((r) => setTimeout(r, 120))
+      await new Promise((r) => setTimeout(r, 200))
       expect(events).toContain('sess-bg')
     } finally {
       window.removeEventListener('evopanel:shell-select-session', onSelect)
+      delete (window as Window & { __evoflowSelectedSessionKey?: string }).__evoflowSelectedSessionKey
+    }
+  })
+
+  it('ensureBrowserStage does not steal chat when front session is executing', async () => {
+    setCurrentRightStageSessionKey('sess-ui')
+    rightStageStore.hideAll()
+    rightStageStore.setCollapsed(true)
+    ;(window as Window & { __evoflowSelectedSessionKey?: string }).__evoflowSelectedSessionKey =
+      'sess-ui'
+
+    const { dispatchSessionTurnEvent, getSessionRuntime } = await import(
+      '../src/react/lib/session-runtime-store.ts'
+    )
+    dispatchSessionTurnEvent('sess-ui', { type: 'SEND_STARTED' })
+    dispatchSessionTurnEvent('sess-ui', { type: 'RUN_LIVE', runId: 'run-busy' })
+    expect(getSessionRuntime('sess-ui').turnPhase).toBe('live')
+
+    const events: string[] = []
+    const onSelect = (ev: Event) => {
+      events.push(String((ev as CustomEvent).detail?.sessionKey || ''))
+    }
+    window.addEventListener('evopanel:shell-select-session', onSelect)
+    try {
+      ensureBrowserStage({
+        sessionKey: 'sess-bg',
+        id: 'primary',
+        pageUrl: 'https://example.test/busy-guard',
+        replacePageUrl: true,
+        skipHwndNav: true,
+      })
+      await new Promise((r) => setTimeout(r, 200))
+      expect(events).toEqual([])
+    } finally {
+      window.removeEventListener('evopanel:shell-select-session', onSelect)
+      delete (window as Window & { __evoflowSelectedSessionKey?: string }).__evoflowSelectedSessionKey
+      dispatchSessionTurnEvent('sess-ui', { type: 'TURN_IDLE' })
     }
   })
 

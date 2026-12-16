@@ -54,7 +54,6 @@ const EXACT_KIND_CATEGORY: Record<string, ToolCardCategory> = {
 
   web_search: 'browser',
   web_fetch: 'browser',
-  image_search: 'browser',
   browser: 'browser',
   preview_url: 'browser',
 

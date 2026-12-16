@@ -2690,12 +2690,14 @@ class ChannelManager:
 
     @staticmethod
     def _im_steer_ack_text(*, body: str, has_files: bool) -> str:
-        """Plain-text IM ack when a busy-turn follow-up is accepted as latest steer."""
-        preview = str(body or "").strip().replace("\n", " ")
-        if len(preview) > 40:
-            preview = preview[:40] + "…"
-        if preview:
-            return f"已收到最新消息，正在按此调整：{preview}"
+        """Plain-text IM ack when a busy-turn follow-up is accepted as latest steer.
+
+        2026-12-15：不再回显用户原文。回显「已收到最新消息，正在按此调整：{preview}」
+        让用户随口一句（如「咋样」）被系统当成调整指令原样弹回，是「消息错乱」最刺眼
+        的一条（12-07 定性过，今天 15:15 又复现）。steer-ack 只确认「收到了」，
+        内容是否采纳由后续正文体现。
+        """
+        del body  # 原文不回显，防止闲聊被当成调整指令弹回
         if has_files:
             return "已收到最新附件，正在按此调整"
         return "已收到最新消息，正在按此调整"

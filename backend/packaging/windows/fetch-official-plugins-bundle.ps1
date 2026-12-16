@@ -33,7 +33,7 @@ function Test-PluginVersioned([string]$PluginDir) {
 function Test-BundleReady([string]$Root) {
   $required = @(
     "browser-use", "computer-use", "node-repl-host", "documents", "pdf",
-    "presentations", "spreadsheets", "image-search", "plugin-creator", "skill-creator"
+    "presentations", "spreadsheets", "plugin-creator", "skill-creator"
   )
   if (-not (Test-Path -LiteralPath $Root)) { return $false }
   foreach ($name in $required) {
@@ -274,7 +274,7 @@ if (-not $allowStub) {
 Write-Host "[fetch-official-plugins] WARNING: generating stub bundle (EVOFLOW_ALLOW_OFFICIAL_PLUGINS_STUB=1)"
 $stubDirs = @(
   "browser-use", "computer-use", "node-repl-host", "documents", "pdf",
-  "presentations", "spreadsheets", "image-search", "plugin-creator", "skill-creator"
+  "presentations", "spreadsheets", "plugin-creator", "skill-creator"
 )
 New-Item -ItemType Directory -Path $Dest -Force | Out-Null
 foreach ($name in $stubDirs) {

@@ -82,8 +82,23 @@ export function applyConversationDelta(
       };
     case "row.upserted": {
       const index = snapshot.rows.window.findIndex((row) => row.rowId === delta.row.rowId);
-      // 未加载 rowId = no-op（被逐出的行只能经 rows/range 取回）。
-      if (index === -1) return snapshot;
+      if (index === -1) {
+        // 窗尾之后的 tip upsert：漏 append / coalesce 成 upsert 时仍要进窗，
+        // 否则 streamMax>winLast（STREAM_AHEAD）页面转圈不涨。更早被逐出行仍 no-op。
+        const lastId = snapshot.rows.window.at(-1)?.rowId ?? 0;
+        if (delta.row.rowId > lastId) {
+          return {
+            ...snapshot,
+            rows: {
+              ...snapshot.rows,
+              window: [...snapshot.rows.window, delta.row],
+              totalCount: snapshot.rows.totalCount + 1,
+              firstRowId: snapshot.rows.firstRowId ?? delta.row.rowId,
+            },
+          };
+        }
+        return snapshot;
+      }
       const window = [...snapshot.rows.window];
       window[index] = delta.row;
       return { ...snapshot, rows: { ...snapshot.rows, window } };
@@ -164,7 +179,16 @@ export function applyConversationDeltaMutable(
       return;
     case "row.upserted": {
       const index = accumulator.rowIndexById.get(delta.row.rowId);
-      if (index === undefined) return;
+      if (index === undefined) {
+        const lastId = snapshot.rows.window.at(-1)?.rowId ?? 0;
+        if (delta.row.rowId > lastId) {
+          accumulator.rowIndexById.set(delta.row.rowId, snapshot.rows.window.length);
+          snapshot.rows.window.push(delta.row);
+          snapshot.rows.totalCount += 1;
+          snapshot.rows.firstRowId ??= delta.row.rowId;
+        }
+        return;
+      }
       snapshot.rows.window[index] = delta.row;
       return;
     }

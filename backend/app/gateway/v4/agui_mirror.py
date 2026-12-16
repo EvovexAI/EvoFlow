@@ -1227,6 +1227,9 @@ class V4Mirror:
         现场：RUN_STARTED 新建轮头并把 reusable 用户气泡 turnId 改到新轮，旧头
         completedSuccess + origin=userInput 却无用户行（诊断 #1 !NO_USER；新轮
         user.rowId < header.rowId）。
+
+        若该轮已无真实助手产物（仅空跑/空壳），降级后直接收成 controlOnly 且不写
+        endedAt——否则首条对话上方会多出一截「已工作 1 秒」假头（空流重试常见）。
         """
         want = str(turn_id or "").strip()
         if not want:
@@ -1250,6 +1253,7 @@ class V4Mirror:
             if isinstance(existing, dict)
             else 0
         )
+        has_real_work = self._turn_has_assistant_work(tid, want)
         payload: dict[str, Any] = {
             "rowId": hdr_rid,
             "turnId": want,
@@ -1261,6 +1265,20 @@ class V4Mirror:
             "createdAt": int(started_at or now_ms),
             "createdAtSeq": self._seq_now(tid),
         }
+        if not has_real_work:
+            # 空孤儿头：不参与「已工作」折叠；顺带撤掉 empty-run / cleared 空壳行。
+            payload["executionKind"] = "controlOnly"
+            payload["activeMs"] = 0
+            if isinstance(existing, dict) and existing.get("fileChanges"):
+                payload["fileChanges"] = existing["fileChanges"]
+            self._hub.author_upsert_row(tid, payload)
+            self._prune_empty_orphan_turn_rows(tid, want)
+            logger.info(
+                "[v4-mirror] demote empty orphan header thread=%s turn=%s → controlOnly",
+                tid,
+                want,
+            )
+            return
         if ended_at > 0:
             payload["endedAt"] = ended_at
         elif state.startswith("completed") or state in ("failed", "completedInterrupted"):
@@ -1273,6 +1291,60 @@ class V4Mirror:
             tid,
             want,
         )
+
+    def _prune_empty_orphan_turn_rows(self, tid: str, turn_id: str) -> None:
+        """撤掉无用户轮上的 empty-run / 清空占位，避免投影窗多一截空「已工作」。"""
+        want = str(turn_id or "").strip()
+        if not want:
+            return
+        sess = self._hub.get_session(tid)
+        if sess is None or not sess.rows:
+            return
+        drop: list[int] = []
+        for rid, row in list(sess.rows.items()):
+            if not isinstance(row, dict):
+                continue
+            if str(row.get("turnId") or "").strip() != want:
+                continue
+            kind = str(row.get("kind") or "")
+            if kind == "turnHeader":
+                continue
+            if kind == "userInput":
+                continue
+            eid = str(row.get("entityId") or "")
+            text = str(row.get("text") or "").strip()
+            if eid.startswith("empty-run-") or (kind == "assistantText" and not text):
+                drop.append(int(rid))
+        if not drop:
+            return
+        remove = getattr(self._hub, "author_remove_rows", None) or getattr(
+            self._hub, "remove_rows", None
+        )
+        if callable(remove):
+            try:
+                remove(tid, drop)
+                return
+            except Exception:
+                logger.debug(
+                    "[v4-mirror] prune empty orphan via remove failed thread=%s",
+                    tid,
+                    exc_info=True,
+                )
+        now_ms = _now_ms()
+        for rid in drop:
+            self._hub.author_upsert_row(
+                tid,
+                {
+                    "rowId": rid,
+                    "turnId": want,
+                    "kind": "assistantText",
+                    "text": "",
+                    "state": "interrupted",
+                    "createdAt": now_ms,
+                    "createdAtSeq": self._seq_now(tid),
+                    "entityId": f"empty-run-cleared-{rid}",
+                },
+            )
 
     def _cancel_pending_empty_run(self, st: _MirrorState) -> None:
         timer = st.empty_run_timer
@@ -1959,7 +2031,7 @@ class V4Mirror:
         st.usage_bumped = True
         self._hub.author_state_patch(tid, {"usage": patched})
 
-    def _stamp_turn_usage(self, tid: str, st: _MirrorState) -> None:
+    def _stamp_turn_usage(self, tid: str, st: _MirrorState, *, now_ms: int | None = None) -> None:
         """把轮累计 usage 盖到最近一条 assistantText 行上（V4 轮尾动作行显示）。
 
         author_upsert_row 是整行替换：必须从 sess.rows 取现值带全量字段，只追加
@@ -1996,7 +2068,12 @@ class V4Mirror:
             row_usage["cacheWriteTokens"] = cache_write
         if not any(row_usage.values()):
             return
-        self._hub.author_upsert_row(tid, {**existing, "usage": row_usage})
+        stamp_ms = int(now_ms or 0) or int(time.time() * 1000)
+        prev_ended = int(existing.get("endedAt") or 0)
+        ended_at = max(prev_ended, stamp_ms) if prev_ended > 0 else stamp_ms
+        self._hub.author_upsert_row(
+            tid, {**existing, "usage": row_usage, "endedAt": ended_at}
+        )
 
     def _on_activity_snapshot(self, tid: str, st: _MirrorState, ev: dict[str, Any], *, now_ms: int) -> None:
         """Project ACTIVITY_SNAPSHOT retrying/model_error into V4 control + optional text."""
@@ -2724,6 +2801,8 @@ class V4Mirror:
                     reused["createdAtSeq"] = self._seq_now(tid)
                     if user_mid:
                         reused["entityId"] = user_mid
+                        # FE 乐观泡用 commandId===messageId 收口；不写则一直「工作中」。
+                        reused["sourceCommandId"] = user_mid
                     if user_atts:
                         reused["attachments"] = user_atts
                     self._hub.author_upsert_row(tid, reused)
@@ -2769,6 +2848,7 @@ class V4Mirror:
                     reused["createdAtSeq"] = self._seq_now(tid)
                     if user_mid:
                         reused["entityId"] = user_mid
+                        reused["sourceCommandId"] = user_mid
                     if user_atts:
                         reused["attachments"] = user_atts
                     elif "attachments" in reused and not user_atts:
@@ -2795,6 +2875,7 @@ class V4Mirror:
                         user_row["epilogueStart"] = user_epilogue
                     if user_mid:
                         user_row["entityId"] = user_mid
+                        user_row["sourceCommandId"] = user_mid
                     if user_atts:
                         user_row["attachments"] = user_atts
                     self._hub.author_append_row(tid, user_row)
@@ -2892,6 +2973,8 @@ class V4Mirror:
                     "createdAt": created_at,
                     "createdAtSeq": self._seq_now(tid),
                     "assistantResponseId": mid,
+                    # 动作行时间要显示「收尾时刻」；createdAt 仍是 START（排序/回归守卫）。
+                    "endedAt": now_ms,
                 },
             )
             return
@@ -3472,7 +3555,7 @@ class V4Mirror:
             # failed / 用户停止轮不盖（V4 动作行只渲染 complete 正文，轮尾也不展示失败用量）。
             st.last_turn_success = et == "RUN_FINISHED"
             if et == "RUN_FINISHED" and has_assistant_work and produced_text:
-                self._stamp_turn_usage(tid, st)
+                self._stamp_turn_usage(tid, st, now_ms=now_ms)
             # 会话总计：成功轮的用量并入 sess.usage_state 并发 usage 增量（面板总计条）。
             if et == "RUN_FINISHED":
                 self._bump_session_usage_state(tid, st)
@@ -3514,7 +3597,7 @@ class V4Mirror:
         if not st.run_started:
             # 轮已 reset 的迟到帧：上一轮成功收尾才补盖（failed 轮不盖）。
             if st.last_turn_success:
-                self._stamp_turn_usage(tid, st)
+                self._stamp_turn_usage(tid, st, now_ms=int(time.time() * 1000))
                 # 早封路径：RUN_FINISHED 先到（当时 turn_usage 还是 None，没并入过）
                 # → 迟到的这份累计就是本轮终值，在此补并入会话总计（usage_bumped 防双计）。
                 self._bump_session_usage_state(tid, st)
@@ -3530,7 +3613,7 @@ class V4Mirror:
             and str(existing.get("kind") or "") == "assistantText"
             and str(existing.get("state") or "") == "complete"
         ):
-            self._stamp_turn_usage(tid, st)
+            self._stamp_turn_usage(tid, st, now_ms=int(time.time() * 1000))
 
     # -- task_*（subagent）事件 → subagent 行 ---------------------------------
     #
@@ -3827,6 +3910,8 @@ def mirror_ensure_transcript_user_input(
         }
         if mid:
             user_row["entityId"] = mid
+            # 与 SessionPane commandId 对齐：乐观泡靠 sourceCommandId 退场。
+            user_row["sourceCommandId"] = mid
         mirror._hub.author_append_row(tid, user_row)  # noqa: SLF001
         _diag_log(
             "ensure_transcript_appended",

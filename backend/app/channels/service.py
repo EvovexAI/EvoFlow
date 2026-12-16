@@ -1034,11 +1034,39 @@ class ChannelService:
         # success while nothing was delivered.
         _raise_on_failed_outcome(outcome, receive_id)
 
+    def _feishu_probe_account_order(self) -> list[str]:
+        """Running Feishu accounts with the learned automation bot first.
+
+        Alphabetical probe (``aigc-…`` before ``sales-bot``) made ops look like
+        the system was intentionally blasting the same card from every employee
+        bot; the learned account owns the default automation chat and usually
+        succeeds on the first try.
+        """
+        running = self.running_accounts("feishu")
+        if not running:
+            return []
+        learned = ""
+        try:
+            from app.channels.feishu_automation_learned_chat import (
+                read_learned_feishu_automation_account_id,
+            )
+
+            learned = str(read_learned_feishu_automation_account_id() or "").strip()
+        except Exception:
+            logger.debug("feishu probe: learned account unavailable", exc_info=True)
+        if learned and learned in running:
+            return [learned] + [a for a in running if a != learned]
+        return list(running)
+
     async def _feishu_push_markdown_any(
         self, text: str, receive_id: str, receive_id_type: str
     ) -> None:
-        """Try every running Feishu bot until one can deliver to ``receive_id``."""
-        running = self.running_accounts("feishu")
+        """Try running Feishu bots until one can deliver to ``receive_id``.
+
+        Probe misses are not written to the channel push log (``audit_failures=False``)
+        so ops does not show a cascade of 「失败发送失败」 under every wrong bot.
+        """
+        running = self._feishu_probe_account_order()
         if not running:
             raise RuntimeError("Channel feishu is not running")
         errors: list[str] = []
@@ -1053,6 +1081,7 @@ class ChannelService:
                     text,
                     receive_id_type=receive_id_type,
                     account_id=str(getattr(channel, "_instance_account_id", "") or aid),
+                    audit_failures=False,
                 )
                 _raise_on_failed_outcome(outcome, receive_id)
             except Exception as exc:  # wrong bot for this id (or transient)

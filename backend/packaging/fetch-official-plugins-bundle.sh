@@ -24,7 +24,6 @@ REQUIRED=(
   pdf
   presentations
   spreadsheets
-  image-search
   plugin-creator
   skill-creator
 )

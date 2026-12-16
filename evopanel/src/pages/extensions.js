@@ -1,5 +1,5 @@
 /**
- * Agent应用页 — 应用商店式入口
+ * Agent应用页 — 专属工作台入口
  * 路由：/extensions
  */
 import '../style/ext-apps.css'
@@ -31,8 +31,6 @@ import {
 let _root = null
 /** @type {(() => void) | null} */
 let _unsub = null
-/** @type {string} */
-let _filter = 'all'
 /** @type {Array<Record<string, any>>} */
 let _rows = []
 /** @type {Record<string, { state?: string }>} */
@@ -110,7 +108,6 @@ export function cleanup() {
   _root = null
   _rows = []
   _statusMap = {}
-  _filter = 'all'
   _firstPaintDone = false
 }
 
@@ -119,30 +116,20 @@ export async function render() {
   page.className = 'page extensions-page'
 
   page.innerHTML = `
-    <div class="page-header ext-hero">
-      <span class="ext-hero-glows" aria-hidden="true">
-        <span class="ext-hero-glow ext-hero-glow--1"></span>
-        <span class="ext-hero-glow ext-hero-glow--2"></span>
-      </span>
-      <div class="ext-hero-brand">
-        <span class="ext-hero-icon" aria-hidden="true">${ICONS.puzzle}</span>
-        <div class="ext-hero-text">
-          <h1 class="page-title">Agent 应用</h1>
-          <p class="page-desc">把网页应用挂进 EvoFlow：线上网址、本地目录或 zip 包，装好即可在侧栏与聊天里打开。</p>
-        </div>
+    <div class="ext-wb-top">
+      <div class="ext-search-wrap">
+        ${ICONS.search}
+        <input class="ext-search-input" id="uiext-filter-input" placeholder="搜索工作台" aria-label="搜索工作台">
       </div>
-      <div class="ext-page-actions">
-        <button type="button" class="btn btn-ghost btn-sm" id="ext-guide-toggle">
-          ${ICONS.book}
-          使用指南
-        </button>
-        <button type="button" class="btn btn-ghost btn-sm" data-act="refresh" title="刷新列表">${ICONS.refresh}</button>
-        <div class="ext-install-dropdown">
-          <button type="button" class="btn btn-primary btn-sm" id="ext-install-toggle" aria-haspopup="menu" aria-expanded="false">
-            安装应用
+      <div class="ext-wb-top-actions">
+        <button type="button" class="btn btn-ghost btn-sm ext-wb-icon-btn" data-act="refresh" title="刷新列表">${ICONS.refresh}</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="ext-guide-toggle" title="使用指南">${ICONS.book}</button>
+        <div class="ext-install-dropdown" data-menu="import">
+          <button type="button" class="btn btn-secondary btn-sm" id="ext-import-toggle" aria-haspopup="menu" aria-expanded="false">
+            导入
             ${ICONS.chevron}
           </button>
-          <div class="ext-install-menu" id="ext-install-menu" hidden role="menu">
+          <div class="ext-install-menu" id="ext-import-menu" hidden role="menu">
             <button type="button" class="ext-install-menu-item" data-act="folder" role="menuitem">
               <span class="ext-install-menu-ic">${ICONS.folder}</span>
               <span class="ext-install-menu-body"><b>本地文件夹</b><span>包含清单的源码工程或目录</span></span>
@@ -151,6 +138,17 @@ export async function render() {
               <span class="ext-install-menu-ic">${ICONS.zip}</span>
               <span class="ext-install-menu-body"><b>zip 包</b><span>导入打包好的应用压缩包</span></span>
             </button>
+            <button type="button" class="ext-install-menu-item" data-act="linked-path" role="menuitem">
+              <span class="ext-install-menu-ic">${ICONS.folder}</span>
+              <span class="ext-install-menu-body"><b>云端 / 网络目录</b><span>UNC、映射盘或本机路径，不复制</span></span>
+            </button>
+          </div>
+        </div>
+        <div class="ext-install-dropdown" data-menu="create">
+          <button type="button" class="btn btn-primary btn-sm" id="ext-create-toggle" aria-haspopup="menu" aria-expanded="false">
+            + 创建
+          </button>
+          <div class="ext-install-menu ext-install-menu--create" id="ext-create-menu" hidden role="menu">
             <button type="button" class="ext-install-menu-item" data-act="remote" role="menuitem">
               <span class="ext-install-menu-ic">${ICONS.globe}</span>
               <span class="ext-install-menu-body"><b>远程入口</b><span>只填一个线上网址</span></span>
@@ -159,13 +157,21 @@ export async function render() {
               <span class="ext-install-menu-ic">${ICONS.globe}</span>
               <span class="ext-install-menu-body"><b>域名二级菜单</b><span>门户域名 + 多条菜单链接一次挂</span></span>
             </button>
-            <button type="button" class="ext-install-menu-item" data-act="linked-path" role="menuitem">
-              <span class="ext-install-menu-ic">${ICONS.folder}</span>
-              <span class="ext-install-menu-body"><b>云端 / 网络目录</b><span>UNC、映射盘或本机路径，不复制</span></span>
-            </button>
           </div>
         </div>
       </div>
+    </div>
+
+    <section class="ext-wb-banner" aria-label="专属工作台">
+      <div class="ext-wb-banner-copy">
+        <h1 class="ext-wb-banner-title">专属工作台，随手打开</h1>
+        <p class="ext-wb-banner-desc">本地、zip 或网址挂进来，侧栏一点就能用</p>
+      </div>
+    </section>
+
+    <div class="ext-wb-section">
+      <h2 class="ext-wb-section-title">我的工作台</h2>
+      <span class="ext-count" id="uiext-count"></span>
     </div>
 
     <div class="ext-remote-form" id="ext-remote-form" hidden>
@@ -250,22 +256,8 @@ export async function render() {
       </div>
     </div>
 
-    <div class="ext-toolbar">
-      <div class="ext-search-wrap">
-        ${ICONS.search}
-        <input class="ext-search-input" id="uiext-filter-input" placeholder="搜索应用名称、描述、ID…" aria-label="搜索应用">
-      </div>
-      <div class="ext-filter-chips" role="tablist" aria-label="按状态筛选">
-        <button type="button" class="ext-filter-chip is-active" data-filter="all">全部</button>
-        <button type="button" class="ext-filter-chip" data-filter="running">运行中</button>
-        <button type="button" class="ext-filter-chip" data-filter="stopped">已停止</button>
-        <button type="button" class="ext-filter-chip" data-filter="disabled">已禁用</button>
-      </div>
-      <span class="ext-count" id="uiext-count"></span>
-    </div>
-
     <div id="uiext-list" class="ext-list-host">
-      <div class="ext-list-loading">正在加载应用…</div>
+      <div class="ext-list-loading">正在加载工作台…</div>
     </div>
   `
 
@@ -282,28 +274,36 @@ export async function render() {
   return page
 }
 
-function setInstallMenuOpen(page, open) {
-  const menu = page.querySelector('#ext-install-menu')
-  const toggle = page.querySelector('#ext-install-toggle')
+function setDropdownOpen(page, kind, open) {
+  const menu = page.querySelector(kind === 'import' ? '#ext-import-menu' : '#ext-create-menu')
+  const toggle = page.querySelector(kind === 'import' ? '#ext-import-toggle' : '#ext-create-toggle')
   if (!menu || !toggle) return
   menu.hidden = !open
   toggle.setAttribute('aria-expanded', open ? 'true' : 'false')
 }
 
-function syncFilterChips(page) {
-  page.querySelectorAll('.ext-filter-chip').forEach((chip) => {
-    chip.classList.toggle('is-active', chip.getAttribute('data-filter') === _filter)
-  })
+function closeAllDropdowns(page) {
+  setDropdownOpen(page, 'import', false)
+  setDropdownOpen(page, 'create', false)
 }
 
 function bindEvents(page) {
   page.querySelector('#ext-guide-toggle')?.addEventListener('click', () => showPageHelpPanel('/extensions'))
 
-  // 安装下拉:开合 + 点外部收起
-  page.querySelector('#ext-install-toggle')?.addEventListener('click', (e) => {
+  page.querySelector('#ext-import-toggle')?.addEventListener('click', (e) => {
     e.stopPropagation()
-    const menu = page.querySelector('#ext-install-menu')
-    setInstallMenuOpen(page, !menu || menu.hidden)
+    const menu = page.querySelector('#ext-import-menu')
+    const next = !menu || menu.hidden
+    closeAllDropdowns(page)
+    setDropdownOpen(page, 'import', next)
+  })
+
+  page.querySelector('#ext-create-toggle')?.addEventListener('click', (e) => {
+    e.stopPropagation()
+    const menu = page.querySelector('#ext-create-menu')
+    const next = !menu || menu.hidden
+    closeAllDropdowns(page)
+    setDropdownOpen(page, 'create', next)
   })
 
   page.querySelector('#uiext-filter-input')?.addEventListener('input', (e) => {
@@ -318,15 +318,7 @@ function bindEvents(page) {
 
   page.addEventListener('click', async (e) => {
     if (!e.target.closest('.ext-install-dropdown')) {
-      setInstallMenuOpen(page, false)
-    }
-
-    const filterChip = e.target.closest('.ext-filter-chip')
-    if (filterChip && page.contains(filterChip)) {
-      _filter = filterChip.getAttribute('data-filter') || 'all'
-      syncFilterChips(page)
-      paint(_statusMap)
-      return
+      closeAllDropdowns(page)
     }
 
     const moreBtn = e.target.closest('.uiext-app-more')
@@ -373,21 +365,21 @@ function bindEvents(page) {
         return
       }
       if (act === 'folder') {
-        setInstallMenuOpen(page, false)
+        closeAllDropdowns(page)
         await installUiExtensionFromFolder()
-        toast('已安装Agent应用', 'success')
+        toast('已安装工作台', 'success')
         await refreshList(page)
         return
       }
       if (act === 'zip') {
-        setInstallMenuOpen(page, false)
+        closeAllDropdowns(page)
         await installUiExtensionFromZip()
-        toast('已导入Agent应用', 'success')
+        toast('已导入工作台', 'success')
         await refreshList(page)
         return
       }
       if (act === 'remote' || act === 'portal' || act === 'linked-path') {
-        setInstallMenuOpen(page, false)
+        closeAllDropdowns(page)
         const remoteBox = page.querySelector('#ext-remote-form')
         const portalBox = page.querySelector('#ext-portal-form')
         const pathBox = page.querySelector('#ext-path-form')
@@ -602,15 +594,14 @@ async function refreshList(page) {
   if (!el) return
   _firstPaintDone = false
 
-  // 骨架屏:先铺 8 张占位卡,数据到了再替换
-  el.innerHTML = `<div class="ext-skel-grid">${Array.from({ length: 8 }, () => `
+  // 骨架屏:三列卡片占位
+  el.innerHTML = `<div class="ext-skel-grid">${Array.from({ length: 6 }, () => `
     <div class="ext-skel-card" aria-hidden="true">
+      <span class="ext-skeleton ext-skel-icon"></span>
       <div class="ext-skel-row">
-        <span class="ext-skeleton ext-skel-icon"></span>
         <span class="ext-skeleton ext-skel-name"></span>
+        <span class="ext-skeleton ext-skel-line"></span>
       </div>
-      <span class="ext-skeleton ext-skel-line"></span>
-      <span class="ext-skeleton ext-skel-line ext-skel-line--short"></span>
       <span class="ext-skeleton ext-skel-pill"></span>
     </div>`).join('')}</div>`
 
@@ -634,11 +625,11 @@ async function refreshList(page) {
       if (countEl) countEl.textContent = ''
       el.innerHTML = `<div class="ext-empty-state">
         <div class="ext-empty-art" aria-hidden="true">${ICONS.folderArt}</div>
-        <h3 class="ext-empty-title">还没有 Agent 应用</h3>
-        <p class="ext-empty-text">把常用的网页工具挂进来,像装应用一样:本地文件夹 / zip 包 / 远程网址,三种方式任选。</p>
+        <h3 class="ext-empty-title">还没有专属工作台</h3>
+        <p class="ext-empty-text">把常用网页工具挂进来：本地文件夹 / zip / 远程网址，装好后可在侧栏与聊天里打开。</p>
         <div class="ext-empty-actions">
-          <button type="button" class="btn btn-primary btn-sm" data-act="folder">安装本地应用</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-act="remote">添加远程入口</button>
+          <button type="button" class="btn btn-primary btn-sm" data-act="remote">+ 创建</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-act="folder">导入本地</button>
         </div>
       </div>`
       return
@@ -680,33 +671,12 @@ function paint(statusMap) {
   const animate = !_firstPaintDone
   _firstPaintDone = true
 
-  const statusOrder = { running: 0, starting: 1, stopped: 2, failed: 3 }
-  const ordered = [..._rows].sort((a, b) => {
-    const sa = statusMap[a.id]?.state || ''
-    const sb = statusMap[b.id]?.state || ''
-    const oa = statusOrder[sa] !== undefined ? statusOrder[sa] : 4
-    const ob = statusOrder[sb] !== undefined ? statusOrder[sb] : 4
-    if (oa !== ob) return oa - ob
-    const na = a.manifest?.nav?.title || a.manifest?.name || a.id || ''
-    const nb = b.manifest?.nav?.title || b.manifest?.name || b.id || ''
-    return na.localeCompare(nb, 'zh-CN')
-  })
-
-  const visible = ordered.filter((row) => {
-    if (_filter === 'all') return true
-    const enabled = row.enabled !== false
-    const state = String(statusMap[row.id]?.state || '')
-    const statusState = !enabled
-      ? 'disabled'
-      : ['running', 'starting', 'failed', 'external', 'external_unknown', 'checking'].includes(state)
-        ? state
-        : 'stopped'
-    return statusBucket(statusState, enabled) === _filter
-  })
+  // 顺序只按名称：状态探测是异步的，若按 running 优先重排，首屏与回流会「跳一下」。
+  const visible = _rows
 
   const countEl = page.querySelector('#uiext-count')
   if (countEl) {
-    countEl.textContent = _filter === 'all' ? `${_rows.length} 个` : `${visible.length} / ${_rows.length} 个`
+    countEl.textContent = visible.length ? `${visible.length} 个` : ''
   }
 
   const cards = visible.map((row, idx) => {
@@ -725,55 +695,57 @@ function paint(statusMap) {
         : 'stopped'
     const statusTitle = !enabled ? '已禁用' : stateLabel(statusState)
     const bucket = statusBucket(statusState, enabled)
+    const inUse = bucket === 'running'
     const icon = iconInnerHtml(row, m)
+    const metaLine = version
+      ? `${statusTitle} · v${version}`
+      : statusTitle
+
+    const useBtn = openable
+      ? `<button type="button" class="ef-mkt-card__cta uiext-use-btn${inUse ? ' is-in-use' : ''}" data-act="open" data-id="${esc(row.id)}">${inUse ? '使用中' : '使用'}</button>`
+      : `<button type="button" class="ef-mkt-card__cta uiext-use-btn is-muted" data-act="toggle" data-id="${esc(row.id)}" data-enabled="0">启用</button>`
 
     return `
     <article
-      class="uiext-app${enabled ? '' : ' is-disabled'}${animate ? ' ext-anim' : ''}"
+      class="ef-mkt-card uiext-app${enabled ? '' : ' is-disabled'}${animate ? ' ext-anim' : ''}${inUse ? ' is-in-use' : ''}"
       style="${animate ? `--i:${idx};` : ''}"
       data-id="${esc(row.id)}"
       data-name="${esc(title)}"
       data-desc="${esc(desc)}"
+      data-bucket="${esc(bucket)}"
       data-openable="${openable ? '1' : '0'}"
       tabindex="${openable ? '0' : '-1'}"
     >
-      <span
-        class="uiext-status-lamp"
-        data-bucket="${esc(bucket)}"
-        data-state="${esc(statusState)}"
-        title="${esc(statusTitle)}"
-        aria-label="${esc(statusTitle)}"
-      ></span>
-      <div class="uiext-app-top">
-        <div class="uiext-app-icon ${icon.isImg ? '' : iconToneClass(row.id)}" aria-hidden="true">${icon.html}</div>
-        <div class="uiext-app-idblock">
-          <div class="uiext-app-name-row">
-            <h3 class="uiext-app-name" title="${esc(title)}">${esc(title)}</h3>
-            ${version ? `<span class="uiext-app-version">v${esc(version)}</span>` : ''}
-          </div>
-          <p class="uiext-app-desc" title="${esc(desc || '点击打开应用')}">${esc(desc || '点击打开应用')}</p>
+      <div class="ef-mkt-card__row uiext-app-top">
+        <div class="ef-mkt-card__icon uiext-app-icon ${icon.isImg ? '' : iconToneClass(row.id)}" aria-hidden="true">${icon.html}</div>
+        <div class="ef-mkt-card__body uiext-app-idblock">
+          <h3 class="ef-mkt-card__title uiext-app-name" title="${esc(title)}">${esc(title)}</h3>
+          <p class="ef-mkt-card__desc uiext-app-desc" title="${esc(desc || '点击使用工作台')}">${esc(desc || '点击使用工作台')}</p>
+          <p class="ef-mkt-card__meta uiext-app-meta-line" title="${esc(metaLine)}">${esc(metaLine)}</p>
         </div>
-        <button type="button" class="uiext-app-more" data-id="${esc(row.id)}" aria-label="管理 ${esc(title)}" title="管理">
-          <span aria-hidden="true">···</span>
-        </button>
+        <div class="ef-mkt-card__actions uiext-app-actions">
+          <button type="button" class="ef-mkt-card__more uiext-app-more" data-id="${esc(row.id)}" aria-label="管理 ${esc(title)}" title="管理">
+            <span aria-hidden="true">···</span>
+          </button>
+          ${useBtn}
+        </div>
       </div>
-      ${openable ? `<span class="uiext-app-open" aria-hidden="true">${ICONS.arrow}</span>` : ''}
-      <div class="uiext-app-menu" hidden data-menu-for="${esc(row.id)}" role="menu">
-        <button type="button" class="uiext-app-menu-item" data-act="rename" data-id="${esc(row.id)}" data-title="${esc(title)}">重命名</button>
-        <button type="button" class="uiext-app-menu-item" data-act="toggle" data-id="${esc(row.id)}" data-enabled="${enabled ? '1' : '0'}">${enabled ? '禁用应用' : '启用应用'}</button>
-        <button type="button" class="uiext-app-menu-item" data-act="start" data-id="${esc(row.id)}">启动服务</button>
-        <button type="button" class="uiext-app-menu-item" data-act="stop" data-id="${esc(row.id)}">停止服务</button>
-        <button type="button" class="uiext-app-menu-item" data-act="logs" data-id="${esc(row.id)}">查看日志</button>
-        <button type="button" class="uiext-app-menu-item" data-act="reveal" data-id="${esc(row.id)}">打开目录</button>
-        <button type="button" class="uiext-app-menu-item uiext-app-menu-item--danger" data-act="uninstall" data-id="${esc(row.id)}" data-title="${esc(title)}">卸载</button>
+      <div class="ef-mkt-card__menu uiext-app-menu" hidden data-menu-for="${esc(row.id)}" role="menu">
+        <button type="button" class="ef-mkt-card__menu-item uiext-app-menu-item" data-act="rename" data-id="${esc(row.id)}" data-title="${esc(title)}">重命名</button>
+        <button type="button" class="ef-mkt-card__menu-item uiext-app-menu-item" data-act="toggle" data-id="${esc(row.id)}" data-enabled="${enabled ? '1' : '0'}">${enabled ? '禁用工作台' : '启用工作台'}</button>
+        <button type="button" class="ef-mkt-card__menu-item uiext-app-menu-item" data-act="start" data-id="${esc(row.id)}">启动服务</button>
+        <button type="button" class="ef-mkt-card__menu-item uiext-app-menu-item" data-act="stop" data-id="${esc(row.id)}">停止服务</button>
+        <button type="button" class="ef-mkt-card__menu-item uiext-app-menu-item" data-act="logs" data-id="${esc(row.id)}">查看日志</button>
+        <button type="button" class="ef-mkt-card__menu-item uiext-app-menu-item" data-act="reveal" data-id="${esc(row.id)}">打开目录</button>
+        <button type="button" class="ef-mkt-card__menu-item uiext-app-menu-item uiext-app-menu-item--danger ef-mkt-card__menu-item--danger" data-act="uninstall" data-id="${esc(row.id)}" data-title="${esc(title)}">卸载</button>
       </div>
       <pre class="uiext-logs" data-logs-for="${esc(row.id)}" hidden></pre>
     </article>`
   })
 
   el.innerHTML = visible.length
-    ? `<div class="ext-app-grid">${cards.join('')}</div>`
+    ? `<div class="ef-mkt-grid ext-app-grid">${cards.join('')}</div>`
     : `<div class="ext-empty-state ext-empty-state--filter">
-        <p class="ext-empty-text">没有「${_filter === 'running' ? '运行中' : _filter === 'disabled' ? '已禁用' : '已停止'}」状态的应用。</p>
+        <p class="ext-empty-text">我的工作台还是空的。</p>
       </div>`
 }

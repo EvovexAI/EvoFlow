@@ -1979,6 +1979,11 @@ function ConversationTurnGroupImpl({
               entityId={latestAssistantTextRow.entityId}
               text={assistantCopyText}
               createdAt={latestAssistantTextRow.createdAt}
+              endedAt={
+                latestAssistantTextRow.endedAt ??
+                unit.header?.endedAt ??
+                undefined
+              }
               feedback={readAssistantFeedback(latestAssistantTextRow)}
               sessionId={context.sessionId}
               usage={latestAssistantTextRow.usage}

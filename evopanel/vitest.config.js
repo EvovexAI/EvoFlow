@@ -209,6 +209,7 @@ export default defineConfig({
       'tests/chat-pane-mode.test.ts',
       'tests/chat-ws-foreground.test.js',
       'tests/conversation-turn-session-busy.test.ts',
+      'tests/v4-run-id-split-orphan-turn.test.ts',
       'tests/v4-render-units-selector.test.ts',
       'tests/platform-media-turn-end.test.ts',
       'tests/home-live-activity.test.ts',

@@ -143,6 +143,34 @@ async def test_bus_records_outbound_error_when_no_callback(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_bus_skips_failed_audit_when_probe_miss(monkeypatch):
+    """Multi-bot probe must not flood ops with 「失败发送失败」 per wrong bot."""
+    bus = MessageBus()
+    recorded: list[dict] = []
+
+    def _fake_safe_record_push(**kwargs):
+        recorded.append(kwargs)
+
+    import evoflow.persistence.channel_push_repositories as repo
+
+    monkeypatch.setattr(repo, "safe_record_push", _fake_safe_record_push)
+
+    outcome = await bus.publish_outbound(
+        OutboundMessage(
+            channel_name="feishu",
+            chat_id="oc_x",
+            thread_id="t1",
+            text="weekly report probe",
+            is_final=True,
+            account_id="aigc-remaker",
+            metadata={"audit_failures": False, "proactive_markdown": True},
+        )
+    )
+    assert outcome["ok"] is False
+    assert recorded == []
+
+
+@pytest.mark.asyncio
 async def test_bus_falls_back_to_primary_when_employee_slot_missing(monkeypatch):
     """Nested Feishu WS tags inbound emp-… while primary only registered slot \"\"."""
     bus = MessageBus()

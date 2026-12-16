@@ -29,7 +29,7 @@ if [[ "${force_sync}" == "1" || "${plugin_dirs}" == "0" ]]; then
 fi
 required_official=(
   browser-use computer-use node-repl-host documents pdf
-  presentations spreadsheets image-search plugin-creator skill-creator
+  presentations spreadsheets plugin-creator skill-creator
 )
 plugin_versioned() {
   local dir="$1" ver

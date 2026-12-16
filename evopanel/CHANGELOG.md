@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.83] - 2026-12-16
+
+相对 **1.3.82**：V4 投影收口；禁杀 Gateway；右栏选 BOT；扩展市场样式。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-1.3.83.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Fixed
+
+- **V4 投影**：乐观泡收口、clipGhost 保护、孤儿轮拆分
+- **禁杀 Gateway**：对话工具不可强杀/重启本机 Gateway 进程
+- **IM 出站账号**：解析与路由
+
+### Changed
+
+- **右栏选 BOT / 扩展市场卡片 / 官方插件包**
+
 ## [1.3.82] - 2026-12-15
 
 相对 **1.3.81**：内置浏览器空白重载；IM 推送；百炼 Token 套餐目录。

@@ -143,6 +143,15 @@ function isVisibleAssistantWorkRow(row: AssistantWorkRow): boolean {
       return false;
     }
   }
+  // 空流重试把用户气泡挂走后，旧头上的 empty-run 常被清成 text="" + empty-run-cleared-*；
+  // 若仍当可见工作，会单独冒出一截「已工作 1 秒」空折叠（视口 #0 goalContinuation）。
+  if (row.kind === "assistantText") {
+    const text = String(row.text || "").trim();
+    if (!text) {
+      const state = String((row as { state?: string }).state || "");
+      if (state !== "streaming") return false;
+    }
+  }
   // EnterPlanMode 只是内部模式切换边界，把它当普通工具放进“已工作”，
   // 会显示一条没有用户价值的“工具调用已执行”。只在 render unit 过滤，不改写协议投影，
   // 以保留 desktop continuous / web remote replayable 共用的运行态与恢复语义。
@@ -408,7 +417,10 @@ export const EMPTY_RUN_NOTICE_TEXT =
 function isEmptyRunAssistantRow(row: ConversationRow): boolean {
   if (row.kind !== "assistantText") return false;
   const eid = String(row.entityId || "");
-  return eid.startsWith("empty-run-") && !eid.startsWith("empty-run-cleared-");
+  // 含 empty-run-cleared-*：hub 无删行 API 时占位被清空文案但仍留行，必须一并撤掉。
+  if (eid.startsWith("empty-run-")) return true;
+  const text = String((row as { text?: string }).text || "").trim();
+  return text === EMPTY_RUN_NOTICE_TEXT;
 }
 
 function draftHasRealAssistantWork(draft: DraftTurnRenderUnit): boolean {
@@ -433,6 +445,7 @@ function shouldHideEmptyRunRow(row: ConversationRow, nowMs: number): boolean {
  * 重启/过早 FINISHED 常先落下 empty-run，随后对话续上——占位还挂着像「假空跑」。
  * - 后方已有真实助手产出 → 撤掉前方空跑
  * - 占位刚写入 <3s → 先藏住（真回复常在这窗口内到达）
+ * - 无可见用户的孤儿轮（气泡已被挂走）→ 空跑/清后空壳一律撤，避免「已工作 1 秒」假头
  */
 function stripStaleEmptyRunNotices(
   drafts: readonly DraftTurnRenderUnit[],
@@ -445,9 +458,12 @@ function stripStaleEmptyRunNotices(
   const out: DraftTurnRenderUnit[] = new Array(drafts.length);
   for (let i = drafts.length - 1; i >= 0; i -= 1) {
     const draft = drafts[i]!;
+    const orphanNoUser =
+      draft.userInputs.length === 0 ||
+      draft.userInputs.every((row) => !String(row.text || "").trim() && !row.attachments?.length);
     const drop = (row: ConversationRow) =>
       isEmptyRunAssistantRow(row) &&
-      (laterHasReal || shouldHideEmptyRunRow(row, nowMs));
+      (orphanNoUser || laterHasReal || shouldHideEmptyRunRow(row, nowMs));
     const keptWork = draft.assistantWorkRows.filter((row) => !drop(row));
     const keptOrdered = draft.orderedRows.filter((row) => !drop(row));
     if (
@@ -652,17 +668,44 @@ function createDraftUnit(turnId: string): DraftTurnRenderUnit {
   };
 }
 
+/** 有可见产物才算「实质」——空 streaming 正文 / 空壳行不算。 */
+function unitHasSubstantialAssistantWork(unit: ConversationTurnRenderUnit): boolean {
+  for (const row of unit.assistantWorkRows) {
+    if (row.kind === "toolCall" || row.kind === "subagent") return true;
+    if (row.kind === "assistantText") {
+      if (String((row as AssistantTextRow).text || "").trim()) return true;
+      continue;
+    }
+    if (row.kind === "reasoning") {
+      if (String((row as { text?: string }).text || "").trim()) return true;
+      if (String((row as { state?: string }).state || "") === "streaming") return true;
+    }
+  }
+  return false;
+}
+
 function shouldKeepRenderUnit(unit: ConversationTurnRenderUnit): boolean {
-  // 隐形行清零后（投影不再产不可渲染 marker），任何工作行都可渲染；
-  // 「哪些 marker 可渲染」不再是 UI 的判断。
+  // 空流重试留下的 controlOnly 孤儿头（无用户、无正文）不进时间线，否则顶上一截「已工作」。
+  if (
+    unit.header?.executionKind === "controlOnly" &&
+    unit.visibleUserInputs.length === 0 &&
+    unit.assistantWorkRows.length === 0 &&
+    unit.leadingBoundaryRows.length === 0 &&
+    unit.workflowLaunch === undefined &&
+    !unit.isRunning
+  ) {
+    return false;
+  }
+  // 直播中 AG-UI turnId（run-*）与 DB remint turnId（uuid）双轨并存时，
+  // 无用户的空壳轮会单独冒出「工作中 1 秒」（视口 #1 仅 assistantText 空壳）。
+  // 禁止单靠 isRunning / 空 assistantText 行保活——必须有用户气泡或实质产物。
   return (
     unit.visibleUserInputs.length > 0 ||
-    unit.assistantWorkRows.length > 0 ||
+    unitHasSubstantialAssistantWork(unit) ||
     unit.hookInvocations.some((row) => row.executions.some((execution) => execution.didExecute)) ||
     unit.leadingBoundaryRows.length > 0 ||
     // 直接启动轮：用户行不可见、无助手内容，轮由 run 卡呈现——它当然要留下。
-    unit.workflowLaunch !== undefined ||
-    unit.isRunning
+    unit.workflowLaunch !== undefined
   );
 }
 
@@ -789,10 +832,38 @@ function buildRenderUnits(
   const materializedUnits = drafts.map((unit, index) =>
     materializeDraftUnit(unit, index, drafts.length, options),
   );
-  const keptUnits = materializedUnits.filter(shouldKeepRenderUnit);
+  const keptUnits = dropRunIdSplitOrphanUnits(
+    materializedUnits.filter(shouldKeepRenderUnit),
+  );
   return keptUnits.map((unit, index) =>
     normalizeRenderUnitPosition(unit, index, keptUnits.length, options),
   );
+}
+
+/**
+ * 主轮仍带用户在跑时，丢掉无用户孤儿轮（AG-UI run-* 与 DB uuid remint 双轨）。
+ * 现场：#0 run-45a7… 完整对话 + #1 91346318…「工作中 1 秒」。
+ * 收口 remint 后通常只剩一条带用户的主轮，不会误伤。
+ */
+function dropRunIdSplitOrphanUnits(
+  units: readonly ConversationTurnRenderUnit[],
+): ConversationTurnRenderUnit[] {
+  if (units.length < 2) return [...units];
+  const hasRunningUserTurn = units.some(
+    (unit) =>
+      unit.isRunning &&
+      unit.visibleUserInputs.some(
+        (row) =>
+          (!row.origin || row.origin === "realUser") && Boolean(String(row.text || "").trim()),
+      ),
+  );
+  if (!hasRunningUserTurn) return [...units];
+  return units.filter((unit) => {
+    if (unit.visibleUserInputs.length > 0) return true;
+    if (unit.workflowLaunch !== undefined) return true;
+    if (unit.leadingBoundaryRows.length > 0) return true;
+    return false;
+  });
 }
 
 /**
@@ -948,7 +1019,7 @@ export function createConversationTurnRenderUnitsSelector() {
         return entry.unit;
       });
       historyEntries = next;
-      const kept = materialized.filter(shouldKeepRenderUnit);
+      const kept = dropRunIdSplitOrphanUnits(materialized.filter(shouldKeepRenderUnit));
       // 先按“后面还有一个尾轮 unit”归一化；尾轮被过滤掉的情况在下面合并时处理。
       const units = kept.map((unit, index) =>
         normalizeRenderUnitPosition(unit, index, kept.length + 1, currentOptions),
@@ -976,19 +1047,29 @@ export function createConversationTurnRenderUnitsSelector() {
 
     const historyDraftCount = currentHistory.draftCount;
     const tailNext = new Map<string, Entry>();
-    const tailKept = tailDrafts
-      .map(
-        (draft, index) =>
-          materializeReusing(
-            draft,
-            historyDraftCount + index,
-            historyDraftCount + tailDrafts.length,
-            currentOptions,
-            (key) => previousTailEntries.get(key) ?? previousHistoryEntries.get(key),
-            tailNext,
-          ).unit,
-      )
-      .filter(shouldKeepRenderUnit);
+    const tailMaterialized = tailDrafts.map(
+      (draft, index) =>
+        materializeReusing(
+          draft,
+          historyDraftCount + index,
+          historyDraftCount + tailDrafts.length,
+          currentOptions,
+          (key) => previousTailEntries.get(key) ?? previousHistoryEntries.get(key),
+          tailNext,
+        ).unit,
+    );
+    // 历史+尾段一起做 run_id 双轨孤儿过滤（孤儿常在尾段）。
+    const historyBeforeDrop = currentHistory.units;
+    const historyTurnIds = new Set(historyBeforeDrop.map((unit) => unit.turnId));
+    const combinedKept = dropRunIdSplitOrphanUnits([
+      ...historyBeforeDrop,
+      ...tailMaterialized.filter(shouldKeepRenderUnit),
+    ]);
+    const historyAfterDrop = combinedKept.filter((unit) => historyTurnIds.has(unit.turnId));
+    const tailKept = combinedKept.filter((unit) => !historyTurnIds.has(unit.turnId));
+    if (historyAfterDrop.length !== historyBeforeDrop.length) {
+      currentHistory = { ...currentHistory, units: historyAfterDrop };
+    }
     tailEntries = tailNext;
     const historyCount = currentHistory.units.length;
     const tailUnits = tailKept.map((unit, index) =>

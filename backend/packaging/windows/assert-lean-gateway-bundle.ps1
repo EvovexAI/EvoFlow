@@ -107,7 +107,7 @@ if (Test-Path -LiteralPath $skillsPublic) {
 $officialBundle = Join-Path $GatewayDir "_internal\evoflow\plugins\bundled_official"
 $requiredOfficial = @(
   "browser-use", "computer-use", "node-repl-host", "documents", "pdf",
-  "presentations", "spreadsheets", "image-search", "plugin-creator", "skill-creator"
+  "presentations", "spreadsheets", "plugin-creator", "skill-creator"
 )
 $sidecarDup = Join-Path $GatewayDir "official-plugins-bundle"
 if (Test-Path -LiteralPath $sidecarDup) {

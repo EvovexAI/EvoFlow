@@ -64,6 +64,8 @@ def test_ensure_transcript_writes_header_then_user(mirror_thread: str) -> None:
     assert rows[0]["turnId"].startswith("transcript-")
     assert rows[1]["turnId"] == rows[0]["turnId"]
     assert rows[1]["entityId"] == "u-head-1"
+    # FE 乐观泡靠 sourceCommandId===commandId/messageId 退场
+    assert rows[1].get("sourceCommandId") == "u-head-1"
     assert int(rows[0]["rowId"]) < int(rows[1]["rowId"])
 
 
@@ -93,6 +95,7 @@ def test_run_started_reuses_provisional_ensure_turn(mirror_thread: str) -> None:
     assert users[0]["rowId"] == user_rid
     assert headers[0]["turnId"] == "run-f5f7edf5"
     assert users[0]["turnId"] == "run-f5f7edf5"
+    assert users[0].get("sourceCommandId") == "u-head-2"
     assert headers[0]["state"] == "running"
     assert int(headers[0]["rowId"]) < int(users[0]["rowId"])
     assert provisional != "run-f5f7edf5"
