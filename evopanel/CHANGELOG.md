@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-17
+
+相对 **1.4.0**：社区版进入 2.x 主版本；功能基线与 1.4.0 一致。
+GitHub Release 说明见 scripts/maintainer/windows/release-notes/PRODUCT-NOTES-2.0.0.md；升级横幅见 scripts/maintainer/update/latest.json。
+
+### Changed
+
+- **社区版 2.x 主版本号**；升级通道与安装包对齐 2.0.0
+
 ## [1.4.0] - 2026-12-16
 
 相对 **1.3.x**：V4 滚动权仲裁；IM 回推；浏览器驾驭/刷新；禁杀 Gateway；右栏选 BOT。
